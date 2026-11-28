@@ -117,8 +117,9 @@ test("claims and authorizes the exact generation lease before protected provider
     throw new Error("unexpected " + url);
   });
   const response = await handler(request());
-  assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { state: "ACCEPTED", attempt_id: attemptId, job_completed: true });
+  const resultBody = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(resultBody));
+  assert.deepEqual(resultBody, { state: "ACCEPTED", attempt_id: attemptId, job_completed: true });
   const claimIndex = calls.findIndex(c => c.path.endsWith("/rpc/claim_next_job"));
   const authIndex = calls.findIndex(c => c.path.endsWith("/rpc/authorize_delivery_request_with_retry_lease"));
   const providerIndex = calls.findIndex(c => c.path.endsWith("/functions/v1/henvalt-mailersend-delivery"));
@@ -162,8 +163,9 @@ test("ambiguous provider transport is recorded UNKNOWN and the retry job is comp
     throw new Error("unexpected " + url);
   });
   const response = await handler(request());
-  assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { state: "UNKNOWN", attempt_id: attemptId, job_completed: true });
+  const resultBody = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(resultBody));
+  assert.deepEqual(resultBody, { state: "UNKNOWN", attempt_id: attemptId, job_completed: true });
   assert.equal(calls.filter(c => c.path.endsWith("/functions/v1/henvalt-mailersend-delivery")).length, 1);
 });
 
@@ -194,8 +196,9 @@ test("authorization denial dead-letters the claimed job and never calls provider
     throw new Error("provider must not be reached");
   });
   const response = await handler(request());
-  assert.equal(response.status, 409);
-  assert.deepEqual(await response.json(), { state: "BLOCKED", reason: "retry_authorization_denied" });
+  const resultBody = await response.json();
+  assert.equal(response.status, 409, JSON.stringify(resultBody));
+  assert.deepEqual(resultBody, { state: "BLOCKED", reason: "retry_authorization_denied" });
   assert.equal(calls.some(c => c.path.endsWith("/functions/v1/henvalt-mailersend-delivery")), false);
 });
 
