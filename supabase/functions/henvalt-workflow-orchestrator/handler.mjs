@@ -16,11 +16,19 @@ function equalSecret(a, b) {
   for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
   return diff === 0;
 }
+
+// Summaries are intentionally allowlisted and bounded: downstream error strings
+// may contain customer data, credentials, or internal diagnostics.
 function safeSummary(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return { state: "UNKNOWN" };
   const summary = {};
-  for (const key of ["state", "reason", "error", "mode", "ok"]) {
-    if (typeof body[key] === "string" || typeof body[key] === "boolean") summary[key] = body[key];
+  if (typeof body.state === "string") summary.state = body.state.slice(0, 40);
+  if (typeof body.mode === "string") summary.mode = body.mode.slice(0, 40);
+  if (typeof body.ok === "boolean") summary.ok = body.ok;
+  for (const key of ["reason", "error"]) {
+    if (typeof body[key] === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(body[key])) {
+      summary[key] = body[key];
+    }
   }
   return summary;
 }
@@ -47,13 +55,18 @@ export function createWorkflowOrchestratorHandler({ supabaseUrl, serviceRoleKey,
       return { ok: false, status: 0, summary: { state: "UNAVAILABLE" } };
     }
     const body = await response.json().catch(() => null);
-    return { ok: response.ok, status: response.status, summary: safeSummary(body) };
+    const summary = safeSummary(body);
+    // Treat explicit worker-level failure as failure even when the HTTP status
+    // is 2xx; this prevents a false COMPLETED orchestration result.
+    const workerOk = response.ok && summary.ok !== false &&
+      !["FAILED", "ERROR", "BLOCKED", "UNAVAILABLE"].includes(summary.state);
+    return { ok: workerOk, status: response.status, summary };
   }
 
   return async (request) => {
     if (request.method !== "POST") return json(405, { error: "method_not_allowed" });
     if (!configured) return json(503, { error: "staging_orchestrator_not_configured" });
-    const bearer = request.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1] ?? "";
+    const bearer = request.headers.get("authorization")?.match(/^Bearer\\s+(.+)$/i)?.[1] ?? "";
     if (!equalSecret(bearer, serviceRoleKey)) return json(401, { error: "service_role_required" });
 
     let body = {};
@@ -82,17 +95,15 @@ export function createWorkflowOrchestratorHandler({ supabaseUrl, serviceRoleKey,
       return json(200, { state: "COMPLETED", mode, steps });
     }
 
-    // Delivery workers own independent queues (generation one vs retry jobs).
-    // Run both even if one reports an error so a blocked first-generation
-    // queue cannot starve a leased retry job. Each worker enforces the global
-    // provider-send interlock independently before any claim or provider call.
+    // Delivery queues are independent; attempt both, preserving failure isolation.
     const first = await invoke(MODES.DELIVERY[0]);
     steps.delivery_dispatcher = first.summary;
     const retry = await invoke(MODES.DELIVERY[1]);
     steps.delivery_retry_worker = retry.summary;
     const allOk = first.ok && retry.ok;
+    const bothPaused = [first, retry].every((result) => result.ok && result.summary.state === "PAUSED");
     return json(allOk ? 200 : 502, {
-      state: allOk ? "COMPLETED" : "PARTIAL_FAILURE",
+      state: bothPaused ? "PAUSED" : allOk ? "COMPLETED" : "PARTIAL_FAILURE",
       mode,
       steps,
     });
