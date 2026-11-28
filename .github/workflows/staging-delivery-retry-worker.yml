@@ -1,0 +1,39 @@
+name: Staging delivery retry worker
+
+on:
+  push:
+    branches:
+      - "work/staging-delivery-retry-worker"
+    paths:
+      - "supabase/functions/henvalt-delivery-retry-worker/**"
+      - "supabase/functions/henvalt-mailersend-delivery/**"
+      - "supabase/migrations/202611280001_delivery_retry_credential_lease.sql"
+      - "tests/henvalt-delivery-retry-worker-handler.test.mjs"
+      - ".github/workflows/staging-delivery-retry-worker.yml"
+  pull_request:
+    paths:
+      - "supabase/functions/henvalt-delivery-retry-worker/**"
+      - "supabase/functions/henvalt-mailersend-delivery/**"
+      - "supabase/migrations/202611280001_delivery_retry_credential_lease.sql"
+      - "tests/henvalt-delivery-retry-worker-handler.test.mjs"
+      - ".github/workflows/staging-delivery-retry-worker.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  safety-and-typecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Run retry worker safety tests
+        run: node --test tests/henvalt-delivery-retry-worker-handler.test.mjs tests/delivery-retry-credential-lease-migration.test.mjs
+      - name: Type-check staging retry worker and protected provider function
+        run: deno check --no-remote supabase/functions/henvalt-delivery-retry-worker/index.ts supabase/functions/henvalt-mailersend-delivery/index.ts
