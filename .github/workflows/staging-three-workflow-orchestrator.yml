@@ -1,0 +1,35 @@
+name: Staging three-workflow orchestrator
+
+on:
+  push:
+    branches:
+      - "work/staging-three-workflow-orchestrator"
+    paths:
+      - "supabase/functions/henvalt-workflow-orchestrator/**"
+      - "tests/henvalt-workflow-orchestrator-handler.test.mjs"
+      - ".github/workflows/staging-three-workflow-orchestrator.yml"
+  pull_request:
+    paths:
+      - "supabase/functions/henvalt-workflow-orchestrator/**"
+      - "tests/henvalt-workflow-orchestrator-handler.test.mjs"
+      - ".github/workflows/staging-three-workflow-orchestrator.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  safety-and-typecheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Run workflow orchestration safety tests
+        run: node --test tests/henvalt-workflow-orchestrator-handler.test.mjs
+      - name: Type-check staging workflow orchestrator
+        run: deno check --no-remote supabase/functions/henvalt-workflow-orchestrator/index.ts
