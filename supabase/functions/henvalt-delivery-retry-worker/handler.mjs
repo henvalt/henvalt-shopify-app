@@ -75,10 +75,12 @@ export function createDeliveryRetryWorkerHandler({ supabaseUrl, serviceRoleKey, 
     } catch { return false; }
   }
   async function finish(jobId) {
-    return rpc("complete_job", { p_job_id: jobId, p_worker_id: WORKER_ID });
+    const completed = await rpc("complete_job", { p_job_id: jobId, p_worker_id: WORKER_ID });
+    if (completed !== true) throw new Error("retry_job_completion_not_confirmed");
+    return true;
   }
   async function record(deliveryRequestId, status, response, messageId = null, retryable = false, errorClass = null) {
-    return rpc("record_delivery_result", {
+    const attemptId = await rpc("record_delivery_result", {
       p_delivery_request_id: deliveryRequestId,
       p_provider: "MAILERSEND",
       p_provider_message_id: messageId,
@@ -88,6 +90,8 @@ export function createDeliveryRetryWorkerHandler({ supabaseUrl, serviceRoleKey, 
       p_retryable: retryable,
       p_provider_response: { worker: WORKER_ID, stage: response === "UNKNOWN" ? "ambiguous" : "recorded" },
     });
+    if (!isUuid(attemptId)) throw new Error("delivery_result_not_durable");
+    return attemptId;
   }
 
   return async (request) => {
