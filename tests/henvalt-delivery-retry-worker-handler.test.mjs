@@ -211,3 +211,44 @@ test("fails closed if the staging URL does not match the pinned project", async 
   assert.equal((await handler(request())).status, 503);
   assert.equal(calls, 0);
 });
+
+
+test("does not replay after provider acceptance when durable result recording fails", async () => {
+  const calls = [];
+  const handler = create(async (url, options = {}) => {
+    const p = path(url);
+    const body = options.body ? JSON.parse(options.body) : null;
+    calls.push({ path: p, body });
+    if (p.endsWith("/provider_send_control")) return Response.json([{ provider_sending_enabled: true }]);
+    if (p.endsWith("/rpc/claim_next_job")) return Response.json([{
+      id: jobId, job_type: "execute_delivery_retry_generation", status: "CLAIMED",
+      locked_by: WORKER_ID, payload: { tenant_id: tenantId, intervention_id: interventionId, delivery_request_id: deliveryId, generation_number: 2 },
+    }]);
+    if (p.endsWith("/rpc/load_delivery_retry_envelope")) return Response.json([{
+      delivery_request_id: deliveryId, tenant_id: tenantId, intervention_id: interventionId,
+      recovery_id: "66666666-6666-4666-8666-666666666666", opportunity_id: "77777777-7777-4777-8777-777777777777",
+      channel: "EMAIL", delivery_mode: "HENVALT_MANAGED", recipient: "customer@example.test",
+      subject: "Subject", html_body: "<p>Hi</p>", text_body: "Hi", idempotency_key: "idem",
+    }]);
+    if (p.endsWith("/rpc/get_intervention_delivery_context")) return Response.json([{
+      intervention_id: interventionId, tenant_id: tenantId, channel: "EMAIL", provider: "MAILERSEND", sender_reference: "hello@store.example",
+    }]);
+    if (p === "/rest/v1/tenants") return Response.json([{ settings: {} }]);
+    if (p === "/rest/v1/sending_identities") return Response.json([{ sender_reference: "hello@store.example", metadata: {} }]);
+    if (p.endsWith("/rpc/authorize_delivery_request_with_retry_lease")) return Response.json({ can_send: true });
+    if (p.endsWith("/rpc/render_sender_identity_footer")) return Response.json("<p>Hi</p>");
+    if (p.endsWith("/functions/v1/henvalt-mailersend-delivery")) return new Response(JSON.stringify({
+      message_id: "accepted-message", henvalt_delivery_stage: "provider_response",
+    }), { status: 202, headers: { "content-type": "application/json", "x-message-id": "accepted-message" } });
+    if (p.endsWith("/rpc/record_delivery_result")) return Response.json(null);
+    if (p.endsWith("/rpc/dead_letter_job")) return Response.json(true);
+    throw new Error("unexpected " + url);
+  });
+  const response = await handler(request());
+  const resultBody = await response.json();
+  assert.equal(response.status, 503, JSON.stringify(resultBody));
+  assert.equal(resultBody.state, "MANUAL_RECONCILIATION");
+  assert.equal(calls.filter(c => c.path.endsWith("/functions/v1/henvalt-mailersend-delivery")).length, 1);
+  assert.equal(calls.some(c => c.path.endsWith("/rpc/retry_job")), false);
+  assert.equal(calls.some(c => c.path.endsWith("/rpc/dead_letter_job")), true);
+});
