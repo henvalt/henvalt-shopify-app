@@ -16,12 +16,24 @@ function equalSecret(a, b) {
   for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
   return diff === 0;
 }
+const SAFE_STATES = new Set([
+  "COMPLETED", "IDLE", "PAUSED", "BLOCKED", "FAILED", "ERROR",
+  "UNAVAILABLE", "PARTIAL_FAILURE", "FAILED_SAFE", "MANUAL_RECONCILIATION",
+]);
+const SAFE_MODES = new Set(["staging_candidate_scan", "process_one"]);
+const SAFE_REASONS = new Set([
+  "provider_sending_disabled", "provider_control_unavailable",
+  "retry_worker_not_configured", "staging_retry_worker_not_configured",
+]);
+
 function safeSummary(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return { state: "UNKNOWN" };
   const summary = {};
-  for (const key of ["state", "reason", "error", "mode", "ok"]) {
-    if (typeof body[key] === "string" || typeof body[key] === "boolean") summary[key] = body[key];
-  }
+  summary.state = typeof body.state === "string" && SAFE_STATES.has(body.state) ? body.state : "UNKNOWN";
+  if (typeof body.mode === "string" && SAFE_MODES.has(body.mode)) summary.mode = body.mode;
+  if (typeof body.ok === "boolean") summary.ok = body.ok;
+  if (typeof body.reason === "string" && SAFE_REASONS.has(body.reason)) summary.reason = body.reason;
+  // Downstream error text is never forwarded, even if it resembles a harmless token.
   return summary;
 }
 
