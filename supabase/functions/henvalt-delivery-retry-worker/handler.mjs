@@ -97,6 +97,7 @@ export function createDeliveryRetryWorkerHandler({ supabaseUrl, serviceRoleKey, 
     if (!equalSecret(bearer, serviceRoleKey)) return json(401, { error: "service_role_required" });
 
     let jobId = null;
+    let phase = "provider_control_check";
     try {
       // The global send interlock is checked BEFORE claiming any retry job.
       const controlResponse = await rest("/rest/v1/provider_send_control?control_key=eq.global&select=provider_sending_enabled&limit=1", {
@@ -108,6 +109,7 @@ export function createDeliveryRetryWorkerHandler({ supabaseUrl, serviceRoleKey, 
         return json(200, { state: "PAUSED", reason: "provider_sending_disabled" });
       }
 
+      phase = "claim_retry_job";
       const claimed = await rpc("claim_next_job", {
         p_worker_id: WORKER_ID,
         p_job_types: [JOB_TYPE],
@@ -130,6 +132,7 @@ export function createDeliveryRetryWorkerHandler({ supabaseUrl, serviceRoleKey, 
         return json(409, { state: "BLOCKED", reason: "retry_job_payload_invalid" });
       }
 
+      phase = "load_retry_envelope";
       const envelopeRows = await rpc("load_delivery_retry_envelope", {
         p_job_id: jobId,
         p_worker_id: WORKER_ID,
@@ -151,10 +154,12 @@ export function createDeliveryRetryWorkerHandler({ supabaseUrl, serviceRoleKey, 
           p_retry_job_id: jobId,
           p_retry_worker_id: WORKER_ID,
         });
-        const completed = await finish(jobId);
+        phase = "complete_retry_job";
+      const completed = await finish(jobId);
         return json(200, { state: "FAILED_SAFE", action: failed?.action || "UNKNOWN", job_completed: completed === true });
       }
 
+      phase = "load_delivery_context";
       const contextRows = await rpc("get_intervention_delivery_context", { p_intervention_id: interventionId });
       const context = Array.isArray(contextRows) ? contextRows[0] : null;
       if (!context || context.tenant_id !== tenantId || context.intervention_id !== interventionId ||
@@ -164,6 +169,7 @@ export function createDeliveryRetryWorkerHandler({ supabaseUrl, serviceRoleKey, 
         return json(200, { state: "RETRY_WAIT", reason: "sender_context_unavailable" });
       }
 
+      phase = "load_tenant_settings";
       const tenantResponse = await rest("/rest/v1/tenants?id=eq." + encodeURIComponent(tenantId) + "&select=settings&limit=1", {
         headers: { "accept-profile": "henvalt" },
       });
@@ -178,6 +184,7 @@ export function createDeliveryRetryWorkerHandler({ supabaseUrl, serviceRoleKey, 
         return json(200, { state: "RETRY_WAIT", reason: "tenant_unavailable" });
       }
 
+      phase = "load_sending_identity";
       const identityResponse = await rest(
         "/rest/v1/sending_identities?tenant_id=eq." + encodeURIComponent(tenantId) +
         "&channel=eq.EMAIL&delivery_mode=eq." + encodeURIComponent(envelope.delivery_mode) +
@@ -195,6 +202,7 @@ export function createDeliveryRetryWorkerHandler({ supabaseUrl, serviceRoleKey, 
         return json(200, { state: "RETRY_WAIT", reason: "sender_identity_mismatch" });
       }
 
+      phase = "authorize_retry_lease";
       const authorization = await rpc("authorize_delivery_request_with_retry_lease", {
         p_tenant_id: tenantId,
         p_delivery_request_id: deliveryRequestId,
@@ -215,6 +223,7 @@ export function createDeliveryRetryWorkerHandler({ supabaseUrl, serviceRoleKey, 
       const fromName = senderName(tenant.settings, identity.metadata);
       const candidateReplyTo = identity.metadata?.reply_to;
       const replyTo = validEmail(candidateReplyTo) ? candidateReplyTo : context.sender_reference;
+      phase = "render_message";
       const htmlBody = await rpc("render_sender_identity_footer", {
         p_tenant_id: tenantId, p_html: envelope.html_body || "",
       });
@@ -225,6 +234,7 @@ export function createDeliveryRetryWorkerHandler({ supabaseUrl, serviceRoleKey, 
         return json(200, { state: "RETRY_WAIT", reason: "message_render_failed" });
       }
 
+      phase = "protected_provider_dispatch";
       const deliveryResponse = await rest("/functions/v1/henvalt-mailersend-delivery", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -263,12 +273,14 @@ export function createDeliveryRetryWorkerHandler({ supabaseUrl, serviceRoleKey, 
       if (stage !== "provider_response" && providerBody?.error !== "provider_transport_ambiguous") {
         // Once authorization has been granted, an unclassified response is
         // treated as ambiguous; never requeue a potentially accepted email.
+        phase = "record_unknown_outcome";
         const attemptId = await record(deliveryRequestId, deliveryResponse.status, "UNKNOWN", null, false, "UNCLASSIFIED_PROVIDER_RESPONSE");
         const completed = await finish(jobId);
         return json(200, { state: "UNKNOWN", attempt_id: attemptId, job_completed: completed === true });
       }
 
       if (providerBody?.error === "provider_transport_ambiguous") {
+        phase = "record_ambiguous_outcome";
         const attemptId = await record(deliveryRequestId, deliveryResponse.status, "UNKNOWN", null, false, "PROVIDER_TRANSPORT_AMBIGUOUS");
         const completed = await finish(jobId);
         return json(200, { state: "UNKNOWN", attempt_id: attemptId, job_completed: completed === true });
@@ -277,6 +289,7 @@ export function createDeliveryRetryWorkerHandler({ supabaseUrl, serviceRoleKey, 
       const accepted = deliveryResponse.status >= 200 && deliveryResponse.status < 300;
       const retryable = !accepted && (deliveryResponse.status === 429 || deliveryResponse.status >= 500);
       const state = accepted ? "ACCEPTED" : "FAILED";
+      phase = "record_provider_outcome";
       const attemptId = await record(
         deliveryRequestId, deliveryResponse.status, state,
         typeof providerMessageId === "string" ? providerMessageId : null,
@@ -290,7 +303,7 @@ export function createDeliveryRetryWorkerHandler({ supabaseUrl, serviceRoleKey, 
         // A failure before we can classify provider egress is not safe to
         // auto-repeat. The job is dead-lettered for manual reconciliation.
         await deadLetter(jobId, "RETRY_WORKER_UNEXPECTED_FAILURE_MANUAL_RECONCILIATION");
-        return json(503, { state: "MANUAL_RECONCILIATION", reason: "retry_worker_failed_after_claim" });
+        return json(503, { state: "MANUAL_RECONCILIATION", reason: "retry_worker_failed_after_claim", phase });
       }
       return json(503, { state: "BLOCKED", reason: "retry_worker_unavailable" });
     }
