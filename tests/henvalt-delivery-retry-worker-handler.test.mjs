@@ -85,8 +85,8 @@ test("claims and authorizes the exact generation lease before protected provider
       opportunity_id: "77777777-7777-4777-8777-777777777777",
       channel: "EMAIL", provider: "MAILERSEND", sender_reference: "hello@store.example",
     }]);
-    if (p.includes("/rest/v1/tenants?")) return Response.json([{ settings: {} }]);
-    if (p.includes("/rest/v1/sending_identities?")) return Response.json([{
+    if (p === "/rest/v1/tenants") return Response.json([{ settings: {} }]);
+    if (p === "/rest/v1/sending_identities") return Response.json([{
       sender_reference: "hello@store.example", metadata: { reply_to: "support@store.example", from_name: "Example Store" },
     }]);
     if (p.endsWith("/rpc/authorize_delivery_request_with_retry_lease")) {
@@ -149,8 +149,8 @@ test("ambiguous provider transport is recorded UNKNOWN and the retry job is comp
     if (p.endsWith("/rpc/get_intervention_delivery_context")) return Response.json([{
       intervention_id: interventionId, tenant_id: tenantId, channel: "EMAIL", provider: "MAILERSEND", sender_reference: "hello@store.example",
     }]);
-    if (p.includes("/rest/v1/tenants?")) return Response.json([{ settings: {} }]);
-    if (p.includes("/rest/v1/sending_identities?")) return Response.json([{ sender_reference: "hello@store.example", metadata: {} }]);
+    if (p === "/rest/v1/tenants") return Response.json([{ settings: {} }]);
+    if (p === "/rest/v1/sending_identities") return Response.json([{ sender_reference: "hello@store.example", metadata: {} }]);
     if (p.endsWith("/rpc/authorize_delivery_request_with_retry_lease")) return Response.json({ can_send: true });
     if (p.endsWith("/rpc/render_sender_identity_footer")) return Response.json("<p>Hi</p>");
     if (p.endsWith("/functions/v1/henvalt-mailersend-delivery")) return Response.json({ error: "provider_transport_ambiguous" }, { status: 502 });
@@ -189,8 +189,8 @@ test("authorization denial dead-letters the claimed job and never calls provider
     if (p.endsWith("/rpc/get_intervention_delivery_context")) return Response.json([{
       intervention_id: interventionId, tenant_id: tenantId, channel: "EMAIL", provider: "MAILERSEND", sender_reference: "hello@store.example",
     }]);
-    if (p.includes("/rest/v1/tenants?")) return Response.json([{ settings: {} }]);
-    if (p.includes("/rest/v1/sending_identities?")) return Response.json([{ sender_reference: "hello@store.example", metadata: {} }]);
+    if (p === "/rest/v1/tenants") return Response.json([{ settings: {} }]);
+    if (p === "/rest/v1/sending_identities") return Response.json([{ sender_reference: "hello@store.example", metadata: {} }]);
     if (p.endsWith("/rpc/authorize_delivery_request_with_retry_lease")) return Response.json({ can_send: false, reason: "RETRY_JOB_CLAIM_LOST" });
     if (p.endsWith("/rpc/dead_letter_job")) return Response.json(true);
     throw new Error("provider must not be reached");
