@@ -109,6 +109,25 @@ test("delivery workflow still attempts retry worker after dispatcher transport f
   });
 });
 
+test("summary output rejects arbitrary reason and error strings and unknown statuses", async () => {
+  const handler = create(async () => Response.json({
+    state: "CUSTOMER_EMAIL_leaked",
+    mode: "private_mode",
+    reason: "customer@example.test",
+    error: "database password=secret",
+    ok: true,
+  }));
+  const response = await handler(request("DELIVERY"));
+  const body = await response.text();
+  assert.equal(body.includes("customer@example.test"), false);
+  assert.equal(body.includes("database password"), false);
+  assert.equal(body.includes("private_mode"), false);
+  assert.equal(body.includes("CUSTOMER_EMAIL_leaked"), false);
+  assert.match(body, /"state":"UNKNOWN"/);
+  assert.doesNotMatch(body, /"error"/);
+  assert.doesNotMatch(body, /"reason"/);
+});
+
 test("summaries never forward identifiers or arbitrary worker payload fields", async () => {
   const handler = create(async () => Response.json({
     state: "IDLE",
