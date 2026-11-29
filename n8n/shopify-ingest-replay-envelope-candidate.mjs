@@ -1,5 +1,5 @@
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const SHOP = /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i;
+const SHOP = /^[a-z0-9][a-z0-9-]*\\.myshopify\\.com$/i;
 const isRecord = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 function fail(message) { throw new TypeError(`Invalid Shopify replay envelope: ${message}`); }
 
@@ -10,8 +10,11 @@ export function buildShopifyReplayEnvelope(claim, loaded, now = Date.now()) {
   const workerId = claim.locked_by ?? claim.worker_id;
   const leaseId = claim.lease_id;
   if (!UUID.test(String(jobId ?? "")) || jobId !== loaded.job_id) fail("claim/load job mismatch");
+  if (claim.job_type !== "process_shopify_webhook" || String(claim.status).toUpperCase() !== "CLAIMED") fail("claim is not an active Shopify replay job");
   if (typeof workerId !== "string" || !workerId.trim() || workerId.length > 200) fail("worker identity is missing or invalid");
   if (!UUID.test(String(leaseId ?? ""))) fail("lease_id must be a UUID");
+  if (!UUID.test(String(claim.tenant_id ?? "")) || claim.tenant_id !== loaded.tenant_id) fail("claim/load tenant mismatch");
+  if (!isRecord(claim.payload) || claim.payload.webhook_id !== loaded.webhook_id) fail("claim/load webhook identity mismatch");
   if (!UUID.test(String(loaded.webhook_id ?? "")) || !UUID.test(String(loaded.tenant_id ?? ""))) fail("webhook/tenant ID must be UUIDs");
   if (typeof loaded.source_event_id !== "string" || !loaded.source_event_id.trim()) fail("delivery ID is missing");
   if (typeof loaded.topic !== "string" || !loaded.topic.trim()) fail("topic is missing");
@@ -21,9 +24,10 @@ export function buildShopifyReplayEnvelope(claim, loaded, now = Date.now()) {
   if (!SHOP.test(shopDomain)) fail("stored shop domain is invalid");
   if (loaded.metadata.shopify_webhook_id !== loaded.source_event_id) fail("stored delivery identity mismatch");
   const expiry = Date.parse(loaded.lease_expires_at);
+  const claimExpiry = Date.parse(claim.lease_expires_at);
   if (!Number.isFinite(expiry) || expiry <= now) fail("lease is expired or invalid");
-  if (claim.lease_expires_at && Date.parse(claim.lease_expires_at) !== expiry) fail("claim/load lease expiry mismatch");
-  if (!["PROCESSING", "FAILED"].includes(String(loaded.processing_status))) fail("webhook state is not replayable");
+  if (!Number.isFinite(claimExpiry) || claimExpiry !== expiry) fail("claim/load lease expiry missing or mismatched");
+  if (["PROCESSING", "FAILED"].includes(String(loaded.processing_status)) === false) fail("webhook state is not replayable");
   if (loaded.webhook_processed === true) fail("webhook is already processed");
   return {
     body: { ...loaded.payload, event_id: loaded.source_event_id },
