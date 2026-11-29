@@ -138,7 +138,7 @@
     "All replay business writes call only the mapped fenced wrappers with exact lease tuple and sequential ordering.",
     "Already processed webhook completes without re-running projections.",
     "Webhook processed marker returns true before replay subflow reports success.",
-    "Deferred payment branch remains blocked until terminal-state contract is resolved.",
+    "Deferred payment handoff completes only after the fenced defer RPC returns true; the existing recovery reconciler later processes, retries, or dead-letters the webhook.",
     "No replay branch reaches HENVALT_DELIVERY or a provider request node.",
     "Deferred payment path: fenced defer RPC returns true; webhook becomes FAILED with payment_reconciliation_pending=true; the existing every-minute recovery reconciler later processes or reschedules it; replay job completes only after this durable handoff is confirmed."
   ],
