@@ -178,3 +178,13 @@ test("unknown downstream states fail closed even with HTTP 200 and ok true", asy
   assert.match(body, /"state":"UNKNOWN"/);
   assert.doesNotMatch(body, /CUSTOM_STATE/);
 });
+
+test("delivery workers must return a recognized state even when ok is true", async () => {
+  const handler = create(async () => Response.json({ ok: true }));
+  const response = await handler(request("DELIVERY"));
+  assert.equal(response.status, 502);
+  const body = await response.json();
+  assert.equal(body.state, "PARTIAL_FAILURE");
+  assert.equal(body.steps.delivery_dispatcher.state, "UNKNOWN");
+  assert.equal(body.steps.delivery_retry_worker.state, "UNKNOWN");
+});
