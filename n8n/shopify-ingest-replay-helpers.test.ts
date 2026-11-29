@@ -11,7 +11,7 @@ Deno.test("duplicate succeeds only when webhook is processed",()=>{assertEquals(
 Deno.test("unknown/conflict/missing acknowledgements fail closed; explicit errors map correctly",()=>{assertEquals(classifyShopifyIngressAck({http_status:409,result_status:"conflict"}).http_status,503);assertEquals(classifyShopifyIngressAck(null).http_status,503);assertEquals(classifyShopifyIngressAck({http_status:401,result_status:"invalid_hmac"}).http_status,401);assertEquals(classifyShopifyIngressAck({http_status:404,result_status:"unknown_tenant"}).http_status,404);assertEquals(classifyShopifyIngressAck({http_status:422,result_status:"malformed_event"}).http_status,422);});
 
 Deno.test("rejects stale lease tuple, altered delivery identity, invalid shop and invalid replay state",()=>{
-  assertThrows(()=>buildShopifyReplayEnvelope({...claim,lease_id:webhook},loaded,0),TypeError);
+  assertThrows(()=>buildShopifyReplayEnvelope({...claim,lease_id:"not-a-lease"},loaded,0),TypeError);
   assertThrows(()=>buildShopifyReplayEnvelope(claim,{...loaded,lease_expires_at:"2030-01-02T00:00:00.000Z"},0),TypeError);
   assertThrows(()=>buildShopifyReplayEnvelope(claim,{...loaded,metadata:{...loaded.metadata,shopify_webhook_id:"other-delivery"}},0),TypeError);
   assertThrows(()=>buildShopifyReplayEnvelope(claim,{...loaded,metadata:{...loaded.metadata,shop_domain:"not-a-shop.example"}},0),TypeError);
