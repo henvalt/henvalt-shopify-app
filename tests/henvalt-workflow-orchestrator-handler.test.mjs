@@ -188,3 +188,21 @@ test("delivery workers must return a recognized state even when ok is true", asy
   assert.equal(body.steps.delivery_dispatcher.state, "UNKNOWN");
   assert.equal(body.steps.delivery_retry_worker.state, "UNKNOWN");
 });
+
+test("recovery executor safe terminal and queued outcomes are recognized", async () => {
+  for (const state of ["SKIPPED", "RETRY_SCHEDULED", "DELIVERY_REQUEST_CREATED", "DELIVERY_REQUEST_ALREADY_EXISTS"]) {
+    let calls = 0;
+    const handler = create(async () => {
+      calls++;
+      return Response.json(calls === 1
+        ? { ok: true, mode: "staging_candidate_scan" }
+        : { state, customer_email: "must-not-leak@example.test" });
+    });
+    const response = await handler(request("RECOVERY"));
+    assert.equal(response.status, 200, state);
+    const body = await response.json();
+    assert.equal(body.state, "COMPLETED", state);
+    assert.equal(body.steps.recovery_executor.state, state, state);
+    assert.equal(JSON.stringify(body).includes("must-not-leak"), false);
+  }
+});
