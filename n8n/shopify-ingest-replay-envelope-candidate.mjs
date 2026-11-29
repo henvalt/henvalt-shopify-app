@@ -27,12 +27,19 @@ export function buildShopifyReplayEnvelope(claim, loaded, now = Date.now()) {
   const claimExpiry = Date.parse(claim.lease_expires_at);
   if (!Number.isFinite(expiry) || expiry <= now) fail("lease is expired or invalid");
   if (!Number.isFinite(claimExpiry) || claimExpiry !== expiry) fail("claim/load lease expiry missing or mismatched");
+  if (typeof loaded.webhook_processed !== "boolean") fail("webhook_processed must be an explicit boolean");
+  const replayContext = { job_id: jobId, worker_id: workerId.trim(), lease_id: leaseId, webhook_id: loaded.webhook_id, tenant_id: loaded.tenant_id, lease_expires_at: loaded.lease_expires_at, correlation_id: loaded.correlation_id ?? null };
+  if (loaded.webhook_processed === true) {
+    if (loaded.processing_status !== "PROCESSED") fail("processed marker and webhook status disagree");
+    return { outcome: "already_processed", replay_context: replayContext };
+  }
+  if (loaded.processing_status === "PROCESSED") fail("processed status is missing its processed marker");
   if (["PROCESSING", "FAILED"].includes(String(loaded.processing_status)) === false) fail("webhook state is not replayable");
-  if (loaded.webhook_processed === true) fail("webhook is already processed");
   return {
+    outcome: "process",
     body: { ...loaded.payload, event_id: loaded.source_event_id },
     headers: { "x-shopify-shop-domain": shopDomain, "x-shopify-topic": loaded.topic, "x-shopify-webhook-id": loaded.source_event_id },
     query: {},
-    replay_context: { job_id: jobId, worker_id: workerId.trim(), lease_id: leaseId, webhook_id: loaded.webhook_id, tenant_id: loaded.tenant_id, lease_expires_at: loaded.lease_expires_at, correlation_id: loaded.correlation_id ?? null },
+    replay_context: replayContext,
   };
 }
