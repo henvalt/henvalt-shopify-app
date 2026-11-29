@@ -1,0 +1,53 @@
+{
+  "status": "staging-catalog-inventory",
+  "source_project_ref": "xidhtmrfvsgfmyltjuja",
+  "source": "read-only pg_proc catalog inspection",
+  "production_touched": false,
+  "workflow_mapping_status": "not_yet_verified_against_live_HENVALT_INGEST_node_graph",
+  "rules": {
+    "lease_tuple_order": ["p_job_id", "p_worker_id", "p_lease_id"],
+    "replay_branch_must_use_fenced_variant": true,
+    "unfenced_fallback_on_replay": false,
+    "writes_must_remain_sequential": true,
+    "customer_data_or_exception_text_in_retry_error": false,
+    "provider_egress_allowed": false
+  },
+  "functions": [
+    {"name":"apply_eligibility_fenced","args":["p_job_id uuid","p_worker_id text","p_lease_id uuid","p_opportunity_id uuid","p_status henvalt.opportunity_status"]},
+    {"name":"apply_shopify_email_consent_update_fenced","args":["p_job_id uuid","p_worker_id text","p_lease_id uuid","p_tenant_id uuid","p_shopify_customer_id text","p_email text","p_email_consent boolean","p_metadata jsonb"]},
+    {"name":"bind_session_alias_fenced","args":["p_job_id uuid","p_worker_id text","p_lease_id uuid","p_tenant_id uuid","p_alias_reference text","p_session_reference text"]},
+    {"name":"create_intervention_and_enqueue_fenced","args":["p_job_id uuid","p_worker_id text","p_lease_id uuid","p_recovery_id uuid","p_channel henvalt.channel_type","p_step_number integer","p_scheduled_at timestamp with time zone","p_template_reference text","p_recipient_reference text","p_idempotency_key text","p_correlation_id uuid"]},
+    {"name":"create_opportunity_idempotent_fenced","args":["p_job_id uuid","p_worker_id text","p_lease_id uuid","p_tenant_id uuid","p_source_event_id uuid","p_customer_id uuid","p_checkout_id uuid","p_opportunity_type henvalt.opportunity_type","p_value_at_risk numeric","p_currency character","p_confidence_score numeric","p_idempotency_key text","p_expires_at timestamp with time zone","p_correlation_id uuid"]},
+    {"name":"create_recovery_sequence_fenced","args":["p_job_id uuid","p_worker_id text","p_lease_id uuid","p_opportunity_id uuid"]},
+    {"name":"create_revenue_adjustment_fenced","args":["p_job_id uuid","p_worker_id text","p_lease_id uuid","p_order_id uuid","p_amount numeric","p_currency character","p_reason text","p_source_event_id uuid"]},
+    {"name":"deactivate_shopify_connection_on_uninstall_fenced","args":["p_job_id uuid","p_worker_id text","p_lease_id uuid","p_tenant_id uuid","p_shop_domain text","p_webhook_event_id uuid","p_correlation_id uuid"]},
+    {"name":"defer_payment_webhook_reconciliation_fenced","args":["p_job_id uuid","p_worker_id text","p_lease_id uuid","p_webhook_id uuid","p_error text"]},
+    {"name":"evaluate_order_attribution_fenced","args":["p_job_id uuid","p_worker_id text","p_lease_id uuid","p_order_id uuid"]},
+    {"name":"mark_webhook_failed_fenced","args":["p_job_id uuid","p_worker_id text","p_lease_id uuid","p_webhook_id uuid","p_error text"]},
+    {"name":"mark_webhook_processed_fenced","args":["p_job_id uuid","p_worker_id text","p_lease_id uuid","p_webhook_id uuid"]},
+    {"name":"post_recovery_to_ledger_and_measure_billing_fenced","args":["p_job_id uuid","p_worker_id text","p_lease_id uuid","p_attribution_id uuid"]},
+    {"name":"process_shopify_order_edit_adjustment_fenced","args":["p_job_id uuid","p_worker_id text","p_lease_id uuid","p_event_id uuid"]},
+    {"name":"process_shopify_revenue_adjustment_fenced","args":["p_job_id uuid","p_worker_id text","p_lease_id uuid","p_event_id uuid"]},
+    {"name":"project_order_from_event_fenced","args":["p_job_id uuid","p_worker_id text","p_lease_id uuid","p_event_id uuid"]},
+    {"name":"resolve_identity_fenced","args":["p_job_id uuid","p_worker_id text","p_lease_id uuid","p_event_id uuid"]},
+    {"name":"stop_recovery_after_order_fenced","args":["p_job_id uuid","p_worker_id text","p_lease_id uuid","p_attribution_id uuid"]},
+    {"name":"upsert_canonical_event_fenced","args":["p_job_id uuid","p_worker_id text","p_lease_id uuid","p_tenant_id uuid","p_webhook_event_id uuid","p_event_type text","p_event_class henvalt.event_class","p_source text","p_source_event_id text","p_customer_reference text","p_email text","p_anonymous_reference text","p_session_reference text","p_occurred_at timestamp with time zone","p_value_at_risk numeric","p_currency character","p_payload jsonb","p_metadata jsonb","p_idempotency_key text","p_correlation_id uuid"]},
+    {"name":"upsert_checkout_fenced","args":["p_job_id uuid","p_worker_id text","p_lease_id uuid","p_tenant_id uuid","p_shopify_checkout_id text","p_customer_id uuid","p_checkout_token text","p_session_reference text","p_email text","p_total_value numeric","p_currency character","p_status text","p_metadata jsonb"]},
+    {"name":"upsert_customer_fenced","args":["p_job_id uuid","p_worker_id text","p_lease_id uuid","p_tenant_id uuid","p_shopify_customer_id text","p_email text","p_phone text","p_first_name text","p_last_name text","p_email_consent boolean","p_whatsapp_consent boolean","p_sms_consent boolean","p_metadata jsonb"]}
+  ],
+  "required_runtime_contracts": [
+    "claim_shopify_replay_job(worker_id, lease_seconds) returns the current job and lease tuple",
+    "load_shopify_webhook_replay_job(job_id, worker_id, lease_id) is the only permitted replay loader",
+    "renew_shopify_replay_lease(job_id, worker_id, lease_id, lease_seconds) must be used before long-running sections",
+    "complete_shopify_replay_job(job_id, worker_id, lease_id) is terminal only after processed marker or verified deferred-payment handoff",
+    "retry_shopify_replay_job(job_id, worker_id, lease_id, constant_non_pii_reason, bounded_delay) handles retry and dead-letter state",
+    "upsert_canonical_event_fenced validates job lease, tenant and webhook before canonical write"
+  ],
+  "next_required_audit": [
+    "Fetch the active HENVALT_INGEST workflow graph and map every mutation node to one exact fenced RPC.",
+    "Confirm every replay path uses the three-argument lease-bound loader, never the non-lease-safe two-argument overload (it still exists and is executable by service_role).",
+    "Confirm webhook processed/failed markers are fenced and return explicit booleans.",
+    "Audit payment reconciliation handoff and app/uninstalled handling separately.",
+    "Run isolated PostgreSQL acceptance with provider egress denied before staging workflow edits."
+  ]
+}

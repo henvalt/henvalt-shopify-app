@@ -21,7 +21,7 @@ henvalt.load_shopify_webhook_replay_job(
 )
 ```
 
-The earlier two-argument loader is revoked from `service_role`. A replay entry must receive the three claim fields from the recovery workflow and call the three-argument loader. The returned row includes `job_id`, `webhook_id`, `tenant_id`, `source_event_id`, `topic`, `payload`, `metadata`, `processing_status`, `webhook_processed`, `correlation_id`, and `lease_expires_at`. The loader does not return the lease ID; preserve it from the claim result.
+The two-argument overload still exists in the staging catalog and currently also grants `service_role` EXECUTE. It does not accept a lease ID and must never be used by the replay entry. A replay entry must receive all three claim fields from the claim result and call only the three-argument lease-bound loader. The returned row includes `job_id`, `webhook_id`, `tenant_id`, `source_event_id`, `topic`, `payload`, `metadata`, `processing_status`, `webhook_processed`, `correlation_id`, and `lease_expires_at`. The loader does not return the lease ID; preserve it from the claim result.
 
 ## Envelope and trusted context
 
@@ -75,3 +75,67 @@ The live production function `defer_payment_webhook_reconciliation(uuid,text)` m
 Static checks cover the envelope, durable acknowledgement classifier, loader signature, write-map inventory, and no-provider route. They do not prove an n8n graph has been authored, imported, or executed. Before staging, build a complete isolated workflow JSON candidate, audit every mutation node, resolve the deferred-payment branch, and run the full replay matrix against disposable PostgreSQL with provider egress denied.
 
 Production remains NO-GO until isolated staging proves durable ingress, replay, lease replacement, all fenced writes, terminal status, and end-to-end event-to-ledger behavior. Provider sending stays disabled.
+
+
+## 2026-11-29 staging catalog audit
+
+Read-only inspection of staging project `xidhtmrfvsgfmyltjuja` confirmed the three-argument lease-bound loader exists and returns the lease expiry, and confirmed the fenced RPC inventory in `n8n/shopify-ingest-replay-write-map.json`. The two-argument loader overload also exists in the catalog; the candidate must use only the three-argument form. The current deployed staging orchestrator v4 still exposes only RECOVERY and DELIVERY modes and does not consume `process_shopify_webhook` jobs.
+
+This catalog inventory is not yet a node-by-node map: the n8n workflow API did not return the active HENVALT_INGEST graph during this audit. No live n8n workflow was changed or executed. The replay implementation remains blocked on a successful read of that exact active graph and a complete mapping of each mutation node to the corresponding fenced RPC.
+
+
+## 2026-11-29 staging operational readiness recheck
+
+A second read-only audit of staging project `xidhtmrfvsgfmyltjuja` confirmed:
+
+- `henvalt.provider_send_control` has the global control row with `provider_sending_enabled=false` (`default_deny`). This is the current provider-egress safety interlock; it was not changed.
+- The only active `pg_cron` jobs are Shopify privacy queue processing (every minute), privacy export acknowledgement cleanup (every 15 minutes), and privacy identifier retention (daily at 03:17 UTC). There is no database cron consumer for Shopify webhook replay, recovery scan, or delivery.
+- Staging currently has one active `shopify_connections` fixture for `billing-egress.myshopify.com` with an empty scopes array. It is not evidence of a completed merchant OAuth installation.
+- Current counts remain: 0 tenant memberships, 0 webhook events, 0 canonical events, 0 background jobs, 0 opportunities, and 0 delivery requests.
+
+The n8n MCP API also failed on independent read-only calls for workflow details, workflow history, execution search, and credential listing. This confirms the blocker is not limited to one endpoint. No attempt was made to execute, modify, or publish a workflow.
+
+**Conclusion:** staging is fail-closed for provider sends, but it is not yet integrated end-to-end. Do not infer merchant onboarding, webhook replay, or recovery readiness from the fixture connection or existing database RPCs. The active HENVALT_INGEST graph remains the required next artifact.
+
+
+## 2026-11-29 lease enforcement and RPC privilege audit
+
+A read-only catalog audit inspected the deployed staging function definitions and effective EXECUTE privileges:
+
+- Claim, lease-bound load, fenced canonical upsert, retry, and completion functions are `SECURITY DEFINER`, pin `search_path` to an empty value, and grant EXECUTE to `service_role` only; `anon` and `authenticated` have no EXECUTE privilege.
+- The three-argument loader requires a nonblank worker ID and non-null lease ID, locks the claimed job row, and requires matching job ID, worker ID, lease ID, `CLAIMED` status, and an unexpired lease before loading the webhook. It also verifies tenant ownership, Shopify source, durable ingress HMAC attestation, and allowed webhook state.
+- `upsert_canonical_event_fenced` calls both tenant-for-write and webhook-for-write lease assertions before delegating to the canonical upsert.
+- Retry and completion both require the same current worker/lease tuple and an unexpired lease; each returns true only when exactly one job row is changed.
+- Important correction: the two-argument `load_shopify_webhook_replay_job(p_job_id,p_worker_id)` overload remains present and is also executable by `service_role`. It is not client-executable, but it is not revoked from the service role. Workflow implementation must select the three-argument overload explicitly; do not treat the two-argument overload as lease-safe.
+
+This verifies the database-side lease fences and privilege boundary, not the n8n caller graph. No database object or privilege was modified.
+
+
+## 2026-11-29 legacy write RPC exposure — staging catalog check
+
+A follow-up read-only privilege check inspected the effective `EXECUTE` privilege for known legacy/fenced RPC pairs in staging. The unfenced legacy variants remain executable by `service_role` alongside the fenced replacements. Confirmed pairs include:
+
+- `upsert_customer` / `upsert_customer_fenced`
+- `upsert_checkout` / `upsert_checkout_fenced`
+- `upsert_canonical_event` / `upsert_canonical_event_fenced`
+- `mark_webhook_processed` / `mark_webhook_processed_fenced`
+- `mark_webhook_failed` / `mark_webhook_failed_fenced`
+- `create_recovery_sequence` / `create_recovery_sequence_fenced`
+- `defer_payment_webhook_reconciliation` / `defer_payment_webhook_reconciliation_fenced`
+- `post_recovery_to_ledger_and_measure_billing` / `post_recovery_to_ledger_and_measure_billing_fenced`
+- `stop_recovery_after_order` / `stop_recovery_after_order_fenced`
+
+This does not mean the legacy functions are exposed to `anon` or `authenticated`, and it does not prove any current workflow calls them. It does mean a backend caller holding the service-role credential can still invoke these non-lease-fenced write paths. Do not revoke these grants as an isolated change: existing HENVALT_RECOVERY / HENVALT_DELIVERY or other trusted service callers may still depend on them. Before tightening privileges, inventory every live caller, migrate each required caller to a fenced or otherwise explicitly authorized contract, then remove only the obsolete grants in a separately reviewed staging migration. Until that work is complete, the replay subflow must call only the `*_fenced` RPC variants and the active workflow graph must be audited for legacy calls.
+
+No grants, database functions, workflow nodes, provider settings, or production resources were changed by this audit.
+
+
+## 2026-11-29 replay claim row and already-processed recovery audit
+
+A direct read of the deployed staging RPC definitions confirmed the claim function returns `SETOF henvalt.background_jobs`, including the job's `id`, `job_type`, `status`, `tenant_id`, `payload`, `locked_by`, `lease_id`, and `lease_expires_at`. The lease-bound loader returns the matching webhook and the current `lease_expires_at`, but intentionally does not return the lease UUID; the worker must preserve that UUID from the claim row.
+
+The claim/load fields consumed by the pure envelope helper therefore match the actual SQL return contracts. The ingress RPC also persists `shop_domain`, `shopify_webhook_id`, `shopify_topic`, `correlation_id`, and `ingress_hmac_verified=true` into webhook metadata after the Edge Function has verified the raw-body HMAC.
+
+**Crash-window correction:** the lease-bound loader permits a webhook in `PROCESSED` state and returns `webhook_processed=true`. This can occur if a worker successfully marks the webhook processed but crashes before completing the replay job. Treating this as a generic invalid state would strand a safely processed webhook until the replay job exhausts attempts. The helper now returns a completion-only outcome (`outcome=already_processed`) with the preserved lease tuple and deliberately no normalizer body. The eventual n8n replay branch must route this outcome directly to `complete_shopify_replay_job(job_id, worker_id, lease_id)` and must not re-run customer, checkout, canonical-event, opportunity, recovery, attribution, or delivery mutations. A mismatch between `webhook_processed` and `processing_status` remains a hard failure.
+
+This fixes the helper-level crash-window classification and adds a dedicated Deno test. It does not prove the n8n branch is implemented; active graph integration remains blocked on a successful read of the published HENVALT_INGEST graph. No staging database, active workflow, provider setting, or production resource was changed.
