@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - "work/staging-three-workflow-orchestrator"
+      - "work/staging-orchestrator-hardening"
     paths:
       - "supabase/functions/henvalt-workflow-orchestrator/**"
       - "tests/henvalt-workflow-orchestrator-handler.test.mjs"
