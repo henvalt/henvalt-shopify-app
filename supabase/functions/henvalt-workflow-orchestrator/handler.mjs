@@ -35,8 +35,11 @@ function safeSummary(body) {
   return summary;
 }
 
-function workerSucceeded(httpOk, summary) {
+function workerSucceeded(httpOk, summary, stateWasProvided) {
   if (!httpOk || summary.ok === false) return false;
+  // An absent state is allowed only for the recovery scanner's explicit {ok:true}
+  // contract. A supplied but unrecognized state must always fail closed.
+  if (stateWasProvided && summary.state === "UNKNOWN") return false;
   if (summary.state === "UNKNOWN") return summary.ok === true;
   return SUCCESS_STATES.has(summary.state);
 }
@@ -64,7 +67,11 @@ export function createWorkflowOrchestratorHandler({ supabaseUrl, serviceRoleKey,
     }
     const body = await response.json().catch(() => null);
     const summary = safeSummary(body);
-    return { ok: workerSucceeded(response.ok, summary), status: response.status, summary };
+    return {
+      ok: workerSucceeded(response.ok, summary, typeof body?.state === "string"),
+      status: response.status,
+      summary,
+    };
   }
 
   return async (request) => {
