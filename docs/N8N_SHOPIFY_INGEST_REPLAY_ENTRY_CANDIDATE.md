@@ -21,7 +21,7 @@ henvalt.load_shopify_webhook_replay_job(
 )
 ```
 
-The earlier two-argument loader is revoked from `service_role`. A replay entry must receive the three claim fields from the recovery workflow and call the three-argument loader. The returned row includes `job_id`, `webhook_id`, `tenant_id`, `source_event_id`, `topic`, `payload`, `metadata`, `processing_status`, `webhook_processed`, `correlation_id`, and `lease_expires_at`. The loader does not return the lease ID; preserve it from the claim result.
+The two-argument overload still exists in the staging catalog and currently also grants `service_role` EXECUTE. It does not accept a lease ID and must never be used by the replay entry. A replay entry must receive all three claim fields from the claim result and call only the three-argument lease-bound loader. The returned row includes `job_id`, `webhook_id`, `tenant_id`, `source_event_id`, `topic`, `payload`, `metadata`, `processing_status`, `webhook_processed`, `correlation_id`, and `lease_expires_at`. The loader does not return the lease ID; preserve it from the claim result.
 
 ## Envelope and trusted context
 
@@ -96,3 +96,16 @@ A second read-only audit of staging project `xidhtmrfvsgfmyltjuja` confirmed:
 The n8n MCP API also failed on independent read-only calls for workflow details, workflow history, execution search, and credential listing. This confirms the blocker is not limited to one endpoint. No attempt was made to execute, modify, or publish a workflow.
 
 **Conclusion:** staging is fail-closed for provider sends, but it is not yet integrated end-to-end. Do not infer merchant onboarding, webhook replay, or recovery readiness from the fixture connection or existing database RPCs. The active HENVALT_INGEST graph remains the required next artifact.
+
+
+## 2026-11-29 lease enforcement and RPC privilege audit
+
+A read-only catalog audit inspected the deployed staging function definitions and effective EXECUTE privileges:
+
+- Claim, lease-bound load, fenced canonical upsert, retry, and completion functions are `SECURITY DEFINER`, pin `search_path` to an empty value, and grant EXECUTE to `service_role` only; `anon` and `authenticated` have no EXECUTE privilege.
+- The three-argument loader requires a nonblank worker ID and non-null lease ID, locks the claimed job row, and requires matching job ID, worker ID, lease ID, `CLAIMED` status, and an unexpired lease before loading the webhook. It also verifies tenant ownership, Shopify source, durable ingress HMAC attestation, and allowed webhook state.
+- `upsert_canonical_event_fenced` calls both tenant-for-write and webhook-for-write lease assertions before delegating to the canonical upsert.
+- Retry and completion both require the same current worker/lease tuple and an unexpired lease; each returns true only when exactly one job row is changed.
+- Important correction: the two-argument `load_shopify_webhook_replay_job(p_job_id,p_worker_id)` overload remains present and is also executable by `service_role`. It is not client-executable, but it is not revoked from the service role. Workflow implementation must select the three-argument overload explicitly; do not treat the two-argument overload as lease-safe.
+
+This verifies the database-side lease fences and privilege boundary, not the n8n caller graph. No database object or privilege was modified.
