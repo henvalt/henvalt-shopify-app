@@ -1,5 +1,5 @@
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const SHOP = /^[a-z0-9][a-z0-9-]*\\.myshopify\\.com$/i;
+const SHOP = /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i;
 const isRecord = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 function fail(message) { throw new TypeError(`Invalid Shopify replay envelope: ${message}`); }
 
