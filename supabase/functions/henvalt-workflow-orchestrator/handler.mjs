@@ -108,8 +108,10 @@ export function createWorkflowOrchestratorHandler({ supabaseUrl, serviceRoleKey,
     const retry = await invoke(MODES.DELIVERY[1]);
     steps.delivery_retry_worker = retry.summary;
     const allOk = first.ok && retry.ok;
+    const bothPaused = allOk &&
+      first.summary.state === "PAUSED" && retry.summary.state === "PAUSED";
     return json(allOk ? 200 : 502, {
-      state: allOk ? "COMPLETED" : "PARTIAL_FAILURE",
+      state: bothPaused ? "PAUSED" : allOk ? "COMPLETED" : "PARTIAL_FAILURE",
       mode,
       steps,
     });
