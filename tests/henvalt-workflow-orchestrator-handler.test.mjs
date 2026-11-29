@@ -66,7 +66,7 @@ test("recovery execution is not invoked when candidate scan fails", async () => 
   assert.ok(calls[0].endsWith("/henvalt-recovery-scan"));
   assert.deepEqual(await response.json(), {
     state: "BLOCKED", mode: "RECOVERY", failed_step: "recovery_scan",
-    steps: { recovery_scan: { error: "safe_scan_failure" } },
+    steps: { recovery_scan: { state: "UNKNOWN" } },
   });
 });
 
@@ -85,8 +85,8 @@ test("delivery workflow runs both independent workers even if the first is block
     state: "COMPLETED",
     mode: "DELIVERY",
     steps: {
-      delivery_dispatcher: { state: "PAUSED", reason: "provider_sending_disabled" },
-      delivery_retry_worker: { state: "PAUSED", reason: "provider_sending_disabled" },
+      delivery_dispatcher: { state: "PAUSED" },
+      delivery_retry_worker: { state: "PAUSED" },
     },
   });
 });
@@ -140,4 +140,41 @@ test("summaries never forward identifiers or arbitrary worker payload fields", a
   assert.equal(body.includes("private@example.test"), false);
   assert.equal(body.includes("sensitive-id"), false);
   assert.equal(body.includes("internal"), false);
+});
+
+test("HTTP 200 with retry or unresolved delivery state is not reported as success", async () => {
+  for (const state of ["RETRY_WAIT", "MANUAL_RECONCILIATION", "UNKNOWN", "FAILED", "REJECTED"]) {
+    let calls = 0;
+    const handler = create(async () => {
+      calls++;
+      return Response.json({ state });
+    });
+    const response = await handler(request("DELIVERY"));
+    assert.equal(response.status, 502, state);
+    assert.equal((await response.json()).state, "PARTIAL_FAILURE", state);
+    assert.equal(calls, 2, state);
+  }
+});
+
+test("accepted and idle worker outcomes are successful; retry wait is not", async () => {
+  const accepted = create(async () => Response.json({ state: "ACCEPTED", attempt_id: "private-id" }));
+  const acceptedResponse = await accepted(request("DELIVERY"));
+  assert.equal(acceptedResponse.status, 200);
+  const acceptedBody = await acceptedResponse.json();
+  assert.equal(acceptedBody.state, "COMPLETED");
+  assert.equal(JSON.stringify(acceptedBody).includes("private-id"), false);
+
+  const retryWait = create(async (url) => Response.json({
+    state: url.endsWith("henvalt-delivery-dispatcher") ? "IDLE" : "RETRY_WAIT",
+  }));
+  assert.equal((await retryWait(request("DELIVERY"))).status, 502);
+});
+
+test("unknown downstream states fail closed even with HTTP 200 and ok true", async () => {
+  const handler = create(async () => Response.json({ state: "CUSTOM_STATE", ok: true }));
+  const response = await handler(request("DELIVERY"));
+  assert.equal(response.status, 502);
+  const body = await response.text();
+  assert.match(body, /"state":"UNKNOWN"/);
+  assert.doesNotMatch(body, /CUSTOM_STATE/);
 });
