@@ -9,3 +9,18 @@ Deno.test("rejects claim mismatch, absent HMAC attestation, expired lease and pr
 Deno.test("accepts only identified active durable replay jobs",()=>{assertEquals(classifyShopifyIngressAck({http_status:200,result_status:"accepted",webhook_id:webhook,replay_job_id:job,replay_job_status:"QUEUED"}).http_status,200);assertEquals(classifyShopifyIngressAck({http_status:200,result_status:"accepted",webhook_id:webhook,replay_job_status:"QUEUED"}).http_status,503);assertEquals(classifyShopifyIngressAck({http_status:200,result_status:"accepted",webhook_id:webhook,replay_job_id:job,replay_job_status:"DEAD"}).http_status,503);});
 Deno.test("duplicate succeeds only when webhook is processed",()=>{assertEquals(classifyShopifyIngressAck({http_status:200,result_status:"duplicate",processing_status:"PROCESSED"}).http_status,200);assertEquals(classifyShopifyIngressAck({http_status:200,result_status:"duplicate",processing_status:"FAILED"}).http_status,503);});
 Deno.test("unknown/conflict/missing acknowledgements fail closed; explicit errors map correctly",()=>{assertEquals(classifyShopifyIngressAck({http_status:409,result_status:"conflict"}).http_status,503);assertEquals(classifyShopifyIngressAck(null).http_status,503);assertEquals(classifyShopifyIngressAck({http_status:401,result_status:"invalid_hmac"}).http_status,401);assertEquals(classifyShopifyIngressAck({http_status:404,result_status:"unknown_tenant"}).http_status,404);assertEquals(classifyShopifyIngressAck({http_status:422,result_status:"malformed_event"}).http_status,422);});
+
+Deno.test("rejects stale lease tuple, altered delivery identity, invalid shop and invalid replay state",()=>{
+  assertThrows(()=>buildShopifyReplayEnvelope({...claim,lease_id:webhook},loaded,0),TypeError);
+  assertThrows(()=>buildShopifyReplayEnvelope(claim,{...loaded,lease_expires_at:"2030-01-02T00:00:00.000Z"},0),TypeError);
+  assertThrows(()=>buildShopifyReplayEnvelope(claim,{...loaded,metadata:{...loaded.metadata,shopify_webhook_id:"other-delivery"}},0),TypeError);
+  assertThrows(()=>buildShopifyReplayEnvelope(claim,{...loaded,metadata:{...loaded.metadata,shop_domain:"not-a-shop.example"}},0),TypeError);
+  assertThrows(()=>buildShopifyReplayEnvelope(claim,{...loaded,processing_status:"QUEUED"},0),TypeError);
+});
+Deno.test("matches the deployed edge-verified RPC acknowledgement row contract",()=>{
+  const accepted={http_status:200,result_status:"accepted",webhook_id:webhook,replay_job_id:job,replay_job_status:"QUEUED",processing_status:"PROCESSING",correlation_id:tenant};
+  assertEquals(classifyShopifyIngressAck(accepted).acknowledged,true);
+  assertEquals(classifyShopifyIngressAck({...accepted,result_status:"replay_accepted",replay_job_status:"RETRY_WAIT"}).http_status,200);
+  assertEquals(classifyShopifyIngressAck({...accepted,result_status:"duplicate",replay_job_id:null,replay_job_status:null,processing_status:"PROCESSED"}).outcome,"duplicate_processed");
+  assertEquals(classifyShopifyIngressAck({...accepted,result_status:"duplicate",processing_status:"FAILED"}).http_status,503);
+});
