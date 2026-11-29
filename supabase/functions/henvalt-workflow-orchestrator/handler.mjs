@@ -35,12 +35,12 @@ function safeSummary(body) {
   return summary;
 }
 
-function workerSucceeded(httpOk, summary, stateWasProvided) {
+function workerSucceeded(httpOk, summary, stateWasProvided, allowStateLessSuccess = false) {
   if (!httpOk || summary.ok === false) return false;
-  // An absent state is allowed only for the recovery scanner's explicit {ok:true}
-  // contract. A supplied but unrecognized state must always fail closed.
-  if (stateWasProvided && summary.state === "UNKNOWN") return false;
-  if (summary.state === "UNKNOWN") return summary.ok === true;
+  // Only the recovery scanner has an explicit {ok:true} response contract
+  // without a state. Every delivery worker must return a recognized state.
+  if (!stateWasProvided) return allowStateLessSuccess && summary.ok === true;
+  if (summary.state === "UNKNOWN") return false;
   return SUCCESS_STATES.has(summary.state);
 }
 
@@ -68,7 +68,12 @@ export function createWorkflowOrchestratorHandler({ supabaseUrl, serviceRoleKey,
     const body = await response.json().catch(() => null);
     const summary = safeSummary(body);
     return {
-      ok: workerSucceeded(response.ok, summary, typeof body?.state === "string"),
+      ok: workerSucceeded(
+        response.ok,
+        summary,
+        typeof body?.state === "string",
+        functionName === "henvalt-recovery-scan",
+      ),
       status: response.status,
       summary,
     };
