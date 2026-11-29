@@ -45,7 +45,7 @@
   ],
   "next_required_audit": [
     "Fetch the active HENVALT_INGEST workflow graph and map every mutation node to one exact fenced RPC.",
-    "Confirm every replay path uses the three-argument lease-bound loader, never the revoked two-argument overload.",
+    "Confirm every replay path uses the three-argument lease-bound loader, never the non-lease-safe two-argument overload (it still exists and is executable by service_role).",
     "Confirm webhook processed/failed markers are fenced and return explicit booleans.",
     "Audit payment reconciliation handoff and app/uninstalled handling separately.",
     "Run isolated PostgreSQL acceptance with provider egress denied before staging workflow edits."
