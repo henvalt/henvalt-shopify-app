@@ -3,7 +3,7 @@ const ACCEPTED = new Set(["accepted", "replay_accepted"]);
 const ACTIVE_JOBS = new Set(["QUEUED", "CLAIMED", "RUNNING", "RETRY_WAIT"]);
 const result = (http_status, outcome, reason = null) => ({ http_status, outcome, acknowledged: http_status === 200, reason });
 
-/** Classify the exact TABLE result returned by henvalt.receive_shopify_webhook_v1. */
+/** Classify the exact TABLE result returned by henvalt.receive_shopify_webhook_edge_verified_v1. */
 export function classifyShopifyIngressAck(row) {
   if (!row || typeof row !== "object" || Array.isArray(row)) return result(503, "unavailable", "missing_rpc_result");
   const status = String(row.result_status ?? "").toLowerCase();
