@@ -66,7 +66,7 @@ export function createWorkflowOrchestratorHandler({ supabaseUrl, serviceRoleKey,
   return async (request) => {
     if (request.method !== "POST") return json(405, { error: "method_not_allowed" });
     if (!configured) return json(503, { error: "staging_orchestrator_not_configured" });
-    const bearer = request.headers.get("authorization")?.match(/^Bearer\\s+(.+)$/i)?.[1] ?? "";
+    const bearer = request.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1] ?? "";
     if (!equalSecret(bearer, serviceRoleKey)) return json(401, { error: "service_role_required" });
 
     let body = {};
