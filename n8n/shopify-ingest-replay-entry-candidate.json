@@ -26,7 +26,17 @@
         "worker_id",
         "lease_id"
       ],
-      "publicly_reachable": false
+      "publicly_reachable": false,
+      "claim_result_fields": [
+        "id",
+        "job_type",
+        "status",
+        "tenant_id",
+        "payload",
+        "locked_by",
+        "lease_id",
+        "lease_expires_at"
+      ]
     },
     "lease_load": {
       "name": "Load Shopify Replay Row",
@@ -37,28 +47,44 @@
         "lease_id"
       ],
       "source": "trusted stored webhook row",
-      "reject_empty_or_error": true
+      "reject_empty_or_error": true,
+      "loader_result_fields": [
+        "job_id",
+        "webhook_id",
+        "tenant_id",
+        "source_event_id",
+        "topic",
+        "payload",
+        "metadata",
+        "processing_status",
+        "webhook_processed",
+        "correlation_id",
+        "lease_expires_at"
+      ]
     },
     "envelope": {
       "name": "Build Shopify Replay Envelope",
       "module": "n8n/shopify-ingest-replay-envelope-candidate.mjs",
       "requires": [
-        "claim.job_id === loaded.job_id",
-        "claim.worker_id nonblank",
+        "claim.id (mapped to job_id) === loaded.job_id",
+        "claim.job_type === process_shopify_webhook",
+        "claim.status === CLAIMED",
+        "claim.locked_by (mapped to worker_id) nonblank",
         "claim.lease_id UUID",
+        "claim.tenant_id === loaded.tenant_id",
+        "claim.payload.webhook_id === loaded.webhook_id",
         "loaded.webhook_id UUID",
         "loaded.tenant_id UUID",
         "loaded.metadata.ingress_hmac_verified === true",
         "loaded.metadata.shop_domain valid *.myshopify.com",
         "loaded.metadata.shopify_webhook_id === loaded.source_event_id",
-        "lease_expires_at future",
-        "processing_status PROCESSING or FAILED"
+        "claim.lease_expires_at === loaded.lease_expires_at and future",
+        "webhook_processed === true only when processing_status === PROCESSED; otherwise false with processing_status PROCESSING or FAILED"
       ],
       "outputs": [
-        "body",
-        "headers",
-        "query",
-        "replay_context"
+        "outcome",
+        "replay_context",
+        "body/headers/query only when outcome=process"
       ],
       "payload_event_id": "source_event_id (the delivery ID), never X-Shopify-Event-Id or body.id",
       "does_not_emit": [
@@ -66,7 +92,18 @@
         "raw body",
         "tenant_id inside replay body",
         "customer fields in replay_context"
-      ]
+      ],
+      "already_processed_outcome": {
+        "when": "webhook_processed === true and processing_status === PROCESSED",
+        "result": "outcome=already_processed with exact job_id, worker_id, lease_id, webhook_id and tenant_id in replay_context",
+        "must_not_emit": [
+          "body",
+          "headers",
+          "query",
+          "customer fields"
+        ],
+        "next": "complete_shopify_replay_job(job_id,worker_id,lease_id) and terminate; do not re-run normalizer or any business mutation"
+      }
     },
     "shared_pipeline": {
       "reuse_nodes": [
@@ -81,7 +118,8 @@
       "tenant_binding": "After Bind Tenant Context, compare resolved tenant_id with replay_context.tenant_id; mismatch or lookup error stops before any mutation.",
       "hmac": "Replay entry bypasses Verify Shopify HMAC only because loader proves ingress_hmac_verified=true on tenant-bound stored row. Public ingress always runs receive_shopify_webhook_v1 HMAC verification.",
       "classify": "Classify Result accepts a second input from replay branch and emits __proceed=true, __webhook_id=loaded.webhook_id only after tenant equality succeeds; normal ingress branch still requires explicit durable acknowledgement classifier.",
-      "downstream": "All 18 mutation nodes use conditional dispatch: legacy RPC only for non-replay ingress; matching *_fenced RPC with job_id, worker_id, lease_id first for replay. Every replay mutation remains sequential."
+      "downstream": "All 18 mutation nodes use conditional dispatch: legacy RPC only for non-replay ingress; matching *_fenced RPC with job_id, worker_id, lease_id first for replay. Every replay mutation remains sequential.",
+      "already_processed": "Route outcome=already_processed around the shared normalizer and every business mutation directly to the lease-bound replay completion RPC. No projection, attribution, recovery, or delivery node may run."
     },
     "ingress_cutover": {
       "public_shopify_path": "Validate required Shopify headers and raw body; call henvalt.receive_shopify_webhook_v1(text,text,text,text,text,jsonb,jsonb); classify only its explicit row; respond exactly once using Respond to Webhook; terminate the Shopify path.",
@@ -124,7 +162,8 @@
           "retry with bounded next_at",
           "dead-letter after 60 attempts"
         ]
-      }
+      },
+      "already_processed": "A webhook already marked PROCESSED with webhook_processed=true represents the crash window after successful webhook processing but before replay-job completion. Complete only the replay job using the current lease tuple. A mismatch between marker and status is a hard failure."
     }
   },
   "fenced_mutations_file": "n8n/shopify-ingest-replay-write-map.json",
@@ -136,17 +175,19 @@
     "Public ingress returns 200 only after durable webhook and active replay job IDs are confirmed.",
     "A 409, missing webhook ID, missing replay job ID, or terminal replay state returns 503, never a false 200.",
     "All replay business writes call only the mapped fenced wrappers with exact lease tuple and sequential ordering.",
-    "Already processed webhook completes without re-running projections.",
     "Webhook processed marker returns true before replay subflow reports success.",
     "Deferred payment handoff completes only after the fenced defer RPC returns true; the existing recovery reconciler later processes, retries, or dead-letters the webhook.",
     "No replay branch reaches HENVALT_DELIVERY or a provider request node.",
-    "Deferred payment path: fenced defer RPC returns true; webhook becomes FAILED with payment_reconciliation_pending=true; the existing every-minute recovery reconciler later processes or reschedules it; replay job completes only after this durable handoff is confirmed."
+    "Deferred payment path: fenced defer RPC returns true; webhook becomes FAILED with payment_reconciliation_pending=true; the existing every-minute recovery reconciler later processes or reschedules it; replay job completes only after this durable handoff is confirmed.",
+    "Already-processed webhook with processing_status=PROCESSED and webhook_processed=true produces completion-only outcome with no body/headers/query; replay job completes using current lease tuple without any business mutation.",
+    "Mismatch between webhook_processed marker and processing_status fails closed."
   ],
   "dependencies": [
     "Author an isolated complete HENVALT_INGEST workflow JSON candidate; this manifest is not an importable workflow.",
     "Rewire every mutation node to conditional fenced dispatch and audit all SQL/HTTP nodes for unlisted writes.",
     "Use a disposable isolated database and isolated n8n draft only after cost approval; no paused project restore is implied.",
     "Keep provider sending default-deny and use network-denied stubs.",
-    "Test the deferred-payment handoff with the existing Every Minute recovery node and assert pending metadata, subsequent reconciler pickup, and eventual PROCESSED/retry/dead-letter state."
+    "Test the deferred-payment handoff with the existing Every Minute recovery node and assert pending metadata, subsequent reconciler pickup, and eventual PROCESSED/retry/dead-letter state.",
+    "The replay envelope's already_processed outcome must branch directly to lease-bound job completion and bypass the shared business pipeline."
   ]
 }
