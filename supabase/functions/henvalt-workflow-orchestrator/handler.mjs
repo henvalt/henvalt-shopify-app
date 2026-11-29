@@ -19,12 +19,10 @@ function equalSecret(a, b) {
 const SAFE_STATES = new Set([
   "COMPLETED", "IDLE", "PAUSED", "BLOCKED", "FAILED", "ERROR",
   "UNAVAILABLE", "PARTIAL_FAILURE", "FAILED_SAFE", "MANUAL_RECONCILIATION",
+  "ACCEPTED", "REJECTED", "UNKNOWN", "RETRY_WAIT",
 ]);
 const SAFE_MODES = new Set(["staging_candidate_scan", "process_one"]);
-const SAFE_REASONS = new Set([
-  "provider_sending_disabled", "provider_control_unavailable",
-  "retry_worker_not_configured", "staging_retry_worker_not_configured",
-]);
+const SUCCESS_STATES = new Set(["COMPLETED", "IDLE", "PAUSED", "ACCEPTED"]);
 
 function safeSummary(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return { state: "UNKNOWN" };
@@ -32,9 +30,15 @@ function safeSummary(body) {
   summary.state = typeof body.state === "string" && SAFE_STATES.has(body.state) ? body.state : "UNKNOWN";
   if (typeof body.mode === "string" && SAFE_MODES.has(body.mode)) summary.mode = body.mode;
   if (typeof body.ok === "boolean") summary.ok = body.ok;
-  if (typeof body.reason === "string" && SAFE_REASONS.has(body.reason)) summary.reason = body.reason;
-  // Downstream error text is never forwarded, even if it resembles a harmless token.
+  // Never forward downstream reason/error strings: even static-looking fields
+  // can change over time and accidentally disclose internal or tenant data.
   return summary;
+}
+
+function workerSucceeded(httpOk, summary) {
+  if (!httpOk || summary.ok === false) return false;
+  if (summary.state === "UNKNOWN") return summary.ok === true;
+  return SUCCESS_STATES.has(summary.state);
 }
 
 export function createWorkflowOrchestratorHandler({ supabaseUrl, serviceRoleKey, fetchImpl = fetch }) {
@@ -59,7 +63,8 @@ export function createWorkflowOrchestratorHandler({ supabaseUrl, serviceRoleKey,
       return { ok: false, status: 0, summary: { state: "UNAVAILABLE" } };
     }
     const body = await response.json().catch(() => null);
-    return { ok: response.ok, status: response.status, summary: safeSummary(body) };
+    const summary = safeSummary(body);
+    return { ok: workerSucceeded(response.ok, summary), status: response.status, summary };
   }
 
   return async (request) => {
