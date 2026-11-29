@@ -48,7 +48,7 @@ test("recovery workflow runs candidate scan before one recovery execution", asyn
     state: "COMPLETED",
     mode: "RECOVERY",
     steps: {
-      recovery_scan: { ok: true, mode: "staging_candidate_scan" },
+      recovery_scan: { state: "UNKNOWN", ok: true, mode: "staging_candidate_scan" },
       recovery_executor: { state: "IDLE" },
     },
   });
