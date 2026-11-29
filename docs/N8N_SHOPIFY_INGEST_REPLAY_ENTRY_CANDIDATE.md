@@ -109,3 +109,22 @@ A read-only catalog audit inspected the deployed staging function definitions an
 - Important correction: the two-argument `load_shopify_webhook_replay_job(p_job_id,p_worker_id)` overload remains present and is also executable by `service_role`. It is not client-executable, but it is not revoked from the service role. Workflow implementation must select the three-argument overload explicitly; do not treat the two-argument overload as lease-safe.
 
 This verifies the database-side lease fences and privilege boundary, not the n8n caller graph. No database object or privilege was modified.
+
+
+## 2026-11-29 legacy write RPC exposure — staging catalog check
+
+A follow-up read-only privilege check inspected the effective `EXECUTE` privilege for known legacy/fenced RPC pairs in staging. The unfenced legacy variants remain executable by `service_role` alongside the fenced replacements. Confirmed pairs include:
+
+- `upsert_customer` / `upsert_customer_fenced`
+- `upsert_checkout` / `upsert_checkout_fenced`
+- `upsert_canonical_event` / `upsert_canonical_event_fenced`
+- `mark_webhook_processed` / `mark_webhook_processed_fenced`
+- `mark_webhook_failed` / `mark_webhook_failed_fenced`
+- `create_recovery_sequence` / `create_recovery_sequence_fenced`
+- `defer_payment_webhook_reconciliation` / `defer_payment_webhook_reconciliation_fenced`
+- `post_recovery_to_ledger_and_measure_billing` / `post_recovery_to_ledger_and_measure_billing_fenced`
+- `stop_recovery_after_order` / `stop_recovery_after_order_fenced`
+
+This does not mean the legacy functions are exposed to `anon` or `authenticated`, and it does not prove any current workflow calls them. It does mean a backend caller holding the service-role credential can still invoke these non-lease-fenced write paths. Do not revoke these grants as an isolated change: existing HENVALT_RECOVERY / HENVALT_DELIVERY or other trusted service callers may still depend on them. Before tightening privileges, inventory every live caller, migrate each required caller to a fenced or otherwise explicitly authorized contract, then remove only the obsolete grants in a separately reviewed staging migration. Until that work is complete, the replay subflow must call only the `*_fenced` RPC variants and the active workflow graph must be audited for legacy calls.
+
+No grants, database functions, workflow nodes, provider settings, or production resources were changed by this audit.
