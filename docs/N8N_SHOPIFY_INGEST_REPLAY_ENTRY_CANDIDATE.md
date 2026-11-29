@@ -82,3 +82,17 @@ Production remains NO-GO until isolated staging proves durable ingress, replay, 
 Read-only inspection of staging project `xidhtmrfvsgfmyltjuja` confirmed the three-argument lease-bound loader exists and returns the lease expiry, and confirmed the fenced RPC inventory in `n8n/shopify-ingest-replay-write-map.json`. The two-argument loader overload also exists in the catalog; the candidate must use only the three-argument form. The current deployed staging orchestrator v4 still exposes only RECOVERY and DELIVERY modes and does not consume `process_shopify_webhook` jobs.
 
 This catalog inventory is not yet a node-by-node map: the n8n workflow API did not return the active HENVALT_INGEST graph during this audit. No live n8n workflow was changed or executed. The replay implementation remains blocked on a successful read of that exact active graph and a complete mapping of each mutation node to the corresponding fenced RPC.
+
+
+## 2026-11-29 staging operational readiness recheck
+
+A second read-only audit of staging project `xidhtmrfvsgfmyltjuja` confirmed:
+
+- `henvalt.provider_send_control` has the global control row with `provider_sending_enabled=false` (`default_deny`). This is the current provider-egress safety interlock; it was not changed.
+- The only active `pg_cron` jobs are Shopify privacy queue processing (every minute), privacy export acknowledgement cleanup (every 15 minutes), and privacy identifier retention (daily at 03:17 UTC). There is no database cron consumer for Shopify webhook replay, recovery scan, or delivery.
+- Staging currently has one active `shopify_connections` fixture for `billing-egress.myshopify.com` with an empty scopes array. It is not evidence of a completed merchant OAuth installation.
+- Current counts remain: 0 tenant memberships, 0 webhook events, 0 canonical events, 0 background jobs, 0 opportunities, and 0 delivery requests.
+
+The n8n MCP API also failed on independent read-only calls for workflow details, workflow history, execution search, and credential listing. This confirms the blocker is not limited to one endpoint. No attempt was made to execute, modify, or publish a workflow.
+
+**Conclusion:** staging is fail-closed for provider sends, but it is not yet integrated end-to-end. Do not infer merchant onboarding, webhook replay, or recovery readiness from the fixture connection or existing database RPCs. The active HENVALT_INGEST graph remains the required next artifact.
