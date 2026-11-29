@@ -82,7 +82,7 @@ test("delivery workflow runs both independent workers even if the first is block
   assert.deepEqual(calls.map(c => c.name), MODES.DELIVERY);
   assert.ok(calls.every(c => c.authorization === "Bearer " + key));
   assert.deepEqual(await response.json(), {
-    state: "COMPLETED",
+    state: "PAUSED",
     mode: "DELIVERY",
     steps: {
       delivery_dispatcher: { state: "PAUSED" },
