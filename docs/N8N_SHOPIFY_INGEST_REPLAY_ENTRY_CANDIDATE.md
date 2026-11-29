@@ -75,3 +75,10 @@ The live production function `defer_payment_webhook_reconciliation(uuid,text)` m
 Static checks cover the envelope, durable acknowledgement classifier, loader signature, write-map inventory, and no-provider route. They do not prove an n8n graph has been authored, imported, or executed. Before staging, build a complete isolated workflow JSON candidate, audit every mutation node, resolve the deferred-payment branch, and run the full replay matrix against disposable PostgreSQL with provider egress denied.
 
 Production remains NO-GO until isolated staging proves durable ingress, replay, lease replacement, all fenced writes, terminal status, and end-to-end event-to-ledger behavior. Provider sending stays disabled.
+
+
+## 2026-11-29 staging catalog audit
+
+Read-only inspection of staging project `xidhtmrfvsgfmyltjuja` confirmed the three-argument lease-bound loader exists and returns the lease expiry, and confirmed the fenced RPC inventory in `n8n/shopify-ingest-replay-write-map.json`. The two-argument loader overload also exists in the catalog; the candidate must use only the three-argument form. The current deployed staging orchestrator v4 still exposes only RECOVERY and DELIVERY modes and does not consume `process_shopify_webhook` jobs.
+
+This catalog inventory is not yet a node-by-node map: the n8n workflow API did not return the active HENVALT_INGEST graph during this audit. No live n8n workflow was changed or executed. The replay implementation remains blocked on a successful read of that exact active graph and a complete mapping of each mutation node to the corresponding fenced RPC.
