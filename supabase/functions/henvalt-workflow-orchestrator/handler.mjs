@@ -20,9 +20,13 @@ const SAFE_STATES = new Set([
   "COMPLETED", "IDLE", "PAUSED", "BLOCKED", "FAILED", "ERROR",
   "UNAVAILABLE", "PARTIAL_FAILURE", "FAILED_SAFE", "MANUAL_RECONCILIATION",
   "ACCEPTED", "REJECTED", "UNKNOWN", "RETRY_WAIT",
+  "SKIPPED", "RETRY_SCHEDULED", "DELIVERY_REQUEST_CREATED", "DELIVERY_REQUEST_ALREADY_EXISTS",
 ]);
 const SAFE_MODES = new Set(["staging_candidate_scan", "process_one"]);
-const SUCCESS_STATES = new Set(["COMPLETED", "IDLE", "PAUSED", "ACCEPTED"]);
+const SUCCESS_STATES = new Set([
+  "COMPLETED", "IDLE", "PAUSED", "ACCEPTED",
+  "SKIPPED", "RETRY_SCHEDULED", "DELIVERY_REQUEST_CREATED", "DELIVERY_REQUEST_ALREADY_EXISTS",
+]);
 
 function safeSummary(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return { state: "UNKNOWN" };
