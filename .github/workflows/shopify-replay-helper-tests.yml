@@ -1,0 +1,26 @@
+name: Shopify replay helper tests
+on:
+  pull_request:
+    paths:
+      - "n8n/shopify-ingest-*-candidate.mjs"
+      - "n8n/shopify-ingest-replay-helpers.test.ts"
+      - ".github/workflows/shopify-replay-helper-tests.yml"
+  push:
+    branches:
+      - "engineering/shopify-replay-pure-helpers"
+    paths:
+      - "n8n/shopify-ingest-*-candidate.mjs"
+      - "n8n/shopify-ingest-replay-helpers.test.ts"
+      - ".github/workflows/shopify-replay-helper-tests.yml"
+permissions:
+  contents: read
+jobs:
+  replay-helpers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Run replay helper tests
+        run: deno test n8n/shopify-ingest-replay-helpers.test.ts
