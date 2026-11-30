@@ -44,11 +44,9 @@ The replay path may bypass a second external HMAC call only after the lease-fenc
 
 Candidate graph wiring should use the existing normalizer, event-class configuration, tenant lookup, tenant binding, classifier, and business pipeline. The dedicated Execute Workflow Trigger accepts only `job_id`, `worker_id`, and `lease_id`. The replay loader and envelope helper reconstruct trusted event context. A tenant equality guard is required before replay work reaches the common classifier.
 
-The common classifier needs two explicit inputs:
-1. Public ingress: the result from `receive_shopify_webhook_v1`, accepted only after durable webhook and active replay job IDs are confirmed.
-2. Replay subflow: the validated loaded webhook and tenant-bound lease context, which sets the existing downstream `__proceed` and `__webhook_id` fields.
+The common classifier receives the replay subflow's validated loaded webhook and tenant-bound lease context, which sets the existing downstream `__proceed` and `__webhook_id` fields. Public ingress acknowledgement is not an n8n workflow responsibility in the current deployed architecture.
 
-The replay branch must not call the public ingress RPC again, because that would enqueue/claim a second replay job. It must not continue through the old unfenced inline processing path.
+The replay branch must not call either public ingress RPC, because that would enqueue/claim a second replay job. It must not continue through the old unfenced inline processing path.
 
 ## Write-boundary requirements
 
@@ -56,15 +54,24 @@ All 18 observed mutating operations in `n8n/shopify-ingest-replay-write-map.json
 
 The existing workflow's raw error capture must not write customer data or exception text into replay queue error fields. Replay retry reasons should remain constant and non-PII.
 
-## Durable ingress acknowledgement
+## Durable ingress acknowledgement — deployed Edge Function contract
 
-The public Shopify path must call `henvalt.receive_shopify_webhook_v1`, which verifies the raw-body HMAC, resolves the tenant, and transactionally persists the webhook and replay job. The workflow must classify the explicit RPC row and use exactly one Respond to Webhook node per request. A 200 is allowed only for:
-- `accepted` / `replay_accepted` with a UUID webhook ID, UUID replay job ID, and active job state.
-- `duplicate` with the webhook already `PROCESSED`.
+The current deployed public Shopify ingress is the Supabase Edge Function `henvalt-shopify-webhook-ingress` (version 4), reached through the configured staging ingress host. It validates the Shopify headers, reads the bounded raw request body, verifies `x-shopify-hmac-sha256` with `SHOPIFY_API_SECRET`, parses the payload, and calls:
 
-Missing IDs, an unknown result, a terminal job, an old generic 409, or a transport failure must not be represented as durable acceptance; return 503. After the explicit response, Shopify ingress must terminate and must not continue into the old inline mutation pipeline.
+```sql
+henvalt.receive_shopify_webhook_edge_verified_v1(
+  p_shop_domain text,
+  p_topic text,
+  p_delivery_id text,
+  p_raw_body_base64 text,
+  p_payload jsonb,
+  p_metadata jsonb
+)
+```
 
-`n8n/shopify-ingest-ack-classifier-candidate.mjs` implements this fail-closed decision. It is a pure classifier, not a live n8n node.
+Read-only staging catalog inspection confirms the exact result columns: `http_status`, `result_status`, `tenant_id`, `webhook_id`, `replay_job_id`, `replay_job_status`, `is_duplicate`, `should_process`, `processing_status`, and `correlation_id`. The Edge Function returns 200 only after confirming a durable webhook ID and active replay-job ID, or a terminal `PROCESSED` duplicate. It does not pass the HMAC to the RPC; the RPC is explicitly edge-verified and validates the raw-body/payload consistency before storing the durable attestation.
+
+**Important boundary:** the public Shopify HTTP ingress is not owned by `HENVALT_INGEST`. The n8n workflow is a background worker that consumes durable `process_shopify_webhook` jobs. Do not add a second public webhook receiver to n8n and do not call either ingress RPC from the replay subflow, which would risk enqueueing another job. The pure acknowledgement classifier remains a regression-testable contract helper for the deployed RPC response shape, not a public n8n webhook node.
 
 ## Deferred payment reconciliation handoff — verified active recovery path
 
@@ -109,3 +116,8 @@ A read-only catalog audit inspected the deployed staging function definitions an
 - Important correction: the two-argument `load_shopify_webhook_replay_job(p_job_id,p_worker_id)` overload remains present and is also executable by `service_role`. It is not client-executable, but it is not revoked from the service role. Workflow implementation must select the three-argument overload explicitly; do not treat the two-argument overload as lease-safe.
 
 This verifies the database-side lease fences and privilege boundary, not the n8n caller graph. No database object or privilege was modified.
+
+
+## 2026-11-30 deployed ingress contract correction
+
+A read-only inspection of the deployed staging Edge Function v4 and PostgreSQL function definitions found that the active ingress path calls `henvalt.receive_shopify_webhook_edge_verified_v1(text,text,text,text,jsonb,jsonb)`, not the legacy HMAC-verifying `receive_shopify_webhook_v1` overload. The Edge Function verifies the raw-body HMAC before calling the edge-verified RPC. The candidate manifest and this document now reflect that actual boundary: public ingress remains outside n8n; `HENVALT_INGEST` only processes durable background jobs. No deployed function, database object, workflow, or provider setting was changed.
