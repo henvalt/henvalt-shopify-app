@@ -116,13 +116,16 @@
       ],
       "normalizer_change": "Copy only top-level $json.replay_context to normalized output. Public webhook payload is nested under $json.body and cannot set this top-level property.",
       "tenant_binding": "After Bind Tenant Context, compare resolved tenant_id with replay_context.tenant_id; mismatch or lookup error stops before any mutation.",
-      "hmac": "Replay entry bypasses Verify Shopify HMAC only because loader proves ingress_hmac_verified=true on tenant-bound stored row. Public ingress always runs receive_shopify_webhook_v1 HMAC verification.",
+      "hmac": "Replay entry bypasses a second external HMAC call only because the three-argument lease-bound loader proves ingress_hmac_verified=true on the tenant-bound stored row. Public Shopify ingress is handled by the deployed henvalt-shopify-webhook-ingress Edge Function: it verifies the raw request-body HMAC itself, then calls henvalt.receive_shopify_webhook_edge_verified_v1(text,text,text,text,jsonb,jsonb). The n8n replay worker does not receive public Shopify HTTP requests and must not call either public-ingress RPC.",
       "classify": "Classify Result accepts a second input from replay branch and emits __proceed=true, __webhook_id=loaded.webhook_id only after tenant equality succeeds; normal ingress branch still requires explicit durable acknowledgement classifier.",
       "downstream": "All 18 mutation nodes use conditional dispatch: legacy RPC only for non-replay ingress; matching *_fenced RPC with job_id, worker_id, lease_id first for replay. Every replay mutation remains sequential.",
       "already_processed": "Route outcome=already_processed around the shared normalizer and every business mutation directly to the lease-bound replay completion RPC. No projection, attribution, recovery, or delivery node may run."
     },
     "ingress_cutover": {
-      "public_shopify_path": "Validate required Shopify headers and raw body; call henvalt.receive_shopify_webhook_v1(text,text,text,text,text,jsonb,jsonb); classify only its explicit row; respond exactly once using Respond to Webhook; terminate the Shopify path.",
+      "owner": "deployed henvalt-shopify-webhook-ingress Supabase Edge Function (fronted by the configured staging ingress host); not HENVALT_INGEST",
+      "public_shopify_path": "Shopify delivers the raw webhook to the configured staging ingress endpoint. The deployed Edge Function validates required Shopify headers, reads the bounded raw body, verifies x-shopify-hmac-sha256 using SHOPIFY_API_SECRET, parses the payload, then calls henvalt.receive_shopify_webhook_edge_verified_v1(text,text,text,text,jsonb,jsonb) with shop, topic, delivery ID, raw body base64, parsed payload and verified metadata. The RPC persists the webhook and replay job. The Edge Function returns 200 only after confirming the durable webhook ID and active replay job ID, or a terminal processed duplicate. HENVALT_INGEST is a background worker and must not own this public HTTP ingress or call the ingress RPC again.",
+      "edge_function_rpc": "henvalt.receive_shopify_webhook_edge_verified_v1(text,text,text,text,jsonb,jsonb)",
+      "raw_body_hmac_verification": "Performed by the deployed Edge Function before the database RPC; the edge-verified RPC validates raw-body/payload consistency and persists durable ingress attestation.",
       "required_headers": [
         "x-shopify-shop-domain",
         "x-shopify-topic",
@@ -130,7 +133,7 @@
         "x-shopify-hmac-sha256"
       ],
       "identity": "X-Shopify-Webhook-Id is the unique delivery identity. Do not fall back to X-Shopify-Event-Id, body.id or correlation ID.",
-      "classifier_module": "n8n/shopify-ingest-ack-classifier-candidate.mjs",
+      "classifier_module": "n8n/shopify-ingest-ack-classifier-candidate.mjs is a regression-testable classifier for the deployed edge-verified RPC result shape; it is not a public n8n webhook node.",
       "no_inline_processing_after_ack": true,
       "explicit_response_codes": {
         "accepted": 200,
@@ -172,7 +175,7 @@
     "Claim/load job, worker, lease tuple mismatch stops before any downstream node.",
     "Expired lease, missing ingress HMAC attestation, wrong shop, wrong tenant, malformed payload stop before mutation.",
     "Replay branch bypasses external HMAC call only after trusted DB load; public ingress always verifies raw-body HMAC.",
-    "Public ingress returns 200 only after durable webhook and active replay job IDs are confirmed.",
+    "The deployed Edge Function returns 200 only after the edge-verified RPC confirms durable webhook and active replay job IDs, or a terminal processed duplicate.",
     "A 409, missing webhook ID, missing replay job ID, or terminal replay state returns 503, never a false 200.",
     "All replay business writes call only the mapped fenced wrappers with exact lease tuple and sequential ordering.",
     "Webhook processed marker returns true before replay subflow reports success.",
