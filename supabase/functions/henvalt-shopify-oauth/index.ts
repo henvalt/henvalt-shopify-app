@@ -372,7 +372,7 @@ Deno.serve(async (req: Request) => {
     const webhookAuditPersisted = webhookAudit.ok;
     if (!webhookAuditPersisted) console.error("Webhook registration audit persistence failed", webhookAudit.status);
     const pixelActivated = pixelActivation.activated === true;
-    const completionUrl = new URL("https://henvalt-dashboard.lovable.app/settings");
+    const completionUrl = new URL("https://henvalt-dashboard.pages.dev/settings");
     completionUrl.searchParams.set("shopify_status", "connected");
     completionUrl.searchParams.set("shop", shop);
     completionUrl.searchParams.set("pixel_status", pixelActivated ? "active" : "attention");
