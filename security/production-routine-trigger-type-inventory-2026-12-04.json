@@ -1,0 +1,1705 @@
+{
+  "title": "HENVALT production routine, trigger, type and extension inventory",
+  "captured_at": "2026-12-04",
+  "source": "read-only pg_catalog inspection",
+  "warning": "Metadata only; function bodies, ACLs, policies, grants and dependency ordering are not included. Not a restorable schema baseline.",
+  "types": [
+    {
+      "kind": "e",
+      "name": "tenant_status",
+      "definition": "henvalt.tenant_status",
+      "enum_labels": [
+        "ACTIVE",
+        "SUSPENDED",
+        "DISABLED"
+      ]
+    },
+    {
+      "kind": "e",
+      "name": "member_role",
+      "definition": "henvalt.member_role",
+      "enum_labels": [
+        "OWNER",
+        "ADMIN",
+        "MEMBER"
+      ]
+    },
+    {
+      "kind": "e",
+      "name": "event_class",
+      "definition": "henvalt.event_class",
+      "enum_labels": [
+        "RECOVERABLE",
+        "CONVERSION",
+        "ADJUSTMENT",
+        "OTHER"
+      ]
+    },
+    {
+      "kind": "e",
+      "name": "opportunity_status",
+      "definition": "henvalt.opportunity_status",
+      "enum_labels": [
+        "DETECTED",
+        "ELIGIBLE",
+        "INELIGIBLE",
+        "SUPPRESSED",
+        "RECOVERED",
+        "EXPIRED",
+        "CLOSED"
+      ]
+    },
+    {
+      "kind": "e",
+      "name": "opportunity_type",
+      "definition": "henvalt.opportunity_type",
+      "enum_labels": [
+        "ABANDONED_CART",
+        "ABANDONED_CHECKOUT",
+        "PAYMENT_FAILURE",
+        "PAYMENT_DECLINED",
+        "BROWSE_ABANDONMENT"
+      ]
+    },
+    {
+      "kind": "e",
+      "name": "recovery_status",
+      "definition": "henvalt.recovery_status",
+      "enum_labels": [
+        "SCHEDULED",
+        "ACTIVE",
+        "PAUSED",
+        "RECOVERED",
+        "NOT_RECOVERED",
+        "EXPIRED",
+        "CANCELLED"
+      ]
+    },
+    {
+      "kind": "e",
+      "name": "intervention_status",
+      "definition": "henvalt.intervention_status",
+      "enum_labels": [
+        "PENDING",
+        "SCHEDULED",
+        "READY",
+        "SENDING",
+        "SENT",
+        "DELIVERED",
+        "FAILED",
+        "SKIPPED",
+        "CANCELLED"
+      ]
+    },
+    {
+      "kind": "e",
+      "name": "channel_type",
+      "definition": "henvalt.channel_type",
+      "enum_labels": [
+        "EMAIL",
+        "WHATSAPP",
+        "SMS",
+        "RCS",
+        "PUSH",
+        "OTHER"
+      ]
+    },
+    {
+      "kind": "e",
+      "name": "delivery_mode",
+      "definition": "henvalt.delivery_mode",
+      "enum_labels": [
+        "HENVALT_MANAGED",
+        "BYO_PROVIDER"
+      ]
+    },
+    {
+      "kind": "e",
+      "name": "delivery_state",
+      "definition": "henvalt.delivery_state",
+      "enum_labels": [
+        "PENDING",
+        "ACCEPTED",
+        "DELIVERED",
+        "FAILED",
+        "REJECTED",
+        "UNKNOWN"
+      ]
+    },
+    {
+      "kind": "e",
+      "name": "job_status",
+      "definition": "henvalt.job_status",
+      "enum_labels": [
+        "QUEUED",
+        "CLAIMED",
+        "RUNNING",
+        "RETRY_WAIT",
+        "SUCCEEDED",
+        "DEAD_LETTER"
+      ]
+    },
+    {
+      "kind": "e",
+      "name": "attribution_confidence",
+      "definition": "henvalt.attribution_confidence",
+      "enum_labels": [
+        "CONFIRMED",
+        "PROBABLE",
+        "POSSIBLE",
+        "UNATTRIBUTED"
+      ]
+    },
+    {
+      "kind": "e",
+      "name": "ledger_entry_type",
+      "definition": "henvalt.ledger_entry_type",
+      "enum_labels": [
+        "RECOVERY",
+        "ADJUSTMENT"
+      ]
+    },
+    {
+      "kind": "e",
+      "name": "billing_status",
+      "definition": "henvalt.billing_status",
+      "enum_labels": [
+        "PENDING",
+        "MEASURED",
+        "BILLED",
+        "VOIDED"
+      ]
+    }
+  ],
+  "routines": [
+    {
+      "name": "project_order_from_event",
+      "config": [
+        "search_path=henvalt, public, pg_temp"
+      ],
+      "result": "uuid",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_event_id uuid"
+    },
+    {
+      "name": "evaluate_order_attribution",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "uuid",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_order_id uuid"
+    },
+    {
+      "name": "apply_eligibility",
+      "config": [
+        "search_path=pg_catalog, henvalt, pg_temp"
+      ],
+      "result": "boolean",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_opportunity_id uuid, p_status henvalt.opportunity_status"
+    },
+    {
+      "name": "mark_webhook_processed",
+      "config": [
+        "search_path=henvalt, public"
+      ],
+      "result": "boolean",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_webhook_id uuid"
+    },
+    {
+      "name": "is_tenant_member",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "boolean",
+      "schema": "henvalt",
+      "language": "sql",
+      "volatility": "s",
+      "security_definer": true,
+      "identity_arguments": "p_tenant_id uuid"
+    },
+    {
+      "name": "upsert_customer",
+      "config": [
+        "search_path=henvalt, public"
+      ],
+      "result": "uuid",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_tenant_id uuid, p_shopify_customer_id text, p_email text, p_phone text, p_first_name text, p_last_name text, p_email_consent boolean, p_whatsapp_consent boolean, p_sms_consent boolean, p_metadata jsonb"
+    },
+    {
+      "name": "mark_webhook_failed",
+      "config": [
+        "search_path=henvalt, public"
+      ],
+      "result": "boolean",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_webhook_id uuid, p_error text"
+    },
+    {
+      "name": "create_recovery_sequence",
+      "config": [
+        "search_path=henvalt, public"
+      ],
+      "result": "uuid",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_opportunity_id uuid"
+    },
+    {
+      "name": "claim_next_job",
+      "config": [
+        "search_path=henvalt, public"
+      ],
+      "result": "SETOF henvalt.background_jobs",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_worker_id text, p_job_types text[]"
+    },
+    {
+      "name": "complete_job",
+      "config": [
+        "search_path=henvalt, public"
+      ],
+      "result": "boolean",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_job_id uuid, p_worker_id text"
+    },
+    {
+      "name": "dead_letter_job",
+      "config": [
+        "search_path=henvalt, public"
+      ],
+      "result": "boolean",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_job_id uuid, p_worker_id text, p_error text"
+    },
+    {
+      "name": "ingest_raw_webhook",
+      "config": [
+        "search_path=henvalt, public"
+      ],
+      "result": "TABLE(webhook_id uuid, is_duplicate boolean)",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_tenant_id uuid, p_source text, p_source_event_id text, p_topic text, p_idempotency_key text, p_payload jsonb, p_metadata jsonb"
+    },
+    {
+      "name": "upsert_canonical_event",
+      "config": [
+        "search_path=henvalt, public"
+      ],
+      "result": "TABLE(event_id uuid, is_duplicate boolean)",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_tenant_id uuid, p_webhook_event_id uuid, p_event_type text, p_event_class henvalt.event_class, p_source text, p_source_event_id text, p_customer_reference text, p_email text, p_anonymous_reference text, p_session_reference text, p_occurred_at timestamp with time zone, p_value_at_risk numeric, p_currency character, p_payload jsonb, p_metadata jsonb, p_idempotency_key text, p_correlation_id uuid"
+    },
+    {
+      "name": "retry_job",
+      "config": [
+        "search_path=henvalt, pg_catalog"
+      ],
+      "result": "boolean",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_job_id uuid, p_worker_id text, p_error text, p_delay_seconds integer"
+    },
+    {
+      "name": "claim_intervention_for_send",
+      "config": [
+        "search_path=henvalt, public"
+      ],
+      "result": "TABLE(intervention_id uuid, claim_state text)",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_intervention_id uuid"
+    },
+    {
+      "name": "upsert_checkout",
+      "config": [
+        "search_path=henvalt, public"
+      ],
+      "result": "uuid",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_tenant_id uuid, p_shopify_checkout_id text, p_customer_id uuid, p_checkout_token text, p_session_reference text, p_email text, p_total_value numeric, p_currency character, p_status text, p_metadata jsonb"
+    },
+    {
+      "name": "render_and_queue_message",
+      "config": [
+        "search_path=henvalt, public"
+      ],
+      "result": "uuid",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_intervention_id uuid, p_recipient text, p_subject text, p_body text, p_tracking_token_id uuid, p_metadata jsonb"
+    },
+    {
+      "name": "get_intervention_delivery_context",
+      "config": [
+        "search_path=henvalt, public"
+      ],
+      "result": "TABLE(intervention_id uuid, tenant_id uuid, recovery_id uuid, opportunity_id uuid, channel henvalt.channel_type, intervention_status henvalt.intervention_status, recipient_reference text, template_reference text, message_id uuid, message_recipient text, message_subject text, message_body text, tracking_token text, delivery_mode henvalt.delivery_mode, provider text, sender_reference text)",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_intervention_id uuid"
+    },
+    {
+      "name": "get_or_create_billing_period",
+      "config": [
+        "search_path=henvalt, public"
+      ],
+      "result": "uuid",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_tenant_id uuid, p_period_start timestamp with time zone, p_period_end timestamp with time zone"
+    },
+    {
+      "name": "measure_billing_period",
+      "config": [
+        "search_path=henvalt, public"
+      ],
+      "result": "integer",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_tenant_id uuid, p_period_start timestamp with time zone, p_period_end timestamp with time zone, p_henvalt_percentage numeric"
+    },
+    {
+      "name": "reconciliation_snapshot",
+      "config": [
+        "search_path=henvalt, public"
+      ],
+      "result": "TABLE(issue_type text, issue_count bigint)",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_tenant_id uuid"
+    },
+    {
+      "name": "measure_billing_entry",
+      "config": [
+        "search_path=henvalt, public, pg_temp"
+      ],
+      "result": "uuid",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_ledger_entry_id uuid, p_henvalt_percentage numeric"
+    },
+    {
+      "name": "record_delivery_result",
+      "config": [
+        "search_path=henvalt, public"
+      ],
+      "result": "uuid",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_delivery_request_id uuid, p_provider text, p_provider_message_id text, p_provider_status_code integer, p_state henvalt.delivery_state, p_error_class text, p_retryable boolean, p_provider_response jsonb"
+    },
+    {
+      "name": "get_abandoned_checkout_candidates",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "TABLE(tenant_id uuid, checkout_id uuid, customer_id uuid, source_event_id uuid, value_at_risk numeric, currency character, confidence_score numeric, email text, shop_domain text, destination_url text, last_activity_at timestamp with time zone, line_items jsonb, previous_sequence_id uuid, previous_sequence_ended_at timestamp with time zone)",
+      "schema": "henvalt",
+      "language": "sql",
+      "volatility": "s",
+      "security_definer": true,
+      "identity_arguments": "p_inactivity_minutes integer, p_max_age_hours integer, p_limit integer"
+    },
+    {
+      "name": "create_intervention_and_enqueue",
+      "config": [
+        "search_path=henvalt, public, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_recovery_id uuid, p_channel henvalt.channel_type, p_step_number integer, p_scheduled_at timestamp with time zone, p_template_reference text, p_recipient_reference text, p_idempotency_key text, p_correlation_id uuid"
+    },
+    {
+      "name": "verify_shopify_webhook_hmac",
+      "config": [
+        "search_path=henvalt, vault, extensions, pg_temp"
+      ],
+      "result": "boolean",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "s",
+      "security_definer": true,
+      "identity_arguments": "p_hmac text, p_raw_body_base64 text"
+    },
+    {
+      "name": "requeue_stale_jobs",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "integer",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_stale_after_seconds integer"
+    },
+    {
+      "name": "resolve_shopify_tenant",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "uuid",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "s",
+      "security_definer": true,
+      "identity_arguments": "p_shop_domain text"
+    },
+    {
+      "name": "create_intervention",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "uuid",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_recovery_id uuid, p_channel henvalt.channel_type, p_step_number integer, p_scheduled_at timestamp with time zone, p_template_reference text, p_recipient_reference text, p_idempotency_key text, p_correlation_id uuid"
+    },
+    {
+      "name": "authorize_delivery_request",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_tenant_id uuid, p_delivery_request_id uuid, p_intervention_id uuid, p_recovery_id uuid, p_opportunity_id uuid, p_recipient text, p_idempotency_key text"
+    },
+    {
+      "name": "resolve_intervention_send_failure",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "boolean",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_intervention_id uuid, p_final_status henvalt.intervention_status, p_reason text"
+    },
+    {
+      "name": "recover_stale_interventions",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "integer",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_stale_after_seconds integer"
+    },
+    {
+      "name": "shopify_hmac_self_check",
+      "config": [
+        "search_path=henvalt, vault, extensions, pg_temp"
+      ],
+      "result": "boolean",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "control_plane_shop_connection",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "s",
+      "security_definer": true,
+      "identity_arguments": "p_shop_domain text"
+    },
+    {
+      "name": "create_delivery_request",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "uuid",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_intervention_id uuid, p_message_id uuid, p_recipient_reference text, p_delivery_mode henvalt.delivery_mode, p_provider text, p_template_reference text, p_tracking_token text, p_scheduled_at timestamp with time zone, p_idempotency_key text, p_correlation_id uuid"
+    },
+    {
+      "name": "stop_recovery_after_order",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "boolean",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_attribution_id uuid"
+    },
+    {
+      "name": "create_tracking_token",
+      "config": [
+        "search_path=henvalt, extensions, pg_temp"
+      ],
+      "result": "TABLE(tracking_token_id uuid, token text)",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_intervention_id uuid, p_destination_url text, p_ttl_seconds integer"
+    },
+    {
+      "name": "control_plane_connect_shop",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_shop_domain text"
+    },
+    {
+      "name": "resolve_tracking_destination",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "text",
+      "schema": "henvalt",
+      "language": "sql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_token text"
+    },
+    {
+      "name": "ingest_raw_webhook_v2",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "TABLE(webhook_id uuid, is_duplicate boolean, should_process boolean, processing_status text)",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_tenant_id uuid, p_source text, p_source_event_id text, p_topic text, p_idempotency_key text, p_payload jsonb, p_metadata jsonb"
+    },
+    {
+      "name": "evaluate_eligibility",
+      "config": [
+        "search_path=henvalt, public"
+      ],
+      "result": "henvalt.opportunity_status",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_opportunity_id uuid"
+    },
+    {
+      "name": "process_mailersend_webhook_event",
+      "config": [
+        "search_path=henvalt, extensions, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_payload jsonb, p_raw_body_base64 text"
+    },
+    {
+      "name": "verify_mailersend_webhook_signature",
+      "config": [
+        "search_path=henvalt, vault, extensions, pg_temp"
+      ],
+      "result": "boolean",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_signature text, p_raw_body_base64 text, p_is_test boolean"
+    },
+    {
+      "name": "mailersend_webhook_test_self_check",
+      "config": [
+        "search_path=henvalt, extensions, pg_temp"
+      ],
+      "result": "boolean",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "post_recovery_to_ledger_and_measure_billing",
+      "config": [
+        "search_path=henvalt, public, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_attribution_id uuid"
+    },
+    {
+      "name": "get_recovery_worker_context_legacy",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "s",
+      "security_definer": true,
+      "identity_arguments": "p_intervention_id uuid"
+    },
+    {
+      "name": "control_plane_disconnect_shop",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_shop_domain text, p_webhook_event_id uuid, p_correlation_id uuid"
+    },
+    {
+      "name": "measure_email_usage_after_attempt",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "trigger",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "control_plane_billing_summary",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "s",
+      "security_definer": true,
+      "identity_arguments": "p_shop_domain text"
+    },
+    {
+      "name": "control_plane_set_billing_status",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_shop_domain text, p_subscription_id text, p_status text"
+    },
+    {
+      "name": "control_plane_record_billing_usage_result",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_shop_domain text, p_charge_id uuid, p_success boolean, p_provider_usage_record_id text, p_error_code text, p_error_message text"
+    },
+    {
+      "name": "control_plane_claim_billing_usage",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_shop_domain text"
+    },
+    {
+      "name": "control_plane_sync_billing_account",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_shop_domain text, p_account jsonb"
+    },
+    {
+      "name": "enforce_billing_entitlement_before_delivery",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "trigger",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "control_plane_get_app_state",
+      "config": [
+        "search_path=henvalt, public, vault"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_shop_domain text"
+    },
+    {
+      "name": "control_plane_dashboard_summary",
+      "config": [
+        "search_path=henvalt, public"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_shop_domain text, p_from timestamp with time zone, p_to timestamp with time zone"
+    },
+    {
+      "name": "control_plane_update_app_preferences",
+      "config": [
+        "search_path=henvalt, public"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_shop_domain text, p_section text, p_patch jsonb"
+    },
+    {
+      "name": "control_plane_verify_api_token",
+      "config": [
+        "search_path=henvalt, public, vault, extensions"
+      ],
+      "result": "boolean",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_candidate text"
+    },
+    {
+      "name": "enqueue_execute_intervention",
+      "config": [
+        "search_path=henvalt, public, pg_temp"
+      ],
+      "result": "uuid",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_intervention_id uuid"
+    },
+    {
+      "name": "messages_append_sender_identity_footer",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "trigger",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "control_plane_finalize_shopify_oauth_install_for_owner",
+      "config": [
+        "search_path=pg_catalog, public, henvalt"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_state_hash text, p_shop_domain text, p_access_token text, p_shopify_shop_id text, p_scopes text[], p_user_id uuid"
+    },
+    {
+      "name": "control_plane_finalize_shopify_oauth_install",
+      "config": [
+        "search_path=pg_catalog, public, henvalt, vault"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_state_hash text, p_shop_domain text, p_access_token text, p_shopify_shop_id text, p_scopes text[]"
+    },
+    {
+      "name": "configure_mailersend_provider",
+      "config": [
+        "search_path=pg_catalog, public, henvalt, vault"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_tenant_id uuid, p_api_token text, p_sender_email text, p_from_name text, p_reply_to text, p_domain_name text"
+    },
+    {
+      "name": "get_mailersend_token_for_delivery",
+      "config": [
+        "search_path=pg_catalog, henvalt, vault, pg_temp"
+      ],
+      "result": "text",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_tenant_id uuid, p_delivery_request_id uuid"
+    },
+    {
+      "name": "control_plane_finalize_shopify_oauth_install_expiring_for_owner",
+      "config": [
+        "search_path=pg_catalog, public, henvalt, vault"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_state_hash text, p_shop_domain text, p_access_token text, p_refresh_token text, p_access_expires_in integer, p_refresh_expires_in integer, p_shopify_shop_id text, p_scopes text[], p_user_id uuid"
+    },
+    {
+      "name": "schedule_next_recovery_intervention",
+      "config": [
+        "search_path=pg_catalog, henvalt, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_delivery_request_id uuid"
+    },
+    {
+      "name": "claim_shopify_token_refresh",
+      "config": [
+        "search_path=pg_catalog, public, henvalt, vault"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_shop_domain text, p_force boolean"
+    },
+    {
+      "name": "complete_shopify_token_refresh",
+      "config": [
+        "search_path=pg_catalog, public, henvalt, vault"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_shop_domain text, p_access_token text, p_refresh_token text, p_access_expires_in integer, p_refresh_expires_in integer"
+    },
+    {
+      "name": "apply_shopify_email_consent_update",
+      "config": [
+        "search_path=pg_catalog, henvalt, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_tenant_id uuid, p_shopify_customer_id text, p_email text, p_email_consent boolean, p_metadata jsonb"
+    },
+    {
+      "name": "suppress_customer_recovery",
+      "config": [
+        "search_path=pg_catalog, henvalt, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_tenant_id uuid, p_customer_id uuid, p_reason text"
+    },
+    {
+      "name": "bind_session_alias",
+      "config": [
+        "search_path=henvalt, public"
+      ],
+      "result": "uuid",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_tenant_id uuid, p_alias_reference text, p_session_reference text"
+    },
+    {
+      "name": "confirm_tracking_click",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "text",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_token text"
+    },
+    {
+      "name": "deactivate_shopify_connection_on_uninstall",
+      "config": [
+        "search_path=henvalt, public, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_tenant_id uuid, p_shop_domain text, p_webhook_event_id uuid, p_correlation_id uuid"
+    },
+    {
+      "name": "ingest_pixel_event",
+      "config": [
+        "search_path=henvalt, public"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_key_digest text, p_origin text, p_payload jsonb"
+    },
+    {
+      "name": "score_recovery_intent",
+      "config": [
+        "search_path=\"\""
+      ],
+      "result": "TABLE(score numeric, is_high_intent boolean, breakdown jsonb)",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "s",
+      "security_definer": false,
+      "identity_arguments": "p_tenant_id uuid, p_checkout_id uuid"
+    },
+    {
+      "name": "process_mailersend_inbound_reply",
+      "config": [
+        "search_path=henvalt, extensions, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_payload jsonb, p_raw_body_base64 text"
+    },
+    {
+      "name": "get_mailersend_reply_to_for_delivery",
+      "config": [
+        "search_path=henvalt, vault, extensions, pg_temp"
+      ],
+      "result": "text",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_tenant_id uuid, p_delivery_request_id uuid"
+    },
+    {
+      "name": "verify_mailersend_inbound_signature",
+      "config": [
+        "search_path=henvalt, vault, extensions, pg_temp"
+      ],
+      "result": "boolean",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_signature text, p_raw_body_base64 text, p_is_test boolean"
+    },
+    {
+      "name": "set_initial_customer_reply_intent",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "trigger",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": false,
+      "identity_arguments": ""
+    },
+    {
+      "name": "classify_customer_reply_intent",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "text",
+      "schema": "henvalt",
+      "language": "sql",
+      "volatility": "i",
+      "security_definer": false,
+      "identity_arguments": "p_text text"
+    },
+    {
+      "name": "configure_mailersend_inbound_route",
+      "config": [
+        "search_path=pg_catalog, public, henvalt, vault, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_route_secret text"
+    },
+    {
+      "name": "create_revenue_adjustment",
+      "config": [
+        "search_path=henvalt, public, pg_temp"
+      ],
+      "result": "uuid",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_order_id uuid, p_amount numeric, p_currency character, p_reason text, p_source_event_id uuid"
+    },
+    {
+      "name": "process_shopify_revenue_adjustment",
+      "config": [
+        "search_path=henvalt, public, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_event_id uuid"
+    },
+    {
+      "name": "get_mailersend_global_secret_for_validation",
+      "config": [
+        "search_path=pg_catalog, vault, pg_temp"
+      ],
+      "result": "text",
+      "schema": "henvalt",
+      "language": "sql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "configure_mailersend_global_provider",
+      "config": [
+        "search_path=pg_catalog, henvalt, vault, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_tenant_id uuid, p_sender_email text, p_from_name text, p_reply_to text, p_verified_domain text"
+    },
+    {
+      "name": "evaluate_communication_eligibility",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "s",
+      "security_definer": true,
+      "identity_arguments": "p_tenant_id uuid, p_customer_id uuid, p_country_code text, p_message_purpose text, p_evidence jsonb"
+    },
+    {
+      "name": "evaluate_opportunity_communication_eligibility",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "s",
+      "security_definer": true,
+      "identity_arguments": "p_tenant_id uuid, p_opportunity_id uuid"
+    },
+    {
+      "name": "create_unsubscribe_token",
+      "config": [
+        "search_path=henvalt, extensions, pg_temp"
+      ],
+      "result": "TABLE(unsubscribe_token_id uuid, token text)",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_intervention_id uuid"
+    },
+    {
+      "name": "fail_shopify_token_refresh",
+      "config": [
+        "search_path=pg_catalog, public, henvalt"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_shop_domain text, p_error_code text, p_reauth_required boolean"
+    },
+    {
+      "name": "create_opportunity_idempotent",
+      "config": [
+        "search_path=henvalt, public, pg_temp"
+      ],
+      "result": "TABLE(opportunity_id uuid, is_duplicate boolean)",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_tenant_id uuid, p_source_event_id uuid, p_customer_id uuid, p_checkout_id uuid, p_opportunity_type henvalt.opportunity_type, p_value_at_risk numeric, p_currency character, p_confidence_score numeric, p_idempotency_key text, p_expires_at timestamp with time zone, p_correlation_id uuid"
+    },
+    {
+      "name": "get_shopify_access_token_for_control_plane",
+      "config": [
+        "search_path=henvalt, vault, pg_temp"
+      ],
+      "result": "text",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_shop_domain text"
+    },
+    {
+      "name": "control_plane_get_sender_profile",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_shop_domain text"
+    },
+    {
+      "name": "control_plane_store_shopify_identity_suggestion",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_shop_domain text, p_suggestion jsonb"
+    },
+    {
+      "name": "render_sender_identity_footer",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "text",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "s",
+      "security_definer": true,
+      "identity_arguments": "p_tenant_id uuid, p_html text"
+    },
+    {
+      "name": "control_plane_update_sender_profile",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_shop_domain text, p_profile jsonb"
+    },
+    {
+      "name": "post_recovery_to_ledger",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "uuid",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_attribution_id uuid"
+    },
+    {
+      "name": "get_groq_api_key_for_generation",
+      "config": [
+        "search_path=pg_catalog, vault, auth, henvalt"
+      ],
+      "result": "text",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "unsubscribe_customer_by_token",
+      "config": [
+        "search_path=pg_catalog, henvalt, extensions, pg_temp"
+      ],
+      "result": "boolean",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_token text"
+    },
+    {
+      "name": "control_plane_update_email_branding",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_shop_domain text, p_branding jsonb"
+    },
+    {
+      "name": "stamp_recovery_intervention_delivery_times",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "trigger",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": false,
+      "identity_arguments": ""
+    },
+    {
+      "name": "get_browse_abandonment_candidates",
+      "config": [
+        "search_path=henvalt, public"
+      ],
+      "result": "TABLE(tenant_id uuid, customer_id uuid, session_reference text, product_id text, product_title text, variant_id text, price_amount numeric, currency character, destination_url text, source_event_id uuid, last_activity_at timestamp with time zone, shop_domain text)",
+      "schema": "henvalt",
+      "language": "sql",
+      "volatility": "s",
+      "security_definer": true,
+      "identity_arguments": "p_inactivity_minutes integer, p_max_age_hours integer, p_limit integer"
+    },
+    {
+      "name": "get_abandoned_cart_candidates",
+      "config": [
+        "search_path=henvalt, public"
+      ],
+      "result": "TABLE(tenant_id uuid, customer_id uuid, email text, session_reference text, shop_domain text, value_at_risk numeric, currency character, products jsonb, destination_url text, source_event_id uuid, last_activity_at timestamp with time zone)",
+      "schema": "henvalt",
+      "language": "sql",
+      "volatility": "s",
+      "security_definer": true,
+      "identity_arguments": "p_inactivity_minutes integer, p_max_age_hours integer, p_limit integer"
+    },
+    {
+      "name": "process_abandoned_cart_candidates",
+      "config": [
+        "search_path=henvalt, public, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_inactivity_minutes integer, p_max_age_hours integer, p_limit integer"
+    },
+    {
+      "name": "process_browse_abandonment_candidates",
+      "config": [
+        "search_path=henvalt, public, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_inactivity_minutes integer, p_max_age_hours integer, p_limit integer"
+    },
+    {
+      "name": "reconcile_deferred_payment_webhooks",
+      "config": [
+        "search_path=pg_catalog, henvalt, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_limit integer"
+    },
+    {
+      "name": "get_recovery_flow_delay",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "integer",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "s",
+      "security_definer": true,
+      "identity_arguments": "p_tenant_id uuid, p_opportunity_type text"
+    },
+    {
+      "name": "defer_payment_webhook_reconciliation",
+      "config": [
+        "search_path=pg_catalog, henvalt, pg_temp"
+      ],
+      "result": "boolean",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_webhook_id uuid, p_error text"
+    },
+    {
+      "name": "get_recovery_worker_context",
+      "config": [
+        "search_path=henvalt, public, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "s",
+      "security_definer": true,
+      "identity_arguments": "p_intervention_id uuid"
+    },
+    {
+      "name": "browse_opportunity_advanced",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "boolean",
+      "schema": "henvalt",
+      "language": "sql",
+      "volatility": "s",
+      "security_definer": true,
+      "identity_arguments": "p_tenant_id uuid, p_session_reference text, p_source_event_id uuid, p_fallback_at timestamp with time zone"
+    },
+    {
+      "name": "verify_mailersend_webhook_signature_api",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "sql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_signature text, p_raw_body_base64 text, p_is_test boolean"
+    },
+    {
+      "name": "verify_mailersend_inbound_signature_api",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "sql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_signature text, p_raw_body_base64 text, p_is_test boolean"
+    },
+    {
+      "name": "process_abandoned_checkout_candidates",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_inactivity_minutes integer, p_max_age_hours integer, p_limit integer"
+    },
+    {
+      "name": "preview_tracking_destination",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "text",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_token text"
+    },
+    {
+      "name": "validate_unsubscribe_token",
+      "config": [
+        "search_path=henvalt, extensions, pg_temp"
+      ],
+      "result": "boolean",
+      "schema": "henvalt",
+      "language": "sql",
+      "volatility": "s",
+      "security_definer": true,
+      "identity_arguments": "p_token text"
+    },
+    {
+      "name": "control_plane_revenue_series",
+      "config": [
+        "search_path=henvalt, public, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_shop_domain text, p_from timestamp with time zone, p_to timestamp with time zone, p_granularity text"
+    },
+    {
+      "name": "export_shopify_customer_data",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_tenant_id uuid, p_shopify_customer_id text, p_customer_email text"
+    },
+    {
+      "name": "redact_shopify_customer_data",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_tenant_id uuid, p_shopify_customer_id text, p_customer_email text"
+    },
+    {
+      "name": "redact_shopify_shop_data",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_privacy_request_id uuid"
+    },
+    {
+      "name": "purge_expired_shopify_privacy_exports",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "integer",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": ""
+    },
+    {
+      "name": "resolve_identity",
+      "config": [
+        "search_path=henvalt, public"
+      ],
+      "result": "TABLE(customer_id uuid, checkout_id uuid, session_id uuid)",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_event_id uuid"
+    },
+    {
+      "name": "reauthorize_one_off_test_delivery",
+      "config": [
+        "search_path=henvalt, public, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_delivery_request_id uuid, p_recipient text"
+    },
+    {
+      "name": "prepare_one_off_test_delivery",
+      "config": [
+        "search_path=henvalt, public, extensions, pg_temp"
+      ],
+      "result": "jsonb",
+      "schema": "henvalt",
+      "language": "plpgsql",
+      "volatility": "v",
+      "security_definer": true,
+      "identity_arguments": "p_opportunity_id uuid, p_recipient text"
+    },
+    {
+      "name": "render_email_plain_text",
+      "config": [
+        "search_path=henvalt, pg_temp"
+      ],
+      "result": "text",
+      "schema": "henvalt",
+      "language": "sql",
+      "volatility": "i",
+      "security_definer": false,
+      "identity_arguments": "p_html text"
+    }
+  ],
+  "triggers": [
+    {
+      "name": "enforce_billing_entitlement_before_delivery",
+      "table": "delivery_requests",
+      "definition": "CREATE TRIGGER enforce_billing_entitlement_before_delivery BEFORE UPDATE OF status ON henvalt.delivery_requests FOR EACH ROW EXECUTE FUNCTION henvalt.enforce_billing_entitlement_before_delivery()"
+    },
+    {
+      "name": "measure_email_usage_after_attempt",
+      "table": "delivery_attempts",
+      "definition": "CREATE TRIGGER measure_email_usage_after_attempt AFTER INSERT ON henvalt.delivery_attempts FOR EACH ROW EXECUTE FUNCTION henvalt.measure_email_usage_after_attempt()"
+    },
+    {
+      "name": "conversation_message_initial_intent",
+      "table": "conversation_messages",
+      "definition": "CREATE TRIGGER conversation_message_initial_intent BEFORE INSERT ON henvalt.conversation_messages FOR EACH ROW EXECUTE FUNCTION henvalt.set_initial_customer_reply_intent()"
+    },
+    {
+      "name": "messages_append_sender_identity_footer",
+      "table": "messages",
+      "definition": "CREATE TRIGGER messages_append_sender_identity_footer BEFORE INSERT OR UPDATE OF body ON henvalt.messages FOR EACH ROW EXECUTE FUNCTION henvalt.messages_append_sender_identity_footer()"
+    },
+    {
+      "name": "trg_stamp_recovery_intervention_delivery_times",
+      "table": "recovery_interventions",
+      "definition": "CREATE TRIGGER trg_stamp_recovery_intervention_delivery_times BEFORE UPDATE OF status ON henvalt.recovery_interventions FOR EACH ROW EXECUTE FUNCTION henvalt.stamp_recovery_intervention_delivery_times()"
+    }
+  ],
+  "extensions": [
+    {
+      "name": "plpgsql",
+      "version": "1.0"
+    },
+    {
+      "name": "pg_stat_statements",
+      "version": "1.11"
+    },
+    {
+      "name": "uuid-ossp",
+      "version": "1.1"
+    },
+    {
+      "name": "pgcrypto",
+      "version": "1.3"
+    },
+    {
+      "name": "supabase_vault",
+      "version": "0.3.1"
+    },
+    {
+      "name": "pg_cron",
+      "version": "1.6.4"
+    }
+  ]
+}
