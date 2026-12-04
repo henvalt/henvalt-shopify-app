@@ -40,6 +40,14 @@ UPDATE henvalt.checkouts SET shopify_connection_id='bbbbbbbb-bbbb-4bbb-8bbb-bbbb
 SELECT henvalt.assert_denied('SHOPIFY_CONNECTION_INACTIVE_OR_MISSING');
 UPDATE henvalt.checkouts SET shopify_connection_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
+-- Both records belong to store A, but the opportunity points at customer B
+-- while its checkout belongs to customer A. This must not authorize a send.
+UPDATE henvalt.opportunities
+ SET customer_id='22222222-2222-4222-8222-222222222222';
+SELECT henvalt.assert_denied('CHECKOUT_CUSTOMER_MISMATCH');
+UPDATE henvalt.opportunities
+ SET customer_id='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+
 -- Exercise customer-level suppression on browse recovery, where a same-tenant
 -- customer can legitimately appear in more than one Shopify connection.
 UPDATE henvalt.opportunities
