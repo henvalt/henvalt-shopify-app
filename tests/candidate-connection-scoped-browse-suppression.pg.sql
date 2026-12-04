@@ -3,29 +3,6 @@
 \i supabase/migrations/20261204150000_authorize_delivery_on_exact_shopify_connection.sql
 \i supabase/migrations/20261204170000_connection_scoped_browse_suppression.sql
 
-CREATE TABLE henvalt.canonical_events (
-  id uuid primary key,
-  tenant_id uuid not null,
-  shopify_connection_id uuid,
-  source text not null,
-  event_type text not null,
-  session_reference text,
-  occurred_at timestamptz
-);
-CREATE TABLE henvalt.sessions (
-  id uuid primary key,
-  tenant_id uuid not null,
-  session_reference text not null,
-  shopify_connection_id uuid,
-  UNIQUE (tenant_id, session_reference)
-);
-CREATE TABLE henvalt.session_aliases (
-  tenant_id uuid not null,
-  alias_reference text not null,
-  session_reference text not null,
-  PRIMARY KEY (tenant_id, alias_reference)
-);
-
 -- Source event belongs to store A.
 INSERT INTO henvalt.canonical_events
 (id,tenant_id,shopify_connection_id,source,event_type,session_reference,occurred_at)
@@ -83,10 +60,12 @@ END $$;
 -- Session aliases resolve only through a session owned by the same connection.
 INSERT INTO henvalt.sessions(id,tenant_id,session_reference,shopify_connection_id) VALUES
  ('24242424-2424-4424-8424-242424242424','11111111-1111-4111-8111-111111111111','session-b','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'),
- ('25252525-2525-4525-8525-252525252525','11111111-1111-4111-8111-111111111111','session-a-alias','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+ ('25252525-2525-4525-8525-252525252525','11111111-1111-4111-8111-111111111111','session-a','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
+ ('26262626-2626-4626-8626-262626262626','11111111-1111-4111-8111-111111111111','session-unscoped',NULL);
 INSERT INTO henvalt.session_aliases(tenant_id,alias_reference,session_reference) VALUES
  ('11111111-1111-4111-8111-111111111111','cart-b','session-b'),
- ('11111111-1111-4111-8111-111111111111','cart-a','session-a-alias');
+ ('11111111-1111-4111-8111-111111111111','cart-a','session-a'),
+ ('11111111-1111-4111-8111-111111111111','cart-unscoped','session-unscoped');
 UPDATE henvalt.checkouts SET session_reference=NULL,metadata='{"cart_token":"cart-b"}'
  WHERE id='dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 DO $$
@@ -121,3 +100,15 @@ BEGIN
 END $$;
 
 \echo 'PASS: connection-scoped browse suppression PostgreSQL 17 fixture (synthetic only)'
+
+-- An unscoped alias is ambiguous and must fail closed.
+UPDATE henvalt.checkouts SET metadata='{"cart_token":"cart-unscoped"}'
+ WHERE id='dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+DO $$
+BEGIN
+ IF NOT henvalt.browse_opportunity_advanced(
+   '11111111-1111-4111-8111-111111111111',
+   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','session-a',
+   '20202020-2020-4020-8020-202020202020',NULL
+ ) THEN RAISE EXCEPTION 'Unscoped session alias did not fail closed'; END IF;
+END $$;
