@@ -106,7 +106,7 @@ Deno.serve(async (req: Request) => {
   const webhookId = req.headers.get("x-shopify-webhook-id") ?? "";
   const hmac = req.headers.get("x-shopify-hmac-sha256") ?? "";
   if (!["customers/data_request", "customers/redact", "shop/redact"].includes(topic) ||
-      !/^[a-z0-9][a-z0-9-]*\\.myshopify\\.com$/.test(shop) ||
+      !/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(shop) ||
       !/^[a-zA-Z0-9_-]{1,128}$/.test(webhookId) || !hmac) {
     return json(400, { error: "invalid_compliance_webhook_headers" });
   }
