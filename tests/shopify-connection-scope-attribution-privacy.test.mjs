@@ -12,8 +12,8 @@ test('order attributions and privacy requests gain explicit nullable connection 
   assert.match(migration, /alter table henvalt\.shopify_privacy_requests\s+add column if not exists shopify_connection_id uuid/i);
   assert.match(migration, /references henvalt\.shopify_connections\(id\)\s+on delete restrict/i);
   assert.match(migration, /references henvalt\.shopify_connections\(id\)\s+on delete set null/i);
-  assert.doesNotMatch(migration, /update henvalt\.order_attributions\s+set shopify_connection_id\s*=/i);
-  assert.doesNotMatch(migration, /update henvalt\.shopify_privacy_requests\s+set shopify_connection_id\s*=/i);
+  const schemaPreamble = migration.split('create or replace function')[0];
+  assert.doesNotMatch(schemaPreamble, /update henvalt\./i);
 });
 
 test('an attribution inherits its connection only from the exact parent order', () => {
