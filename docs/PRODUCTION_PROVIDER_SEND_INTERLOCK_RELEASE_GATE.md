@@ -14,9 +14,11 @@ The production MailerSend delivery path currently releases a provider credential
 - Operator changes are recorded in an append-only audit table.
 - Application roles, including `service_role`, cannot directly change the control row or invoke the operator setter.
 
-## Important limitation
+## Important limitations
 
 This migration is an emergency safety boundary, not full delivery-envelope authorization. The existing production Edge Function still accepts caller-supplied recipient and message fields. **Do not enable provider sending** until the stored delivery envelope is independently validated and the n8n caller path is verified.
+
+The gate blocks new send claims and credential releases while closed. It cannot recall a credential already returned to an Edge Function or cancel a provider HTTP request that has already started. Closing the gate is therefore not a substitute for stopping the active n8n workflow and draining in-flight requests. The candidate egress-marker/envelope-binding path must be reviewed before the gate is ever opened.
 
 ## Deployment prerequisites checked against the current production schema
 
