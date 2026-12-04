@@ -14,6 +14,7 @@ test("intervention, sequence and opportunity match the request connection and pa
   assert.match(sql, /v_sequence\.shopify_connection_id IS DISTINCT FROM v_request\.shopify_connection_id/);
   assert.match(sql, /v_opportunity\.shopify_connection_id IS DISTINCT FROM v_request\.shopify_connection_id/);
   assert.match(sql, /v_intervention\.opportunity_id IS DISTINCT FROM p_opportunity_id/);
+  assert.match(sql, /v_intervention\.sequence_id IS DISTINCT FROM p_recovery_id/);
   assert.match(sql, /v_sequence\.opportunity_id IS DISTINCT FROM p_opportunity_id/);
 });
 
