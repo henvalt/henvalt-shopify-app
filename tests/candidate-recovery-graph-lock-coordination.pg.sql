@@ -33,6 +33,14 @@ BEGIN
  IF position('lock_recovery_graph_for_mutation' in d)=0 THEN RAISE EXCEPTION 'consent patch missing'; END IF;
  d:=pg_get_functiondef('henvalt.control_plane_update_sender_profile(text,jsonb)'::regprocedure);
  IF position('lock_recovery_graph_for_mutation' in d)=0 THEN RAISE EXCEPTION 'sender profile patch missing'; END IF;
+ d:=pg_get_functiondef('henvalt.apply_eligibility(uuid,henvalt.opportunity_status)'::regprocedure);
+ IF position('lock_recovery_graph_for_mutation' in d)=0 THEN RAISE EXCEPTION 'eligibility patch missing'; END IF;
+ d:=pg_get_functiondef('henvalt.create_recovery_sequence(uuid)'::regprocedure);
+ IF position('lock_recovery_graph_for_mutation' in d)=0 THEN RAISE EXCEPTION 'sequence patch missing'; END IF;
+ d:=pg_get_functiondef('henvalt.prepare_one_off_test_delivery(uuid,text)'::regprocedure);
+ IF position('lock_recovery_graph_for_mutation' in d)=0 THEN RAISE EXCEPTION 'one-off prepare patch missing'; END IF;
+ d:=pg_get_functiondef('henvalt.reauthorize_one_off_test_delivery(uuid,text)'::regprocedure);
+ IF position('lock_recovery_graph_for_mutation' in d)=0 THEN RAISE EXCEPTION 'one-off reauthorize patch missing'; END IF;
 END
 $assert$;
 
