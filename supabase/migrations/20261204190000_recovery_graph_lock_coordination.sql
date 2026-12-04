@@ -155,6 +155,53 @@ BEGIN
   v_patched:=replace(v_definition,v_old,v_new);
   IF v_patched=v_definition THEN RAISE EXCEPTION 'GRAPH_LOCK_SENDER_PROFILE_LOOP_ANCHOR_MISMATCH'; END IF;
   EXECUTE v_patched;
+
+  -- Token release is a separate transaction from authorization; take the same graph mutex before claiming provider egress.
+  v_oid:=to_regprocedure('henvalt.get_mailersend_token_for_delivery(uuid,uuid)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'GRAPH_LOCK_PROVIDER_TOKEN_MISSING'; END IF;
+  v_definition:=pg_get_functiondef(v_oid);
+  IF position('lock_recovery_graph_for_mutation' IN v_definition)>0 THEN RAISE EXCEPTION 'GRAPH_LOCK_PROVIDER_TOKEN_ALREADY_PATCHED'; END IF;
+  v_old:=E'  IF p_tenant_id IS NULL OR p_delivery_request_id IS NULL THEN\\n    RAISE EXCEPTION ''DELIVERY_IDENTITY_REQUIRED'' USING ERRCODE = ''22023'';\\n  END IF;';
+  v_new:=v_old||E'\\n\\n  PERFORM henvalt.lock_recovery_graph_for_mutation(\\n    p_tenant_id,\\n    (SELECT ri.opportunity_id FROM henvalt.delivery_requests dr JOIN henvalt.recovery_interventions ri ON ri.id=dr.intervention_id AND ri.tenant_id=dr.tenant_id WHERE dr.id=p_delivery_request_id AND dr.tenant_id=p_tenant_id)\\n  );';
+  v_patched:=replace(v_definition,v_old,v_new);
+  IF v_patched=v_definition THEN RAISE EXCEPTION 'GRAPH_LOCK_PROVIDER_TOKEN_ANCHOR_MISMATCH'; END IF;
+  EXECUTE v_patched;
+
+  -- Accepted-delivery follow-up can close a sequence or create its next step.
+  v_oid:=to_regprocedure('henvalt.schedule_next_recovery_intervention(uuid)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'GRAPH_LOCK_SCHEDULE_NEXT_MISSING'; END IF;
+  v_definition:=pg_get_functiondef(v_oid);
+  IF position('lock_recovery_graph_for_mutation' IN v_definition)>0 THEN RAISE EXCEPTION 'GRAPH_LOCK_SCHEDULE_NEXT_ALREADY_PATCHED'; END IF;
+  v_old:=E'  if not found or v_opportunity.status <> ''ELIGIBLE'' then\\n    return jsonb_build_object(''scheduled'', false, ''reason'', ''opportunity_not_open'');\\n  end if;';
+  v_new:=v_old||E'\\n\\n  perform henvalt.lock_recovery_graph_for_mutation(v_opportunity.tenant_id,v_opportunity.id);\\n  -- Re-read all parent state after acquiring the mutex; the earlier reads were discovery only.\\n  select * into v_delivery from henvalt.delivery_requests where id=p_delivery_request_id;\\n  select * into v_intervention from henvalt.recovery_interventions where id=v_delivery.intervention_id and tenant_id=v_delivery.tenant_id;\\n  select * into v_sequence from henvalt.recovery_sequences where id=v_intervention.sequence_id and tenant_id=v_intervention.tenant_id;\\n  select * into v_opportunity from henvalt.opportunities where id=v_intervention.opportunity_id and tenant_id=v_intervention.tenant_id;\\n  if v_delivery.status not in (''ACCEPTED'',''DELIVERED'') or v_intervention.status not in (''SENT'',''DELIVERED'') or v_sequence.status not in (''SCHEDULED'',''ACTIVE'') or v_opportunity.status <> ''ELIGIBLE'' then\\n    return jsonb_build_object(''scheduled'',false,''reason'',''recovery_state_changed'');\\n  end if;';
+  v_patched:=replace(v_definition,v_old,v_new);
+  IF v_patched=v_definition THEN RAISE EXCEPTION 'GRAPH_LOCK_SCHEDULE_NEXT_ANCHOR_MISMATCH'; END IF;
+  EXECUTE v_patched;
+
+  -- Ledger settlement mutates opportunity and sequence state.
+  v_oid:=to_regprocedure('henvalt.post_recovery_to_ledger(uuid)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'GRAPH_LOCK_LEDGER_MISSING'; END IF;
+  v_definition:=pg_get_functiondef(v_oid);
+  IF position('lock_recovery_graph_for_mutation' IN v_definition)>0 THEN RAISE EXCEPTION 'GRAPH_LOCK_LEDGER_ALREADY_PATCHED'; END IF;
+  v_old:=E'  IF v_tenant_id IS NULL THEN\\n    RAISE EXCEPTION ''Attribution not found'';\\n  END IF;';
+  v_new:=v_old||E'\\n  IF v_opportunity_id IS NOT NULL THEN\\n    PERFORM henvalt.lock_recovery_graph_for_mutation(v_tenant_id,v_opportunity_id);\\n  END IF;';
+  v_patched:=replace(v_definition,v_old,v_new);
+  IF v_patched=v_definition THEN RAISE EXCEPTION 'GRAPH_LOCK_LEDGER_ANCHOR_MISMATCH'; END IF;
+  EXECUTE v_patched;
+
+  -- Stale intervention recovery scans and mutates many graphs; acquire locks in stable tenant/opportunity order first.
+  v_oid:=to_regprocedure('henvalt.recover_stale_interventions(integer)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'GRAPH_LOCK_STALE_RECOVERY_MISSING'; END IF;
+  v_definition:=pg_get_functiondef(v_oid);
+  IF position('lock_recovery_graph_for_mutation' IN v_definition)>0 THEN RAISE EXCEPTION 'GRAPH_LOCK_STALE_RECOVERY_ALREADY_PATCHED'; END IF;
+  v_patched:=replace(v_definition,'  v_count integer;','  v_count integer;'||E'\\n  v_graph record;');
+  IF v_patched=v_definition THEN RAISE EXCEPTION 'GRAPH_LOCK_STALE_RECOVERY_VARIABLE_ANCHOR_MISMATCH'; END IF;
+  v_definition:=v_patched;
+  v_old:=E'  UPDATE henvalt.recovery_interventions ri\\n     SET status = ''READY'',';
+  v_new:=E'  FOR v_graph IN\\n    SELECT DISTINCT ri.tenant_id,ri.opportunity_id\\n    FROM henvalt.recovery_interventions ri\\n    WHERE ri.status = ''SENDING''\\n      AND ri.updated_at < now() - make_interval(secs => p_stale_after_seconds)\\n      AND NOT EXISTS (SELECT 1 FROM henvalt.delivery_requests dr WHERE dr.tenant_id=ri.tenant_id AND dr.intervention_id=ri.id AND dr.status <> ''PENDING'')\\n    ORDER BY ri.tenant_id,ri.opportunity_id\\n  LOOP\\n    PERFORM henvalt.lock_recovery_graph_for_mutation(v_graph.tenant_id,v_graph.opportunity_id);\\n  END LOOP;\\n\\n  UPDATE henvalt.recovery_interventions ri\\n     SET status = ''READY'',';
+  v_patched:=replace(v_definition,v_old,v_new);
+  IF v_patched=v_definition THEN RAISE EXCEPTION 'GRAPH_LOCK_STALE_RECOVERY_ENTRY_ANCHOR_MISMATCH'; END IF;
+  EXECUTE v_patched;
 END;
 $patch$;
 
