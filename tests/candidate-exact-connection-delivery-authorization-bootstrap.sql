@@ -28,7 +28,7 @@ CREATE TABLE henvalt.opportunities(
 CREATE TABLE henvalt.customers(id uuid primary key, tenant_id uuid not null, shopify_connection_id uuid, email text);
 CREATE TABLE henvalt.checkouts(
  id uuid primary key, tenant_id uuid not null, shopify_connection_id uuid,
- customer_id uuid, session_reference text, updated_at timestamptz default now(), metadata jsonb not null default '{}'
+ customer_id uuid, session_reference text, created_at timestamptz default now(), updated_at timestamptz default now(), metadata jsonb not null default '{}'
 );
 CREATE TABLE henvalt.canonical_events (
  id uuid primary key, tenant_id uuid not null, shopify_connection_id uuid,
