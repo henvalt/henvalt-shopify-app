@@ -57,6 +57,15 @@ BEGIN
  ) THEN RAISE EXCEPTION 'Unscoped event did not fail closed'; END IF;
 END $$;
 
+-- Source events for the alias cases are themselves scoped to store A.
+INSERT INTO henvalt.canonical_events
+(id,tenant_id,shopify_connection_id,source,event_type,session_reference,occurred_at)
+VALUES
+('27272727-2727-4727-8727-272727272727','11111111-1111-4111-8111-111111111111',
+ 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','SHOPIFY_WEB_PIXEL','PRODUCT_VIEWED','session-b',now()-interval '10 minutes'),
+('28282828-2828-4828-8828-282828282828','11111111-1111-4111-8111-111111111111',
+ 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','SHOPIFY_WEB_PIXEL','PRODUCT_VIEWED','session-unscoped',now()-interval '10 minutes');
+
 -- Session aliases resolve only through a session owned by the same connection.
 INSERT INTO henvalt.sessions(id,tenant_id,session_reference,shopify_connection_id) VALUES
  ('24242424-2424-4424-8424-242424242424','11111111-1111-4111-8111-111111111111','session-b','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'),
@@ -72,8 +81,8 @@ DO $$
 BEGIN
  IF henvalt.browse_opportunity_advanced(
    '11111111-1111-4111-8111-111111111111',
-   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','session-a',
-   '20202020-2020-4020-8020-202020202020',NULL
+   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','session-b',
+   '27272727-2727-4727-8727-272727272727',NULL
  ) THEN RAISE EXCEPTION 'Sibling-store session alias incorrectly suppressed store A'; END IF;
 END $$;
 
@@ -108,7 +117,7 @@ DO $$
 BEGIN
  IF NOT henvalt.browse_opportunity_advanced(
    '11111111-1111-4111-8111-111111111111',
-   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','session-a',
-   '20202020-2020-4020-8020-202020202020',NULL
+   'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','session-unscoped',
+   '28282828-2828-4828-8828-282828282828',NULL
  ) THEN RAISE EXCEPTION 'Unscoped session alias did not fail closed'; END IF;
 END $$;
