@@ -301,7 +301,15 @@ GRANT EXECUTE ON FUNCTION henvalt.get_mailersend_token_for_delivery(uuid, uuid)
 
 -- This legacy global-secret reader is not used by any currently deployed Edge
 -- Function. Do not expose the raw global MailerSend credential through PostgREST.
-REVOKE ALL ON FUNCTION henvalt.get_mailersend_global_secret_for_validation()
-  FROM PUBLIC, anon, authenticated, service_role;
+-- Some isolated fixtures do not define this legacy function; production catalog
+-- inspection confirmed it exists there. Revoke only when the exact signature exists.
+DO $revoke_global_mailersend_reader$
+BEGIN
+  IF to_regprocedure('henvalt.get_mailersend_global_secret_for_validation()') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION henvalt.get_mailersend_global_secret_for_validation()
+      FROM PUBLIC, anon, authenticated, service_role;
+  END IF;
+END;
+$revoke_global_mailersend_reader$;
 
 COMMIT;
