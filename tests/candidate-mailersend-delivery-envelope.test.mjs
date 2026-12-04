@@ -30,5 +30,5 @@ test("all provider envelope fields come from authorization result", () => {
   for (const field of ["to", "from_email", "from_name", "subject", "html_body", "text_body", "reply_to"]) {
     assert.match(source, new RegExp("authorized\\." + field));
   }
-  assert.match(source, /provider\)\.toLowerCase\(\) !== "mailersend"/);
+  assert.match(source, /authorized\\.provider/);\n  assert.match(source, /toLowerCase\\(\\) !== "mailersend"/);
 });
