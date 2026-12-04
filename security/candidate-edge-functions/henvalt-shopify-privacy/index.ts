@@ -68,7 +68,6 @@ Deno.serve(async (req: Request) => {
 
   const topic = (req.headers.get("x-shopify-topic") ?? "").toLowerCase();
   const shop = (req.headers.get("x-shopify-shop-domain") ?? "").toLowerCase();
-  const shopId = req.headers.get("x-shopify-shop-id") ?? "";
   const webhookId = req.headers.get("x-shopify-webhook-id") ?? "";
   const hmac = req.headers.get("x-shopify-hmac-sha256") ?? "";
 
@@ -96,13 +95,30 @@ Deno.serve(async (req: Request) => {
       String(payload.shop_domain).toLowerCase() !== shop) {
     return json(400, { error: "shop_domain_mismatch" });
   }
+  // The shop ID must come from the HMAC-covered body. The corresponding
+  // X-Shopify-Shop-Id header is not signed and is deliberately ignored.
+  const signedShopId = payload.shop_id == null ? "" : String(payload.shop_id).trim();
+  if (!signedShopId || signedShopId.length > 128) {
+    return json(400, { error: "signed_shop_id_missing" });
+  }
+  const customer = payload.customer && typeof payload.customer === "object"
+    ? payload.customer as Record<string, unknown> : undefined;
+  const dataRequest = payload.data_request && typeof payload.data_request === "object"
+    ? payload.data_request as Record<string, unknown> : undefined;
+  const customerId = customer?.id == null ? null : String(customer.id);
+  const rawEmail = typeof customer?.email === "string" ? customer.email.trim() : null;
+  if (rawEmail && rawEmail.length > 320) return json(400, { error: "customer_email_too_long" });
+  const minimalPayload = {
+    shop_id: signedShopId,
+    customer_email: rawEmail ? rawEmail.toLowerCase() : null,
+  };
 
   // Resolve the tenant only from the exact signed shop domain + Shopify shop ID.
   // An unmatched or inactive shop is still durably receipted as REVIEW_REQUIRED.
   const connection = await db(
     "/rest/v1/shopify_connections?select=tenant_id&shop_domain=eq." +
       encodeURIComponent(shop) + "&shopify_shop_id=eq." +
-      encodeURIComponent(shopId) + "&active=eq.true&limit=2",
+      encodeURIComponent(signedShopId) + "&active=eq.true&limit=2",
   );
   if (!connection.ok) return json(503, { error: "shop_connection_lookup_failed" });
   const connections = await connection.json().catch(() => []);
@@ -127,7 +143,7 @@ Deno.serve(async (req: Request) => {
     body: JSON.stringify({
       p_tenant_id: tenantId,
       p_shop_domain: shop,
-      p_shopify_shop_id: shopId,
+      p_shopify_shop_id: signedShopId,
       p_topic: topic,
       p_webhook_id: webhookId,
       p_signed_payload_hash: signedPayloadHash,
