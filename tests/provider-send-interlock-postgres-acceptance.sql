@@ -74,6 +74,16 @@ BEGIN
   INSERT INTO vault.decrypted_secrets(id, name, decrypted_secret)
   VALUES (gen_random_uuid(), 'synthetic-mailersend-token', 'synthetic-mailersend-token-value');
 
+  -- Give the synthetic normal-delivery request a real tenant-matched stored
+  -- message so the new envelope-reference guard can be exercised positively.
+  INSERT INTO henvalt.messages(tenant_id, metadata)
+  VALUES (gen_random_uuid(), '{}'::jsonb)
+  RETURNING id, tenant_id INTO v_test_message, v_test_tenant;
+  UPDATE henvalt.delivery_requests
+     SET tenant_id = v_test_tenant,
+         message_reference = v_test_message
+   WHERE id = v_id;
+
   -- Prepare a request while the gate is open, then close it before the
   -- credential-release RPC. The wrapper must deny before its private legacy
   -- implementation can claim the row or reach the Vault read.
@@ -81,7 +91,7 @@ BEGIN
   UPDATE henvalt.delivery_requests SET status = 'UNKNOWN' WHERE id = v_id;
   PERFORM henvalt.set_provider_sending_enabled(false, 'close before synthetic credential-release attempt');
   BEGIN
-    PERFORM henvalt.get_mailersend_token_for_delivery(gen_random_uuid(), v_id);
+    PERFORM henvalt.get_mailersend_token_for_delivery(v_test_tenant, v_id);
     RAISE EXCEPTION 'expected credential release to be blocked while closed';
   EXCEPTION WHEN insufficient_privilege THEN
     IF SQLERRM <> 'HENVALT_PROVIDER_SENDING_DISABLED' THEN RAISE; END IF;
