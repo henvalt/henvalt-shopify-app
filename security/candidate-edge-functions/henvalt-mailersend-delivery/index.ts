@@ -139,6 +139,14 @@ Deno.serve(async (req: Request) => {
     }
     apiToken = tokenValue;
 
+    const egressFenceResponse = await db("/rest/v1/rpc/mark_mailersend_provider_egress_started", {
+      method: "POST",
+      body: JSON.stringify({ p_tenant_id: tenantId, p_delivery_request_id: deliveryRequestId }),
+    });
+    if (!egressFenceResponse.ok) return json(409, { error: "provider_egress_fence_unavailable" });
+    const egressFenceStarted = await egressFenceResponse.json().catch(() => false);
+    if (egressFenceStarted !== true) return json(409, { error: "provider_egress_fence_rejected" });
+
     const message: Record<string, unknown> = {
       from: { email: sender, name: fromName },
       to: [{ email: recipient }],
