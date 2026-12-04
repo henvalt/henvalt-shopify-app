@@ -66,6 +66,8 @@ VALUES
 ('28282828-2828-4828-8828-282828282828','11111111-1111-4111-8111-111111111111',
  'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','SHOPIFY_WEB_PIXEL','PRODUCT_VIEWED','session-unscoped',now()-interval '10 minutes');
 
+DELETE FROM henvalt.canonical_events WHERE id='23232323-2323-4323-8323-232323232323';
+
 -- Session aliases resolve only through a session owned by the same connection.
 INSERT INTO henvalt.sessions(id,tenant_id,session_reference,shopify_connection_id) VALUES
  ('24242424-2424-4424-8424-242424242424','11111111-1111-4111-8111-111111111111','session-b','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'),
@@ -121,3 +123,5 @@ BEGIN
    '28282828-2828-4828-8828-282828282828',NULL
  ) THEN RAISE EXCEPTION 'Unscoped session alias did not fail closed'; END IF;
 END $$;
+
+\echo 'PASS: connection-scoped browse suppression PostgreSQL 17 fixture (synthetic only)'
