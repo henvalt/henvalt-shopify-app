@@ -408,7 +408,7 @@ declare
   v_effective_tenant_id uuid;
   v_effective_status text;
 begin
-  if p_shop_domain is null or p_shop_domain !~ '^[a-z0-9][a-z0-9-]*\\.myshopify\\.com$'
+  if p_shop_domain is null or p_shop_domain !~ '^[a-z0-9][a-z0-9-]*\.myshopify\.com$'
     or p_topic is null or p_topic not in ('customers/data_request','customers/redact','shop/redact')
     or p_shopify_shop_id is null or length(p_shopify_shop_id) < 1
     or p_webhook_id is null or length(p_webhook_id) < 1 or length(p_webhook_id) > 128
