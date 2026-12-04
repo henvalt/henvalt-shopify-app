@@ -116,7 +116,7 @@ BEGIN
   v_patched:=regexp_replace(
     v_definition,
     '(BEGIN[[:space:]]+)(SELECT status)',
-    E'\\1IF EXISTS (SELECT 1 FROM henvalt.recovery_interventions WHERE id=p_intervention_id) THEN\\n    PERFORM henvalt.lock_recovery_graph_for_mutation((SELECT tenant_id FROM henvalt.recovery_interventions WHERE id=p_intervention_id),(SELECT opportunity_id FROM henvalt.recovery_interventions WHERE id=p_intervention_id));\\n  END IF;\\n\\n  \\2',
+    E'\\1IF EXISTS (SELECT 1 FROM henvalt.recovery_interventions WHERE id=p_intervention_id) THEN PERFORM henvalt.lock_recovery_graph_for_mutation((SELECT tenant_id FROM henvalt.recovery_interventions WHERE id=p_intervention_id),(SELECT opportunity_id FROM henvalt.recovery_interventions WHERE id=p_intervention_id)); END IF; \\2',
     'n'
   );
   IF v_patched=v_definition THEN RAISE EXCEPTION 'GRAPH_LOCK_CLAIM_ANCHOR_MISMATCH'; END IF;
