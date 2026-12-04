@@ -113,9 +113,12 @@ BEGIN
   IF v_oid IS NULL THEN RAISE EXCEPTION 'GRAPH_LOCK_CLAIM_MISSING'; END IF;
   v_definition:=pg_get_functiondef(v_oid);
   IF position('lock_recovery_graph_for_mutation' IN v_definition)>0 THEN RAISE EXCEPTION 'GRAPH_LOCK_CLAIM_ALREADY_PATCHED'; END IF;
-  v_old:=E'BEGIN\n\n  SELECT status';
-  v_new:=E'BEGIN\n\n  IF EXISTS (SELECT 1 FROM henvalt.recovery_interventions WHERE id=p_intervention_id) THEN\n    PERFORM henvalt.lock_recovery_graph_for_mutation(\n      (SELECT tenant_id FROM henvalt.recovery_interventions WHERE id=p_intervention_id),\n      (SELECT opportunity_id FROM henvalt.recovery_interventions WHERE id=p_intervention_id)\n    );\n  END IF;\n\n  SELECT status';
-  v_patched:=replace(v_definition,v_old,v_new);
+  v_patched:=regexp_replace(
+    v_definition,
+    '(BEGIN[[:space:]]+)(SELECT status)',
+    E'\\1IF EXISTS (SELECT 1 FROM henvalt.recovery_interventions WHERE id=p_intervention_id) THEN\\n    PERFORM henvalt.lock_recovery_graph_for_mutation((SELECT tenant_id FROM henvalt.recovery_interventions WHERE id=p_intervention_id),(SELECT opportunity_id FROM henvalt.recovery_interventions WHERE id=p_intervention_id));\\n  END IF;\\n\\n  \\2',
+    'n'
+  );
   IF v_patched=v_definition THEN RAISE EXCEPTION 'GRAPH_LOCK_CLAIM_ANCHOR_MISMATCH'; END IF;
   EXECUTE v_patched;
 
