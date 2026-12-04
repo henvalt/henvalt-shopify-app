@@ -31,7 +31,15 @@ CREATE TABLE henvalt.provider_configs(id uuid,tenant_id uuid,channel text,provid
 CREATE TABLE henvalt.country_code_registry(country_code text,enabled boolean);
 CREATE TABLE henvalt.background_jobs(id uuid,tenant_id uuid,job_type text,payload jsonb,priority int,attempts int,max_attempts int,run_at timestamptz,correlation_id uuid,idempotency_key text,status text);
 CREATE OR REPLACE FUNCTION henvalt.evaluate_eligibility(uuid) RETURNS henvalt.opportunity_status LANGUAGE sql AS $$ SELECT 'ELIGIBLE'::henvalt.opportunity_status $$;
-CREATE OR REPLACE FUNCTION henvalt.apply_eligibility(uuid,henvalt.opportunity_status) RETURNS void LANGUAGE sql AS $$ SELECT NULL::void $$;
+CREATE OR REPLACE FUNCTION henvalt.apply_eligibility(p_opportunity_id uuid,p_status henvalt.opportunity_status)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog','henvalt','pg_temp' AS $function$
+DECLARE v_updated integer;
+BEGIN
+  IF p_status NOT IN ('ELIGIBLE','INELIGIBLE','SUPPRESSED','EXPIRED') THEN RAISE EXCEPTION 'Invalid status'; END IF;
+  UPDATE henvalt.opportunities SET status=p_status WHERE id=p_opportunity_id;
+  RETURN true;
+END;
+$function$;
 CREATE OR REPLACE FUNCTION henvalt.create_intervention_and_enqueue(uuid,henvalt.channel_type,int,timestamptz,text,text,text,uuid) RETURNS uuid LANGUAGE sql AS $$ SELECT gen_random_uuid() $$;
 
 CREATE FUNCTION henvalt.create_intervention(p_recovery_id uuid,p_channel henvalt.channel_type,p_step_number integer,p_scheduled_at timestamptz,p_template_reference text,p_recipient_reference text,p_idempotency_key text,p_correlation_id uuid DEFAULT NULL)
@@ -217,16 +225,6 @@ BEGIN
     v_eligibility := henvalt.evaluate_eligibility(v_opportunity.id);
   END LOOP;
   RETURN '{}'::jsonb;
-END;
-$function$;
-
-CREATE FUNCTION henvalt.apply_eligibility(p_opportunity_id uuid,p_status henvalt.opportunity_status)
-RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog','henvalt','pg_temp' AS $function$
-DECLARE v_updated integer;
-BEGIN
-  IF p_status NOT IN ('ELIGIBLE','INELIGIBLE','SUPPRESSED','EXPIRED') THEN RAISE EXCEPTION 'Invalid status'; END IF;
-  UPDATE henvalt.opportunities SET status=p_status WHERE id=p_opportunity_id;
-  RETURN true;
 END;
 $function$;
 
