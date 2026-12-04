@@ -118,6 +118,15 @@ BEGIN
     END IF;
     IF EXISTS (
       SELECT 1 FROM henvalt.orders o
+      WHERE o.tenant_id = p_tenant_id AND o.customer_id = v_opportunity.customer_id
+        AND o.shopify_connection_id IS NULL
+        AND o.ordered_at >= v_opportunity.created_at
+        AND lower(COALESCE(o.financial_status,'')) = 'paid' AND o.cancelled_at IS NULL
+    ) THEN
+      RETURN jsonb_build_object('can_send', false, 'reason', 'UNSCOPED_ORDER_REQUIRES_REVIEW');
+    END IF;
+    IF EXISTS (
+      SELECT 1 FROM henvalt.orders o
       WHERE o.tenant_id = p_tenant_id AND o.shopify_connection_id = v_request.shopify_connection_id
         AND o.customer_id = v_opportunity.customer_id
         AND o.ordered_at >= v_opportunity.created_at
@@ -155,6 +164,17 @@ BEGIN
 
     IF EXISTS (
       SELECT 1 FROM henvalt.orders o
+      WHERE o.tenant_id = p_tenant_id AND o.customer_id = v_opportunity.customer_id
+        AND o.shopify_connection_id IS NULL
+        AND o.ordered_at >= v_cart_activity_at
+        AND lower(COALESCE(o.financial_status,'')) = 'paid'
+        AND o.cancelled_at IS NULL
+    ) THEN
+      RETURN jsonb_build_object('can_send', false, 'reason', 'UNSCOPED_ORDER_REQUIRES_REVIEW');
+    END IF;
+
+    IF EXISTS (
+      SELECT 1 FROM henvalt.orders o
       WHERE o.tenant_id = p_tenant_id
         AND o.shopify_connection_id = v_request.shopify_connection_id
         AND o.customer_id = v_opportunity.customer_id
@@ -163,6 +183,17 @@ BEGIN
         AND o.cancelled_at IS NULL
     ) THEN
       RETURN jsonb_build_object('can_send', false, 'reason', 'CART_ALREADY_CONVERTED');
+    END IF;
+
+    IF v_cart_token IS NOT NULL AND EXISTS (
+      SELECT 1 FROM henvalt.checkouts ck
+      WHERE ck.tenant_id = p_tenant_id
+        AND ck.shopify_connection_id IS NULL
+        AND ck.customer_id = v_opportunity.customer_id
+        AND ck.updated_at >= v_cart_activity_at
+        AND ck.metadata->>'cart_token' = v_cart_token
+    ) THEN
+      RETURN jsonb_build_object('can_send', false, 'reason', 'UNSCOPED_CHECKOUT_REQUIRES_REVIEW');
     END IF;
 
     IF v_cart_token IS NOT NULL AND EXISTS (
@@ -184,6 +215,14 @@ BEGIN
      WHERE ck.id = v_opportunity.checkout_id AND ck.tenant_id = p_tenant_id;
     IF NOT FOUND OR v_checkout.shopify_connection_id IS DISTINCT FROM v_request.shopify_connection_id THEN
       RETURN jsonb_build_object('can_send', false, 'reason', 'SHOPIFY_CONNECTION_INACTIVE_OR_MISSING');
+    END IF;
+    IF EXISTS (
+      SELECT 1 FROM henvalt.orders o
+      WHERE o.tenant_id = p_tenant_id AND o.checkout_id = v_opportunity.checkout_id
+        AND o.shopify_connection_id IS NULL
+        AND lower(COALESCE(o.financial_status,'')) = 'paid' AND o.cancelled_at IS NULL
+    ) THEN
+      RETURN jsonb_build_object('can_send', false, 'reason', 'UNSCOPED_ORDER_REQUIRES_REVIEW');
     END IF;
     IF EXISTS (
       SELECT 1 FROM henvalt.orders o
