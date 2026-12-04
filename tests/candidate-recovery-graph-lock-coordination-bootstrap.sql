@@ -219,3 +219,54 @@ BEGIN
   RETURN '{}'::jsonb;
 END;
 $function$;
+
+CREATE FUNCTION henvalt.apply_eligibility(p_opportunity_id uuid,p_status henvalt.opportunity_status)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog','henvalt','pg_temp' AS $function$
+DECLARE v_updated integer;
+BEGIN
+  IF p_status NOT IN ('ELIGIBLE','INELIGIBLE','SUPPRESSED','EXPIRED') THEN RAISE EXCEPTION 'Invalid status'; END IF;
+  UPDATE henvalt.opportunities SET status=p_status WHERE id=p_opportunity_id;
+  RETURN true;
+END;
+$function$;
+
+CREATE FUNCTION henvalt.create_recovery_sequence(p_opportunity_id uuid)
+RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'henvalt','public' AS $function$
+DECLARE v_opportunity henvalt.opportunities%ROWTYPE; v_recovery_id uuid;
+BEGIN
+  SELECT *
+    INTO v_opportunity
+    FROM henvalt.opportunities
+   WHERE id = p_opportunity_id
+   FOR UPDATE;
+  RETURN gen_random_uuid();
+END;
+$function$;
+
+CREATE FUNCTION henvalt.prepare_one_off_test_delivery(p_opportunity_id uuid,p_recipient text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'henvalt','public','extensions','pg_temp' AS $function$
+DECLARE v_tenant_id constant uuid := 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'; v_opportunity henvalt.opportunities%ROWTYPE; v_op henvalt.opportunities%ROWTYPE;
+BEGIN
+  IF p_opportunity_id IS DISTINCT FROM 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'::uuid THEN
+    RETURN jsonb_build_object('can_send',false);
+  END IF;
+  SELECT * INTO v_op
+  FROM henvalt.opportunities
+  WHERE id=p_opportunity_id AND tenant_id=v_tenant_id
+  FOR UPDATE;
+  RETURN '{}'::jsonb;
+END;
+$function$;
+
+CREATE FUNCTION henvalt.reauthorize_one_off_test_delivery(p_delivery_request_id uuid,p_recipient text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'henvalt','public','pg_temp' AS $function$
+DECLARE v_tenant_id constant uuid := 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'; v_opportunity_id constant uuid := 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'; v_request henvalt.delivery_requests%ROWTYPE;
+BEGIN
+  IF p_delivery_request_id IS NULL THEN RETURN jsonb_build_object('can_send',false); END IF;
+  SELECT * INTO v_request
+  FROM henvalt.delivery_requests
+  WHERE id=p_delivery_request_id AND tenant_id=v_tenant_id
+  FOR UPDATE;
+  RETURN '{}'::jsonb;
+END;
+$function$;
