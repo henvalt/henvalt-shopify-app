@@ -68,6 +68,7 @@ Deno.serve(async (req: Request) => {
     return json(400, { error: "invalid_delivery_identity" });
   }
 
+  let apiToken = "";
   try {
     // Read only the identity needed to call the authoritative authorization RPC.
     // No message content, sender, or recipient is accepted from the caller.
@@ -133,6 +134,7 @@ Deno.serve(async (req: Request) => {
     if (typeof tokenValue !== "string" || tokenValue.length < 20 || tokenValue.length > 512) {
       return json(409, { error: "tenant_provider_credential_unavailable" });
     }
+    apiToken = tokenValue;
 
     const message: Record<string, unknown> = {
       from: { email: sender, name: fromName },
@@ -149,7 +151,7 @@ Deno.serve(async (req: Request) => {
       providerResponse = await fetch("https://api.mailersend.com/v1/email", {
         method: "POST",
         headers: {
-          authorization: "Bearer " + tokenValue,
+          authorization: "Bearer " + apiToken,
           "content-type": "application/json",
           "x-requested-with": "XMLHttpRequest",
         },
@@ -172,5 +174,7 @@ Deno.serve(async (req: Request) => {
       ? providerBody as Record<string, unknown> : { result: providerBody }, responseHeaders);
   } catch {
     return json(500, { error: "delivery_provider_failed" });
+  } finally {
+    apiToken = "";
   }
 });
