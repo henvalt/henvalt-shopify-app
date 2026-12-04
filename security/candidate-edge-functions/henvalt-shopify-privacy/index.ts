@@ -4,20 +4,20 @@ const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const SHOPIFY_API_SECRET = Deno.env.get("SHOPIFY_API_SECRET") ?? "";
 
-function json(status: number, body: Record<string, unknown>) {
+type Json = Record<string, unknown>;
+
+function json(status: number, body: Json) {
   return new Response(JSON.stringify(body), {
     status,
     headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
   });
 }
-
 function safeEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
 }
-
 async function verifyHmac(raw: string, supplied: string): Promise<boolean> {
   if (!SHOPIFY_API_SECRET || !supplied) return false;
   const key = await crypto.subtle.importKey(
@@ -27,14 +27,11 @@ async function verifyHmac(raw: string, supplied: string): Promise<boolean> {
   const signature = new Uint8Array(await crypto.subtle.sign(
     "HMAC", key, new TextEncoder().encode(raw),
   ));
-  const expected = btoa(String.fromCharCode(...signature));
-  return safeEqual(expected, supplied);
+  return safeEqual(btoa(String.fromCharCode(...signature)), supplied);
 }
-
 function hex(bytes: Uint8Array): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
-
 async function db(path: string, init: RequestInit = {}) {
   return fetch(SUPABASE_URL + path, {
     ...init,
@@ -50,15 +47,10 @@ async function db(path: string, init: RequestInit = {}) {
 }
 
 /**
- * Candidate replacement for the production handler.
- *
- * It only verifies and persists the compliance receipt. It deliberately does
- * not export or redact customer/shop data in the webhook request. The queue
- * worker and leased SQL wrappers own that lifecycle. Until connection-scoped
- * export/redaction is implemented, those wrappers must return REVIEW_REQUIRED.
- *
- * Requires the connection-scoped privacy receipt/lease migrations to be applied
- * in an isolated environment first. This file is not deployed by this PR.
+ * Candidate replacement only. This handler verifies and durably receipts
+ * Shopify privacy webhooks; it never performs export, redaction, or deletion.
+ * The Shopify shop ID is read only from the HMAC-covered body, never from the
+ * unsigned X-Shopify-Shop-Id header. Unmatched requests are persisted for review.
  */
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return json(405, { error: "method_not_allowed" });
@@ -70,10 +62,9 @@ Deno.serve(async (req: Request) => {
   const shop = (req.headers.get("x-shopify-shop-domain") ?? "").toLowerCase();
   const webhookId = req.headers.get("x-shopify-webhook-id") ?? "";
   const hmac = req.headers.get("x-shopify-hmac-sha256") ?? "";
-
   if (!["customers/data_request", "customers/redact", "shop/redact"].includes(topic) ||
-      !/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(shop) ||
-      !shopId || !webhookId || webhookId.length > 128 || !hmac) {
+      !/^[a-z0-9][a-z0-9-]*\\.myshopify\\.com$/.test(shop) ||
+      !/^[a-zA-Z0-9_-]{1,128}$/.test(webhookId) || !hmac) {
     return json(400, { error: "invalid_compliance_webhook_headers" });
   }
 
@@ -81,40 +72,45 @@ Deno.serve(async (req: Request) => {
   if (raw.length > 1_000_000) return json(413, { error: "payload_too_large" });
   if (!(await verifyHmac(raw, hmac))) return json(401, { error: "invalid_hmac" });
 
-  let payload: Record<string, unknown>;
+  let payload: Json;
   try {
-    payload = JSON.parse(raw);
-    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       return json(400, { error: "invalid_json_object" });
     }
+    payload = parsed as Json;
   } catch {
     return json(400, { error: "invalid_json" });
   }
 
   if (payload.shop_domain &&
       String(payload.shop_domain).toLowerCase() !== shop) {
-    return json(400, { error: "shop_domain_mismatch" });
+    return json(400, { error: "signed_shop_domain_mismatch" });
   }
-  // The shop ID must come from the HMAC-covered body. The corresponding
-  // X-Shopify-Shop-Id header is not signed and is deliberately ignored.
+
+  // Shopify shop ID is part of the signed body. Never trust the unsigned header.
   const signedShopId = payload.shop_id == null ? "" : String(payload.shop_id).trim();
   if (!signedShopId || signedShopId.length > 128) {
     return json(400, { error: "signed_shop_id_missing" });
   }
+
   const customer = payload.customer && typeof payload.customer === "object"
-    ? payload.customer as Record<string, unknown> : undefined;
+    ? payload.customer as Json : undefined;
   const dataRequest = payload.data_request && typeof payload.data_request === "object"
-    ? payload.data_request as Record<string, unknown> : undefined;
+    ? payload.data_request as Json : undefined;
   const customerId = customer?.id == null ? null : String(customer.id);
   const rawEmail = typeof customer?.email === "string" ? customer.email.trim() : null;
   if (rawEmail && rawEmail.length > 320) return json(400, { error: "customer_email_too_long" });
+  if (topic !== "shop/redact" && !customerId && !rawEmail) {
+    return json(400, { error: "customer_identifier_missing" });
+  }
+
+  // Store only the minimum identifier payload required for review/processing.
   const minimalPayload = {
     shop_id: signedShopId,
     customer_email: rawEmail ? rawEmail.toLowerCase() : null,
   };
 
-  // Resolve the tenant only from the exact signed shop domain + Shopify shop ID.
-  // An unmatched or inactive shop is still durably receipted as REVIEW_REQUIRED.
   const connection = await db(
     "/rest/v1/shopify_connections?select=tenant_id&shop_domain=eq." +
       encodeURIComponent(shop) + "&shopify_shop_id=eq." +
@@ -131,13 +127,6 @@ Deno.serve(async (req: Request) => {
   ));
   const signedPayloadHash = hex(digest);
 
-  // The SQL RPC independently resolves and validates domain + shop ID + tenant.
-  // It stores unmatched requests without tenant scope for manual review.
-  const customer = payload.customer && typeof payload.customer === "object"
-    ? payload.customer as Record<string, unknown> : undefined;
-  const dataRequest = payload.data_request && typeof payload.data_request === "object"
-    ? payload.data_request as Record<string, unknown> : undefined;
-
   const persisted = await db("/rest/v1/rpc/persist_shopify_privacy_request", {
     method: "POST",
     body: JSON.stringify({
@@ -147,9 +136,9 @@ Deno.serve(async (req: Request) => {
       p_topic: topic,
       p_webhook_id: webhookId,
       p_signed_payload_hash: signedPayloadHash,
-      p_customer_id: customer?.id == null ? null : String(customer.id),
+      p_customer_id: customerId,
       p_request_id: dataRequest?.id == null ? null : String(dataRequest.id),
-      p_payload: payload,
+      p_payload: minimalPayload,
       p_status: "PENDING",
     }),
   });
@@ -159,8 +148,8 @@ Deno.serve(async (req: Request) => {
   const receipt = Array.isArray(receipts) ? receipts[0] : null;
   if (!receipt?.id) return json(503, { error: "privacy_request_receipt_missing" });
 
-  // No inline export, redaction, or tenant deletion. The leased queue worker
-  // determines completion; unsafe or unimplemented work remains review-required.
+  // Processing is delegated to the leased queue worker. Until exact-connection
+  // export/redaction exists, it must finish as REVIEW_REQUIRED, never tenant-wide.
   return json(200, {
     received: true,
     queued: true,
