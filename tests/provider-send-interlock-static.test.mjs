@@ -36,6 +36,8 @@ test("credential release is gated before the legacy token reader and one-off tes
   assert.match(migration, /ALTER FUNCTION henvalt\.get_mailersend_token_for_delivery\(uuid, uuid\)\s+RENAME TO get_mailersend_token_for_delivery_legacy_v1/i);
   assert.match(migration, /CREATE OR REPLACE FUNCTION henvalt\.get_mailersend_token_for_delivery\([\s\S]*?PERFORM henvalt\.assert_provider_sending_enabled\(\)/i);
   assert.match(migration, /m\.metadata->>'test_only' = 'true'[\s\S]*?HENVALT_ONE_OFF_TEST_SEND_DISABLED/i);
+  assert.match(migration, /HENVALT_DELIVERY_MESSAGE_UNVERIFIED[\s\S]*?dr\.message_reference IS NOT NULL/i);
+  assert.match(migration, /dr\.tenant_id = p_tenant_id[\s\S]*?dr\.message_reference IS NOT NULL/i);
   assert.match(migration, /REVOKE ALL ON FUNCTION henvalt\.get_mailersend_token_for_delivery_legacy_v1\(uuid, uuid\)[\s\S]*?service_role/i);
 });
 
