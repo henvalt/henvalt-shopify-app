@@ -1,0 +1,25 @@
+name: Candidate immutable MailerSend delivery contract
+on:
+  pull_request:
+    paths:
+      - "security/candidate-edge-functions/henvalt-mailersend-delivery/**"
+      - "tests/candidate-mailersend-delivery-envelope.test.mjs"
+      - ".github/workflows/candidate-mailersend-delivery.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate-delivery-envelope:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check candidate Edge Function
+        run: deno check security/candidate-edge-functions/henvalt-mailersend-delivery/index.ts
+      - name: Run immutable envelope contract tests
+        run: node --test tests/candidate-mailersend-delivery-envelope.test.mjs
