@@ -1,0 +1,25 @@
+name: Candidate Shopify privacy webhook safety contract
+on:
+  pull_request:
+    paths:
+      - "security/candidate-edge-functions/henvalt-shopify-privacy/**"
+      - "tests/candidate-shopify-privacy-webhook.test.mjs"
+      - ".github/workflows/candidate-shopify-privacy-webhook.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate-privacy-webhook-contract:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check candidate Edge Function
+        run: deno check security/candidate-edge-functions/henvalt-shopify-privacy/index.ts
+      - name: Run candidate privacy webhook safety tests
+        run: node --test tests/candidate-shopify-privacy-webhook.test.mjs
