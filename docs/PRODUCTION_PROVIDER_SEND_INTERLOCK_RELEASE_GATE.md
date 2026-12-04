@@ -28,7 +28,7 @@ The production Edge Function still accepts caller-supplied recipient and message
 A catalog scan of production functions referencing `vault.decrypted_secrets` identified these MailerSend-related paths:
 
 - `henvalt.get_mailersend_token_for_delivery(uuid,uuid)`: provider API token release used by the delivery function; this migration wraps it.
-- `henvalt.get_mailersend_global_secret_for_validation()`: separate global MailerSend secret reader. It must be wrapped/revoked and tested before this interlock can be considered complete.
+- `henvalt.get_mailersend_global_secret_for_validation()`: separate global MailerSend secret reader. A read-only scan of all 17 currently active production Edge Functions found no caller. The candidate migration revokes `service_role` and app-role execution so the raw global credential cannot be fetched through this RPC. This does not prove there are no external/manual callers; verify those before production migration.
 - `henvalt.get_mailersend_reply_to_for_delivery(uuid,uuid)`: reads reply-routing secrets to construct a reply address; it does not return the MailerSend API credential, but its side effects and invocation should be reviewed as part of delivery authorization.
 
 Other readers in the catalog concern Shopify, Groq, HMAC/webhook verification or Vault administration and are not established as MailerSend provider-send credential paths. This inventory is based on function source text and is not proof that no dynamic SQL or external secret path exists.
