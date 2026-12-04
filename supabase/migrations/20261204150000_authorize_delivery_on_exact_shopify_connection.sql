@@ -64,7 +64,8 @@ BEGIN
     RETURN jsonb_build_object('can_send', false, 'reason', 'INTERVENTION_NOT_SENDABLE');
   END IF;
   IF v_intervention.shopify_connection_id IS DISTINCT FROM v_request.shopify_connection_id
-     OR v_intervention.opportunity_id IS DISTINCT FROM p_opportunity_id THEN
+     OR v_intervention.opportunity_id IS DISTINCT FROM p_opportunity_id
+     OR v_intervention.sequence_id IS DISTINCT FROM p_recovery_id THEN
     RETURN jsonb_build_object('can_send', false, 'reason', 'INTERVENTION_CONNECTION_OR_OPPORTUNITY_MISMATCH');
   END IF;
 
