@@ -173,7 +173,15 @@ BEGIN
   IF p_stale_after_seconds < 60 THEN
     RAISE EXCEPTION 'Stale threshold must be at least 60 seconds';
   END IF;
-  UPDATE henvalt.recovery_interventions ri SET status='READY' WHERE ri.status='SENDING';
+  UPDATE henvalt.recovery_interventions ri
+     SET status = 'READY',
+         updated_at = now()
+   WHERE ri.status = 'SENDING'
+     AND ri.updated_at < now() - make_interval(secs => p_stale_after_seconds)
+     AND NOT EXISTS (
+       SELECT 1 FROM henvalt.delivery_requests dr
+       WHERE dr.tenant_id = ri.tenant_id AND dr.intervention_id = ri.id AND dr.status <> 'PENDING'
+     );
   RETURN 0;
 END;
 $function$;
