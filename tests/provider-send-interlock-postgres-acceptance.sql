@@ -102,7 +102,7 @@ BEGIN
   END IF;
 
   PERFORM henvalt.set_provider_sending_enabled(true, 'synthetic PostgreSQL staging integration test');
-  v_token := henvalt.get_mailersend_token_for_delivery(gen_random_uuid(), v_id);
+  v_token := henvalt.get_mailersend_token_for_delivery(v_test_tenant, v_id);
   IF v_token IS DISTINCT FROM 'synthetic-mailersend-token-value' THEN
     RAISE EXCEPTION 'enabled credential-release wrapper did not return the synthetic test token';
   END IF;
@@ -165,7 +165,7 @@ BEGIN
     RAISE EXCEPTION 'missing control row did not fail closed';
   END IF;
   BEGIN
-    PERFORM henvalt.get_mailersend_token_for_delivery(gen_random_uuid(), v_id);
+    PERFORM henvalt.get_mailersend_token_for_delivery(v_test_tenant, v_id);
     RAISE EXCEPTION 'missing control row allowed credential release';
   EXCEPTION WHEN insufficient_privilege THEN
     IF SQLERRM <> 'HENVALT_PROVIDER_SENDING_DISABLED' THEN RAISE; END IF;
