@@ -6,7 +6,8 @@ const sql=readFileSync(new URL("../supabase/migrations/20261204190000_recovery_g
 
 test("recovery graph lock is transaction-scoped and identity-bound",()=>{
   assert.ok(sql.includes("pg_advisory_xact_lock"));
-  assert.ok(sql.includes("p_tenant_id IS NULL OR p_opportunity_id IS NULL"));
+  assert.ok(sql.includes("IF p_tenant_id IS NULL THEN"));
+  assert.ok(sql.includes("COALESCE(p_opportunity_id::text,'unscoped')"));
   assert.ok(sql.includes("'henvalt:recovery-graph:'"));
 });
 
