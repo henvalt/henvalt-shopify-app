@@ -23,6 +23,6 @@ test("unscoped source evidence fails closed", () => {
 });
 
 test("authorization passes its already-verified connection to browse suppression", () => {
-  assert.match(sql, /v_request\.shopify_connection_id,\\n      v_opportunity\.metadata/);
+  assert.match(sql, /v_request\.shopify_connection_id,\s+v_opportunity\.metadata/);
   assert.match(sql, /BROWSE_CONNECTION_SCOPE_PATCH_ANCHOR_MISMATCH/);
 });
