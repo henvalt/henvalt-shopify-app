@@ -7,18 +7,19 @@ const source = readFileSync(
   "utf8",
 );
 
-test("privacy webhook persists a signed, shop-identity-bound receipt", () => {
+test("privacy webhook verifies HMAC and uses signed shop identity", () => {
   assert.match(source, /x-shopify-hmac-sha256/);
   assert.match(source, /x-shopify-shop-domain/);
-  assert.match(source, /x-shopify-shop-id/);
-  assert.match(source, /persist_shopify_privacy_request/);
+  assert.match(source, /payload\.shop_id/);
   assert.match(source, /p_signed_payload_hash:\s*signedPayloadHash/);
   assert.match(source, /shop_domain=eq\./);
   assert.match(source, /shopify_shop_id=eq\./);
+  assert.doesNotMatch(source, /x-shopify-shop-id/);
 });
 
-test("privacy webhook never invokes tenant-wide export, redaction, or deletion", () => {
+test("privacy receipt minimizes payload and never invokes tenant-wide operations", () => {
+  assert.match(source, /p_payload:\s*minimalPayload/);
   assert.doesNotMatch(source, /rpc\(["'](export_shopify_customer_data|redact_shopify_customer_data|redact_shopify_shop_data)["']/);
-  assert.doesNotMatch(source, /delete from henvalt\.tenants/i);
-  assert.match(source, /No inline export, redaction, or tenant deletion/);
+  assert.doesNotMatch(source, /delete\s+from\s+henvalt\.tenants/i);
+  assert.match(source, /Processing is delegated to the leased queue worker/);
 });
