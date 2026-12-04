@@ -24,8 +24,8 @@ test("customer and checkout match the request connection", () => {
 });
 
 test("checkout and opportunity cannot identify different customers", () => {
-  assert.match(sql, /v_checkout\\.customer_id IS DISTINCT FROM v_opportunity\\.customer_id/);
-  assert.match(sql, /CHECKOUT_CUSTOMER_MISMATCH/);
+  assert.ok(sql.includes("v_checkout.customer_id IS DISTINCT FROM v_opportunity.customer_id"));
+  assert.ok(sql.includes("CHECKOUT_CUSTOMER_MISMATCH"));
 });
 
 test("conversion and cart-advance suppression are scoped to the same connection", () => {
