@@ -16,6 +16,8 @@ on:
       - "tests/shopify-connection-scope-delivery-descendants.test.mjs"
       - "tests/shopify-connection-scope-parent-links.test.mjs"
       - "tests/shopify-connection-identity-guard.pg.sql"
+      - "supabase/migrations/20261204150000_authorize_delivery_on_exact_shopify_connection.sql"
+      - "tests/candidate-exact-connection-delivery-authorization.test.mjs"
       - ".github/workflows/shopify-connection-scope-ingress.yml"
   workflow_dispatch:
 permissions:
@@ -28,7 +30,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: node --test tests/shopify-connection-scope-ingress.test.mjs tests/shopify-connection-scope-recovery-graph.test.mjs tests/shopify-connection-scope-delivery-descendants.test.mjs tests/shopify-connection-scope-parent-links.test.mjs
+      - run: node --test tests/shopify-connection-scope-ingress.test.mjs tests/shopify-connection-scope-recovery-graph.test.mjs tests/shopify-connection-scope-delivery-descendants.test.mjs tests/shopify-connection-scope-parent-links.test.mjs tests/candidate-exact-connection-delivery-authorization.test.mjs
 
   postgres-identity-guard:
     runs-on: ubuntu-latest
