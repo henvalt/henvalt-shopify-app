@@ -82,7 +82,11 @@ $function$;
 
 CREATE FUNCTION henvalt.suppress_customer_recovery(p_tenant_id uuid,p_customer_id uuid,p_reason text DEFAULT 'email_consent_revoked')
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'henvalt','pg_temp' AS $function$
-DECLARE v_suppressed_opportunities integer:=0; v_cancelled_sequences integer:=0; v_cancelled_interventions integer:=0; v_rejected_deliveries integer := 0;
+DECLARE
+  v_suppressed_opportunities integer:=0;
+  v_cancelled_sequences integer:=0;
+  v_cancelled_interventions integer:=0;
+  v_rejected_deliveries integer := 0;
 BEGIN
   IF p_tenant_id IS NULL OR p_customer_id IS NULL THEN
     RAISE EXCEPTION 'TENANT_AND_CUSTOMER_REQUIRED' USING ERRCODE = '22023';
@@ -176,7 +180,13 @@ $function$;
 
 CREATE FUNCTION henvalt.apply_shopify_email_consent_update(p_tenant_id uuid,p_shopify_customer_id text,p_email text,p_email_consent boolean,p_metadata jsonb DEFAULT '{}'::jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog','henvalt','pg_temp' AS $function$
-DECLARE v_customer_id uuid; v_previous_consent boolean; v_suppressed_opportunities integer:=0; v_cancelled_sequences integer:=0; v_cancelled_interventions integer:=0; v_rejected_deliveries integer := 0;
+DECLARE
+  v_customer_id uuid;
+  v_previous_consent boolean;
+  v_suppressed_opportunities integer:=0;
+  v_cancelled_sequences integer:=0;
+  v_cancelled_interventions integer:=0;
+  v_rejected_deliveries integer := 0;
 BEGIN
   IF p_email_consent IS FALSE THEN
     IF lower(coalesce(p_metadata->>'consent_state',''))='unsubscribed' THEN
