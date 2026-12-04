@@ -26,6 +26,10 @@ test("customer and checkout match the request connection", () => {
 test("conversion and cart-advance suppression are scoped to the same connection", () => {
   assert.ok((sql.match(/o\.shopify_connection_id = v_request\.shopify_connection_id/g) || []).length >= 3);
   assert.match(sql, /ck\.shopify_connection_id = v_request\.shopify_connection_id/);
+  assert.match(sql, /ck\.shopify_connection_id IS NULL/);
+  assert.ok((sql.match(/o\.shopify_connection_id IS NULL/g) || []).length >= 3);
+  assert.match(sql, /UNSCOPED_ORDER_REQUIRES_REVIEW/);
+  assert.match(sql, /UNSCOPED_CHECKOUT_REQUIRES_REVIEW/);
 });
 
 test("shop-domain-only lookup is not used as authorization", () => {
