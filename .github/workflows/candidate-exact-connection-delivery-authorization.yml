@@ -1,0 +1,16 @@
+name: Candidate exact-connection delivery authorization
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/20261204150000_authorize_delivery_on_exact_shopify_connection.sql'
+      - 'tests/candidate-exact-connection-delivery-authorization.test.mjs'
+      - '.github/workflows/candidate-exact-connection-delivery-authorization.yml'
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test tests/candidate-exact-connection-delivery-authorization.test.mjs
