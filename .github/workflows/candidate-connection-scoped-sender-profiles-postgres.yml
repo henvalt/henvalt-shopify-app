@@ -1,0 +1,32 @@
+name: Candidate connection-scoped sender profiles PostgreSQL
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/20261204180000_connection_scoped_sender_profiles.sql'
+      - 'tests/candidate-connection-scoped-sender-profiles-bootstrap.sql'
+      - 'tests/candidate-connection-scoped-sender-profiles.pg.sql'
+      - '.github/workflows/candidate-connection-scoped-sender-profiles-postgres.yml'
+permissions:
+  contents: read
+jobs:
+  postgres-behavior:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: henvalt_sender_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d henvalt_sender_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply synthetic schema and test per-connection profile isolation
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d henvalt_sender_test -v ON_ERROR_STOP=1 -f tests/candidate-connection-scoped-sender-profiles.pg.sql
