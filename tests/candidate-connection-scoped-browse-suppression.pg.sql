@@ -68,6 +68,8 @@ VALUES
 
 DELETE FROM henvalt.canonical_events WHERE id='23232323-2323-4323-8323-232323232323';
 
+DELETE FROM henvalt.canonical_events WHERE id='23232323-2323-4323-8323-232323232323';
+
 -- Session aliases resolve only through a session owned by the same connection.
 INSERT INTO henvalt.sessions(id,tenant_id,session_reference,shopify_connection_id) VALUES
  ('24242424-2424-4424-8424-242424242424','11111111-1111-4111-8111-111111111111','session-b','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'),
@@ -109,8 +111,6 @@ BEGIN
    '21212121-2121-4121-8121-212121212121',NULL
  ) THEN RAISE EXCEPTION 'Mismatched source event did not fail closed'; END IF;
 END $$;
-
-\echo 'PASS: connection-scoped browse suppression PostgreSQL 17 fixture (synthetic only)'
 
 -- An unscoped alias is ambiguous and must fail closed.
 UPDATE henvalt.checkouts SET metadata='{"cart_token":"cart-unscoped"}'
