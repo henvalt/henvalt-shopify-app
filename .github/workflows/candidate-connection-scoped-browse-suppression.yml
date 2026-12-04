@@ -1,0 +1,41 @@
+name: Candidate connection-scoped browse suppression
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/20261204170000_connection_scoped_browse_suppression.sql'
+      - 'tests/candidate-connection-scoped-browse-suppression.test.mjs'
+      - 'tests/candidate-connection-scoped-browse-suppression.pg.sql'
+      - 'tests/candidate-exact-connection-delivery-authorization-bootstrap.sql'
+      - '.github/workflows/candidate-connection-scoped-browse-suppression.yml'
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test tests/candidate-connection-scoped-browse-suppression.test.mjs
+  postgres-behavior:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: henvalt_browse_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d henvalt_browse_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply authorization and browse migrations; test sibling-store isolation
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d henvalt_browse_test -v ON_ERROR_STOP=1 -f tests/candidate-connection-scoped-browse-suppression.pg.sql
