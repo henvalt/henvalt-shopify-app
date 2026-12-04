@@ -1,0 +1,19 @@
+name: Shopify connection-scoped attribution and privacy guard
+on:
+  pull_request:
+    paths:
+      - "supabase/migrations/20261204120000_connection_scoped_attribution_and_privacy_export_guard.sql"
+      - "tests/shopify-connection-scope-attribution-privacy.test.mjs"
+      - ".github/workflows/shopify-connection-scope-attribution-privacy.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  connection-scoped-attribution-privacy-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node --test tests/shopify-connection-scope-attribution-privacy.test.mjs
