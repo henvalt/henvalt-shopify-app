@@ -28,3 +28,7 @@ The currently deployed `henvalt-shopify-privacy` Edge Function directly invokes 
 8. Verify Shopify's required response deadlines and manual review operations.
 
 Do not deploy this source or apply candidate SQL to production as part of this PR.
+
+## HMAC trust boundary
+
+PostgreSQL does not recompute the Shopify HMAC. The Edge Function is the trusted verifier: it verifies the exact raw body using the Shopify app secret, then computes the SHA-256 receipt hash itself. The receipt RPC is restricted to `service_role` and validates the signed shop domain, signed body shop ID, active connection, and tenant mapping. The hash is an idempotency/integrity receipt, not a second HMAC proof. Do not grant this RPC to browser roles or accept a caller-provided hash from an untrusted client.
