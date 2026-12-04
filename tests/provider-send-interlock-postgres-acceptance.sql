@@ -74,6 +74,16 @@ BEGIN
   INSERT INTO vault.decrypted_secrets(id, name, decrypted_secret)
   VALUES (gen_random_uuid(), 'synthetic-mailersend-token', 'synthetic-mailersend-token-value');
 
+  -- Give the synthetic normal-delivery request a real tenant-matched stored
+  -- message so the new envelope-reference guard can be exercised positively.
+  INSERT INTO henvalt.messages(tenant_id, metadata)
+  VALUES (gen_random_uuid(), '{}'::jsonb)
+  RETURNING id, tenant_id INTO v_test_message, v_test_tenant;
+  UPDATE henvalt.delivery_requests
+     SET tenant_id = v_test_tenant,
+         message_reference = v_test_message
+   WHERE id = v_id;
+
   -- Prepare a request while the gate is open, then close it before the
   -- credential-release RPC. The wrapper must deny before its private legacy
   -- implementation can claim the row or reach the Vault read.
@@ -81,7 +91,7 @@ BEGIN
   UPDATE henvalt.delivery_requests SET status = 'UNKNOWN' WHERE id = v_id;
   PERFORM henvalt.set_provider_sending_enabled(false, 'close before synthetic credential-release attempt');
   BEGIN
-    PERFORM henvalt.get_mailersend_token_for_delivery(gen_random_uuid(), v_id);
+    PERFORM henvalt.get_mailersend_token_for_delivery(v_test_tenant, v_id);
     RAISE EXCEPTION 'expected credential release to be blocked while closed';
   EXCEPTION WHEN insufficient_privilege THEN
     IF SQLERRM <> 'HENVALT_PROVIDER_SENDING_DISABLED' THEN RAISE; END IF;
@@ -92,7 +102,7 @@ BEGIN
   END IF;
 
   PERFORM henvalt.set_provider_sending_enabled(true, 'synthetic PostgreSQL staging integration test');
-  v_token := henvalt.get_mailersend_token_for_delivery(gen_random_uuid(), v_id);
+  v_token := henvalt.get_mailersend_token_for_delivery(v_test_tenant, v_id);
   IF v_token IS DISTINCT FROM 'synthetic-mailersend-token-value' THEN
     RAISE EXCEPTION 'enabled credential-release wrapper did not return the synthetic test token';
   END IF;
@@ -119,6 +129,21 @@ BEGIN
     RAISE EXCEPTION 'one-off test route reached the synthetic Vault read boundary';
   END IF;
 
+  -- A NULL message_reference must not bypass the test-only/immutable-envelope
+  -- check and reach the legacy credential reader.
+  INSERT INTO henvalt.delivery_requests(tenant_id, message_reference, status)
+  VALUES (gen_random_uuid(), NULL, 'UNKNOWN')
+  RETURNING id, tenant_id INTO v_test_request, v_test_tenant;
+  BEGIN
+    PERFORM henvalt.get_mailersend_token_for_delivery(v_test_tenant, v_test_request);
+    RAISE EXCEPTION 'NULL message_reference was allowed to release a provider credential';
+  EXCEPTION WHEN insufficient_privilege THEN
+    IF SQLERRM <> 'HENVALT_DELIVERY_MESSAGE_UNVERIFIED' THEN RAISE; END IF;
+  END;
+  IF (SELECT last_value FROM henvalt.mailersend_secret_read_counter) IS DISTINCT FROM v_secret_reads THEN
+    RAISE EXCEPTION 'NULL message_reference reached the synthetic Vault read boundary';
+  END IF;
+
   PERFORM henvalt.set_provider_sending_enabled(false, 'close after synthetic staging integration test');
   IF henvalt.provider_sending_is_enabled() IS DISTINCT FROM false THEN
     RAISE EXCEPTION 'interlock did not close after operator change';
@@ -140,7 +165,7 @@ BEGIN
     RAISE EXCEPTION 'missing control row did not fail closed';
   END IF;
   BEGIN
-    PERFORM henvalt.get_mailersend_token_for_delivery(gen_random_uuid(), v_id);
+    PERFORM henvalt.get_mailersend_token_for_delivery(v_test_tenant, v_id);
     RAISE EXCEPTION 'missing control row allowed credential release';
   EXCEPTION WHEN insufficient_privilege THEN
     IF SQLERRM <> 'HENVALT_PROVIDER_SENDING_DISABLED' THEN RAISE; END IF;
