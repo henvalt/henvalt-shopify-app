@@ -299,4 +299,9 @@ REVOKE ALL ON FUNCTION henvalt.get_mailersend_token_for_delivery(uuid, uuid)
 GRANT EXECUTE ON FUNCTION henvalt.get_mailersend_token_for_delivery(uuid, uuid)
   TO service_role;
 
+-- This legacy global-secret reader is not used by any currently deployed Edge
+-- Function. Do not expose the raw global MailerSend credential through PostgREST.
+REVOKE ALL ON FUNCTION henvalt.get_mailersend_global_secret_for_validation()
+  FROM PUBLIC, anon, authenticated, service_role;
+
 COMMIT;
