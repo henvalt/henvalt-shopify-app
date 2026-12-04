@@ -16,5 +16,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check candidate Edge Function
+        run: deno check security/candidate-edge-functions/henvalt-shopify-privacy/index.ts
       - name: Run candidate privacy webhook safety tests
         run: node --test tests/candidate-shopify-privacy-webhook.test.mjs
