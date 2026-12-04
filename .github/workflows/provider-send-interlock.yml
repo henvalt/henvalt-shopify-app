@@ -1,0 +1,52 @@
+name: Production provider-send interlock safety
+on:
+  pull_request:
+    paths:
+      - "supabase/migrations/202611210001_provider_send_interlock_v1.sql"
+      - "tests/provider-send-interlock-postgres-bootstrap.sql"
+      - "tests/provider-send-interlock-postgres-acceptance.sql"
+      - "tests/provider-send-interlock-static.test.mjs"
+      - ".github/workflows/provider-send-interlock.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  provider-send-interlock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run static interlock contract tests
+        run: node --test tests/provider-send-interlock-static.test.mjs
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+      - name: Bootstrap isolated PostgreSQL 17 fixture
+        env:
+          PGPASSWORD: postgres
+        run: psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/provider-send-interlock-postgres-bootstrap.sql
+      - name: Apply default-deny provider-send interlock migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/202611210001_provider_send_interlock_v1.sql
+      - name: Verify deny, allow, audit and missing-row fail-closed behavior
+        env:
+          PGPASSWORD: postgres
+        run: psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/provider-send-interlock-postgres-acceptance.sql
