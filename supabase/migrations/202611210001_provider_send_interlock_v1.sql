@@ -256,6 +256,22 @@ AS $function$
 BEGIN
   PERFORM henvalt.assert_provider_sending_enabled();
 
+  -- Require a verifiable, tenant-matched stored message before releasing
+  -- any provider credential. NULL/missing/cross-tenant references fail closed.
+  IF NOT EXISTS (
+    SELECT 1
+      FROM henvalt.delivery_requests dr
+      JOIN henvalt.messages m
+        ON m.id = dr.message_reference
+       AND m.tenant_id = dr.tenant_id
+     WHERE dr.id = p_delivery_request_id
+       AND dr.tenant_id = p_tenant_id
+       AND dr.message_reference IS NOT NULL
+  ) THEN
+    RAISE EXCEPTION 'HENVALT_DELIVERY_MESSAGE_UNVERIFIED'
+      USING ERRCODE = '42501';
+  END IF;
+
   -- The historical manual one-off path is never a production send exemption,
   -- even if an operator opens the global gate for normal recovery traffic.
   IF EXISTS (
@@ -265,6 +281,7 @@ BEGIN
         ON m.id = dr.message_reference
        AND m.tenant_id = dr.tenant_id
      WHERE dr.id = p_delivery_request_id
+       AND dr.tenant_id = p_tenant_id
        AND m.metadata->>'test_only' = 'true'
   ) THEN
     RAISE EXCEPTION 'HENVALT_ONE_OFF_TEST_SEND_DISABLED'
