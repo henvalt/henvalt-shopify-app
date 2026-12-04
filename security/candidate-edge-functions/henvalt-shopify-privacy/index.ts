@@ -117,6 +117,11 @@ Deno.serve(async (req: Request) => {
 
   // The SQL RPC independently resolves and validates domain + shop ID + tenant.
   // It stores unmatched requests without tenant scope for manual review.
+  const customer = payload.customer && typeof payload.customer === "object"
+    ? payload.customer as Record<string, unknown> : undefined;
+  const dataRequest = payload.data_request && typeof payload.data_request === "object"
+    ? payload.data_request as Record<string, unknown> : undefined;
+
   const persisted = await db("/rest/v1/rpc/persist_shopify_privacy_request", {
     method: "POST",
     body: JSON.stringify({
@@ -126,9 +131,8 @@ Deno.serve(async (req: Request) => {
       p_topic: topic,
       p_webhook_id: webhookId,
       p_signed_payload_hash: signedPayloadHash,
-      p_customer_id: payload.customer?.id == null ? null : String((payload.customer as Record<string, unknown>).id),
-      p_request_id: (payload.data_request as Record<string, unknown> | undefined)?.id == null
-        ? null : String((payload.data_request as Record<string, unknown>).id),
+      p_customer_id: customer?.id == null ? null : String(customer.id),
+      p_request_id: dataRequest?.id == null ? null : String(dataRequest.id),
       p_payload: payload,
       p_status: "PENDING",
     }),
