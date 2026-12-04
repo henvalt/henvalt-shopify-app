@@ -211,8 +211,8 @@ BEGIN
   IF v_oid IS NULL THEN RAISE EXCEPTION 'GRAPH_LOCK_ELIGIBILITY_MISSING'; END IF;
   v_definition:=pg_get_functiondef(v_oid);
   IF position('lock_recovery_graph_for_mutation' IN v_definition)>0 THEN RAISE EXCEPTION 'GRAPH_LOCK_ELIGIBILITY_ALREADY_PATCHED'; END IF;
-  v_old:=E'BEGIN\\n  IF p_status NOT IN';
-  v_new:=E'BEGIN\\n  PERFORM henvalt.lock_recovery_graph_for_mutation((SELECT tenant_id FROM henvalt.opportunities WHERE id=p_opportunity_id),p_opportunity_id);\\n  IF p_status NOT IN';
+  v_old:=E'BEGIN\n  IF p_status NOT IN';
+  v_new:=E'BEGIN\n  PERFORM henvalt.lock_recovery_graph_for_mutation((SELECT tenant_id FROM henvalt.opportunities WHERE id=p_opportunity_id),p_opportunity_id);\n  IF p_status NOT IN';
   v_patched:=replace(v_definition,v_old,v_new);
   IF v_patched=v_definition THEN RAISE EXCEPTION 'GRAPH_LOCK_ELIGIBILITY_ANCHOR_MISMATCH'; END IF;
   EXECUTE v_patched;
@@ -223,7 +223,7 @@ BEGIN
   IF position('lock_recovery_graph_for_mutation' IN v_definition)>0 THEN RAISE EXCEPTION 'GRAPH_LOCK_CREATE_SEQUENCE_ALREADY_PATCHED'; END IF;
   v_patched:=regexp_replace(
     v_definition,
-    '(BEGIN[[:space:]]+)(SELECT[[:space:]]+\\*[[:space:]]+INTO[[:space:]]+v_opportunity)',
+    '(BEGIN[[:space:]]+)(SELECT[[:space:]]+\*[[:space:]]+INTO[[:space:]]+v_opportunity)',
     E'\\1PERFORM henvalt.lock_recovery_graph_for_mutation((SELECT tenant_id FROM henvalt.opportunities WHERE id=p_opportunity_id),p_opportunity_id); \\2',
     'n'
   );
@@ -236,7 +236,7 @@ BEGIN
   v_definition:=pg_get_functiondef(v_oid);
   IF position('lock_recovery_graph_for_mutation' IN v_definition)>0 THEN RAISE EXCEPTION 'GRAPH_LOCK_ONE_OFF_PREPARE_ALREADY_PATCHED'; END IF;
   v_old:='  SELECT * INTO v_op';
-  v_new:='  PERFORM henvalt.lock_recovery_graph_for_mutation(v_tenant_id,p_opportunity_id);'||E'\\n  '||v_old;
+  v_new:='  PERFORM henvalt.lock_recovery_graph_for_mutation(v_tenant_id,p_opportunity_id);'||E'\n  '||v_old;
   v_patched:=replace(v_definition,v_old,v_new);
   IF v_patched=v_definition THEN RAISE EXCEPTION 'GRAPH_LOCK_ONE_OFF_PREPARE_ANCHOR_MISMATCH'; END IF;
   EXECUTE v_patched;
@@ -246,7 +246,7 @@ BEGIN
   v_definition:=pg_get_functiondef(v_oid);
   IF position('lock_recovery_graph_for_mutation' IN v_definition)>0 THEN RAISE EXCEPTION 'GRAPH_LOCK_ONE_OFF_REAUTHORIZE_ALREADY_PATCHED'; END IF;
   v_old:='  SELECT * INTO v_request';
-  v_new:='  PERFORM henvalt.lock_recovery_graph_for_mutation(v_tenant_id,v_opportunity_id);'||E'\\n  '||v_old;
+  v_new:='  PERFORM henvalt.lock_recovery_graph_for_mutation(v_tenant_id,v_opportunity_id);'||E'\n  '||v_old;
   v_patched:=replace(v_definition,v_old,v_new);
   IF v_patched=v_definition THEN RAISE EXCEPTION 'GRAPH_LOCK_ONE_OFF_REAUTHORIZE_ANCHOR_MISMATCH'; END IF;
   EXECUTE v_patched;
