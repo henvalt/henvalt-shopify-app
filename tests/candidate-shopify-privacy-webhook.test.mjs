@@ -14,7 +14,9 @@ test("privacy webhook verifies HMAC and uses signed shop identity", () => {
   assert.match(source, /p_signed_payload_hash:\s*signedPayloadHash/);
   assert.match(source, /shop_domain=eq\./);
   assert.match(source, /shopify_shop_id=eq\./);
-  assert.doesNotMatch(source, /x-shopify-shop-id/);\n  assert.ok(source.indexOf("verifyHmac(raw, hmac)") < source.indexOf("/rest/v1/rpc/persist_shopify_privacy_request"));\n  assert.match(source, /crypto\.subtle\.digest\(\s*"SHA-256"/);
+  assert.doesNotMatch(source, /x-shopify-shop-id/);
+  assert.ok(source.indexOf("verifyHmac(raw, hmac)") < source.indexOf("/rest/v1/rpc/persist_shopify_privacy_request"));
+  assert.match(source, /crypto\.subtle\.digest\(\s*"SHA-256"/);
 });
 
 test("privacy receipt minimizes payload and never invokes tenant-wide operations", () => {
