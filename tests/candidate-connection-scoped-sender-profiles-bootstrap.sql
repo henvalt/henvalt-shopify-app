@@ -21,7 +21,7 @@ INSERT INTO henvalt.country_code_registry VALUES ('US',true),('GB',true),('PK',t
 CREATE OR REPLACE FUNCTION henvalt.evaluate_eligibility(uuid) RETURNS henvalt.opportunity_status
 LANGUAGE sql AS $$ SELECT 'ELIGIBLE'::henvalt.opportunity_status $$;
 CREATE OR REPLACE FUNCTION henvalt.apply_eligibility(uuid,henvalt.opportunity_status) RETURNS void
-LANGUAGE sql AS $$ SELECT $$;
+LANGUAGE sql AS $ SELECT NULL::void $;
 CREATE OR REPLACE FUNCTION henvalt.create_intervention_and_enqueue(uuid,text,int,timestamptz,text,text,text,uuid) RETURNS uuid
 LANGUAGE sql AS $$ SELECT gen_random_uuid() $$;
 
