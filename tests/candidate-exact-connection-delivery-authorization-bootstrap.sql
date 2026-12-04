@@ -72,6 +72,8 @@ INSERT INTO henvalt.shopify_connections(id,tenant_id,active,shop_domain) VALUES
 
 INSERT INTO henvalt.customers(id,tenant_id,shopify_connection_id,email) VALUES
  ('cccccccc-cccc-4ccc-8ccc-cccccccccccc','11111111-1111-4111-8111-111111111111','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','buyer@example.test');
+INSERT INTO henvalt.customers(id,tenant_id,shopify_connection_id,email) VALUES
+ ('22222222-2222-4222-8222-222222222222','11111111-1111-4111-8111-111111111111','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','different-buyer@example.test');
 INSERT INTO henvalt.checkouts(id,tenant_id,shopify_connection_id,customer_id,metadata) VALUES
  ('dddddddd-dddd-4ddd-8ddd-dddddddddddd','11111111-1111-4111-8111-111111111111','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','cccccccc-cccc-4ccc-8ccc-cccccccccccc','{}');
 INSERT INTO henvalt.opportunities(id,tenant_id,status,shopify_connection_id,metadata,opportunity_type,customer_id,checkout_id,created_at) VALUES

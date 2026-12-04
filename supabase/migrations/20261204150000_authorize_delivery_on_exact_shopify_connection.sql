@@ -216,6 +216,12 @@ BEGIN
     IF NOT FOUND OR v_checkout.shopify_connection_id IS DISTINCT FROM v_request.shopify_connection_id THEN
       RETURN jsonb_build_object('can_send', false, 'reason', 'SHOPIFY_CONNECTION_INACTIVE_OR_MISSING');
     END IF;
+    -- The checkout and opportunity must resolve to the same customer.
+    -- Connection equality alone is insufficient: two customers can exist in one store.
+    IF v_checkout.customer_id IS NOT NULL
+       AND v_checkout.customer_id IS DISTINCT FROM v_opportunity.customer_id THEN
+      RETURN jsonb_build_object('can_send', false, 'reason', 'CHECKOUT_CUSTOMER_MISMATCH');
+    END IF;
     IF EXISTS (
       SELECT 1 FROM henvalt.orders o
       WHERE o.tenant_id = p_tenant_id AND o.checkout_id = v_opportunity.checkout_id
