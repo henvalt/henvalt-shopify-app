@@ -15,12 +15,12 @@ SECURITY DEFINER
 SET search_path TO 'pg_catalog','pg_temp'
 AS $function$
 BEGIN
-  IF p_tenant_id IS NULL OR p_opportunity_id IS NULL THEN
-    RAISE EXCEPTION 'RECOVERY_GRAPH_LOCK_IDENTITY_REQUIRED' USING ERRCODE='22023';
+  IF p_tenant_id IS NULL THEN
+    RAISE EXCEPTION 'RECOVERY_GRAPH_LOCK_TENANT_REQUIRED' USING ERRCODE='22023';
   END IF;
   PERFORM pg_advisory_xact_lock(
     hashtextextended(
-      'henvalt:recovery-graph:'||p_tenant_id::text||':'||p_opportunity_id::text,
+      'henvalt:recovery-graph:'||p_tenant_id::text||':'||COALESCE(p_opportunity_id::text,'unscoped'),
       0
     )
   );
