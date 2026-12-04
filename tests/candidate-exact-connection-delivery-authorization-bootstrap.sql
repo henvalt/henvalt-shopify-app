@@ -30,6 +30,18 @@ CREATE TABLE henvalt.checkouts(
  id uuid primary key, tenant_id uuid not null, shopify_connection_id uuid,
  customer_id uuid, updated_at timestamptz default now(), metadata jsonb not null default '{}'
 );
+CREATE TABLE henvalt.canonical_events (
+ id uuid primary key, tenant_id uuid not null, shopify_connection_id uuid,
+ source text not null, event_type text not null, session_reference text, occurred_at timestamptz
+);
+CREATE TABLE henvalt.sessions (
+ id uuid primary key, tenant_id uuid not null, session_reference text not null,
+ shopify_connection_id uuid, UNIQUE (tenant_id, session_reference)
+);
+CREATE TABLE henvalt.session_aliases (
+ tenant_id uuid not null, alias_reference text not null, session_reference text not null,
+ PRIMARY KEY (tenant_id, alias_reference)
+);
 CREATE TABLE henvalt.orders(
  id uuid primary key, tenant_id uuid not null, customer_id uuid, checkout_id uuid,
  shopify_connection_id uuid, ordered_at timestamptz, financial_status text, cancelled_at timestamptz
