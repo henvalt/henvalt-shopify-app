@@ -14,6 +14,7 @@ The deployed function accepts caller-supplied `to`, `from_email`, `from_name`, `
 - Requires `can_send=true`.
 - Takes recipient, sender, sender name, reply-to, subject and rendered content exclusively from the authorization RPC response.
 - Releases the MailerSend credential only after authorization.
+- Requires `mark_mailersend_provider_egress_started` to return true immediately before provider HTTP egress; missing or rejected fence means no send.
 - Ignores any caller-supplied content or envelope overrides.
 
 ## Acceptance required
