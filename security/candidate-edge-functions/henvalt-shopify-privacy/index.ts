@@ -21,14 +21,46 @@ function safeEqual(a: string, b: string): boolean {
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
 }
-async function verifyHmac(raw: string, supplied: string): Promise<boolean> {
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return copy.buffer;
+}
+async function readBoundedBody(req: Request, maxBytes: number): Promise<Uint8Array | null> {
+  if (!req.body) return new Uint8Array();
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const result = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    result.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return result;
+}
+async function verifyHmac(raw: Uint8Array, supplied: string): Promise<boolean> {
   if (!SHOPIFY_API_SECRET || !supplied) return false;
   const key = await crypto.subtle.importKey(
     "raw", new TextEncoder().encode(SHOPIFY_API_SECRET),
     { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
   );
   const signature = new Uint8Array(await crypto.subtle.sign(
-    "HMAC", key, new TextEncoder().encode(raw),
+    "HMAC", key, toArrayBuffer(raw),
   ));
   return safeEqual(btoa(String.fromCharCode(...signature)), supplied);
 }
@@ -36,17 +68,25 @@ function hex(bytes: Uint8Array): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 async function db(path: string, init: RequestInit = {}) {
-  return fetch(SUPABASE_URL + path, {
-    ...init,
-    headers: {
+  try {
+    return await fetch(SUPABASE_URL + path, {
+      ...init,
+      signal: init.signal ?? AbortSignal.timeout(1800),
+      headers: {
       apikey: SERVICE_ROLE_KEY,
       authorization: "Bearer " + SERVICE_ROLE_KEY,
       "content-type": "application/json",
       "accept-profile": "henvalt",
       "content-profile": "henvalt",
-      ...(init.headers ?? {}),
-    },
-  });
+        ...(init.headers ?? {}),
+      },
+    });
+  } catch {
+    return new Response(JSON.stringify({ error: "database_unavailable" }), {
+      status: 503,
+      headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+    });
+  }
 }
 
 /**
@@ -71,13 +111,18 @@ Deno.serve(async (req: Request) => {
     return json(400, { error: "invalid_compliance_webhook_headers" });
   }
 
-  const raw = await req.text();
-  if (raw.length > 1_000_000) return json(413, { error: "payload_too_large" });
+  let raw: Uint8Array | null;
+  try {
+    raw = await readBoundedBody(req, 1_000_000);
+  } catch {
+    return json(503, { error: "request_body_read_failed" });
+  }
+  if (!raw) return json(413, { error: "payload_too_large" });
   if (!(await verifyHmac(raw, hmac))) return json(401, { error: "invalid_hmac" });
 
   let payload: Json;
   try {
-    const parsed: unknown = JSON.parse(raw);
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(raw));
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       return json(400, { error: "invalid_json_object" });
     }
@@ -126,7 +171,7 @@ Deno.serve(async (req: Request) => {
     : null;
 
   const digest = new Uint8Array(await crypto.subtle.digest(
-    "SHA-256", new TextEncoder().encode(raw),
+    "SHA-256", toArrayBuffer(raw),
   ));
   const signedPayloadHash = hex(digest);
 
