@@ -64,3 +64,22 @@ test("database resolves exactly one active connection by capability and validate
   assert.match(migration, /shopify-connection:' \|\| v_connection_id::text/);
   assert.match(migration, /from public, anon, authenticated/);
 });
+
+
+test("OAuth migrates a single existing webhook subscription atomically in place", () => {
+  assert.match(oauth, /webhookSubscriptionUpdate\(id:\$id,webhookSubscription:\$input\)/);
+  assert.match(oauth, /mutation UpdateWebhook/);
+  assert.match(oauth, /updatedSubscription\?\.id !== sameTopic\[0\]\.id/);
+  assert.match(oauth, /updatedSubscription\?\.topic !== spec\.gql/);
+  assert.match(oauth, /updatedSubscription\?\.uri !== expectedUri/);
+  assert.match(oauth, /duplicate_topic_subscriptions_require_manual_review/);
+  assert.doesNotMatch(oauth, /existing_webhook_destination_requires_safe_rotation/);
+});
+
+test("OAuth enumerates all webhook subscription pages and fails closed on pagination anomalies", () => {
+  assert.match(oauth, /webhookSubscriptions\(first:250,after:\$after\)/);
+  assert.match(oauth, /pageInfo \{ hasNextPage endCursor \}/);
+  assert.match(oauth, /webhook_subscription_pagination_invalid/);
+  assert.match(oauth, /webhook_subscription_page_limit_exceeded/);
+  assert.match(oauth, /await listWebhookSubscriptions\(\)/);
+});
