@@ -45,8 +45,17 @@ BEGIN
   IF p_shopify_connection_id IS NULL THEN
     RAISE EXCEPTION 'SENDER_PROFILE_CONNECTION_REQUIRED';
   END IF;
-  IF position('data-henvalt-sender-footer="v1"' in v_html)>0 THEN
-    RETURN v_html;
+  -- A marker is presentation only, never authorization. Strip previously
+  -- rendered footer blocks, reject malformed reserved markers, and rebuild
+  -- from the currently confirmed profile on every render.
+  v_html := regexp_replace(
+    v_html,
+    '<div[^>]*data-henvalt-sender-footer="v1"[^>]*>.*?</div>',
+    '',
+    'gis'
+  );
+  IF position('data-henvalt-sender-footer=' in lower(v_html)) > 0 THEN
+    RAISE EXCEPTION 'SENDER_FOOTER_RESERVED_MARKER_INVALID';
   END IF;
 
   SELECT sp.profile INTO v_profile
@@ -55,8 +64,13 @@ BEGIN
     ON sc.id=sp.shopify_connection_id
    AND sc.tenant_id=sp.tenant_id
    AND sc.active IS TRUE
+  JOIN henvalt.tenants t
+    ON t.id=sp.tenant_id
+   AND t.status='ACTIVE'
   WHERE sp.shopify_connection_id=p_shopify_connection_id
-    AND sp.complete IS TRUE;
+    AND sp.complete IS TRUE
+    AND sp.postal_address_present IS TRUE
+    AND sp.confirmed_at IS NOT NULL;
 
   IF v_profile IS NULL OR jsonb_typeof(v_profile)<>'object' THEN
     RAISE EXCEPTION 'SHOPIFY_SENDER_PROFILE_INCOMPLETE';
