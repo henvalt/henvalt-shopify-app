@@ -108,15 +108,17 @@ function billingNodes() {
   ];
 }
 
-export function buildRecoveryBillingCandidate(source, manifest, normalizerSource) {
+export function buildRecoveryBillingCandidate(source, manifest, normalizerSource, options = {}) {
   if (manifest?.target?.keep_total_workflows !== 3) {
     throw new Error("Billing candidate must preserve the three-workflow architecture");
   }
 
-  const base = buildRecoveryCandidate(source, manifest, normalizerSource);
+  const base = buildRecoveryCandidate(source, manifest, normalizerSource, {
+    deliveryWorkflowId: options.deliveryWorkflowId || "00000000-0000-4000-8000-999999999996",
+  });
   const workflow = JSON.parse(JSON.stringify(base.workflow));
-  workflow.id = BILLING_CANDIDATE_ID;
-  workflow.name = "HENVALT_RECOVERY_CANDIDATE_BILLING_STAGING_ONLY";
+  workflow.id = options.candidateId || BILLING_CANDIDATE_ID;
+  workflow.name = options.workflowName || "HENVALT_RECOVERY_CANDIDATE_BILLING_STAGING_ONLY";
 
   const everyMinute = workflow.connections["Every Minute"];
   if (!everyMinute?.main?.[0]) {
