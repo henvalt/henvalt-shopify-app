@@ -92,6 +92,9 @@ Deno.serve(async (req: Request) => {
     retry_job_claim_lost: false,
   };
   let apiToken = "";
+  let claimToken = "";
+  let attemptId: unknown = null;
+  let fenceEpoch: number | null = null;
   let egressStarted = false;
   try {
     // Read only the identity needed to call the authoritative authorization RPC.
@@ -179,16 +182,47 @@ Deno.serve(async (req: Request) => {
       }
     }
 
-    const tokenResponse = await db("/rest/v1/rpc/get_mailersend_token_for_delivery", {
+    const claimResponse = await db("/rest/v1/rpc/claim_mailersend_delivery_v2", {
       method: "POST",
-      body: JSON.stringify({ p_tenant_id: tenantId, p_delivery_request_id: deliveryRequestId }),
+      body: JSON.stringify({
+        p_tenant_id: tenantId,
+        p_delivery_request_id: deliveryRequestId,
+        p_worker_id: "edge-" + crypto.randomUUID(),
+        p_lease_seconds: 120,
+      }),
     });
-    if (!tokenResponse.ok) return json(409, { ...requestContext, error: "tenant_provider_credential_unavailable", henvalt_delivery_stage: "pre_provider" });
-    const tokenValue = await tokenResponse.json().catch(() => null);
-    if (typeof tokenValue !== "string" || tokenValue.length < 20 || tokenValue.length > 512) {
-      return json(409, { ...requestContext, error: "tenant_provider_credential_unavailable", henvalt_delivery_stage: "pre_provider" });
+    const claim = await claimResponse.json().catch(() => null);
+    if (!claimResponse.ok) {
+      const claimError = String(claim?.message || claim?.error || "");
+      if (/DELIVERY_CLAIM_(NOT_AVAILABLE|RACE_LOST)/i.test(claimError)) {
+        return json(409, {
+          ...requestContext,
+          error: "delivery_claim_lost",
+          delivery_claim_lost: true,
+          henvalt_delivery_stage: "pre_provider",
+        });
+      }
+      return json(503, {
+        ...requestContext,
+        error: "tenant_provider_credential_unavailable",
+        henvalt_delivery_stage: "pre_provider",
+      });
     }
-    apiToken = tokenValue;
+    if (typeof claim?.provider_token !== "string" || claim.provider_token.length < 20 ||
+        claim.provider_token.length > 512 || typeof claim.claim_token !== "string" ||
+        !/^[a-f0-9]{64}$/i.test(claim.claim_token) || !isUuid(claim.attempt_id) ||
+        !Number.isInteger(Number(claim.fence_epoch)) || Number(claim.fence_epoch) < 1) {
+      return json(502, {
+        ...requestContext,
+        error: "delivery_claim_response_invalid",
+        henvalt_delivery_stage: "pre_provider",
+      });
+    }
+    apiToken = claim.provider_token;
+    claimToken = claim.claim_token;
+    attemptId = claim.attempt_id;
+    fenceEpoch = Number(claim.fence_epoch);
+    requestContext = { ...requestContext, attempt_id: attemptId, fence_epoch: fenceEpoch };
 
     // Create a per-delivery inbound reply token only after the request has
     // passed authorization and the provider credential has been released.
@@ -242,8 +276,24 @@ Deno.serve(async (req: Request) => {
     if (typeof html === "string" && html.length > 0) message.html = html;
     if (typeof textBody === "string" && textBody.length > 0) message.text = textBody;
 
-    const egressFenceResponse = hasRetryContext
-      ? await db("/rest/v1/rpc/mark_mailersend_provider_egress_started", {
+    const egressFenceResponse = await db("/rest/v1/rpc/begin_mailersend_delivery_egress_v2", {
+      method: "POST",
+      body: JSON.stringify({
+        p_tenant_id: tenantId,
+        p_delivery_request_id: deliveryRequestId,
+        p_attempt_id: attemptId,
+        p_claim_token: claimToken,
+        p_fence_epoch: fenceEpoch,
+        p_retry_job_id: hasRetryContext ? retryJobId : null,
+        p_retry_worker_id: hasRetryContext ? retryWorkerId : null,
+        p_generation_number: hasRetryContext ? generationNumber : null,
+      }),
+    });
+    if (!egressFenceResponse.ok) return json(409, { ...requestContext, error: "provider_egress_fence_unavailable", henvalt_delivery_stage: "pre_provider" });
+    const egressFenceStarted = await egressFenceResponse.json().catch(() => false);
+    if (egressFenceStarted !== true) {
+      if (hasRetryContext) {
+        const leaseCheck = await db("/rest/v1/rpc/renew_delivery_retry_job_lease", {
           method: "POST",
           body: JSON.stringify({
             p_tenant_id: tenantId,
@@ -252,14 +302,19 @@ Deno.serve(async (req: Request) => {
             p_retry_worker_id: retryWorkerId,
             p_generation_number: generationNumber,
           }),
-        })
-      : await db("/rest/v1/rpc/mark_mailersend_provider_egress_started", {
-          method: "POST",
-          body: JSON.stringify({ p_tenant_id: tenantId, p_delivery_request_id: deliveryRequestId }),
         });
-    if (!egressFenceResponse.ok) return json(409, { ...requestContext, error: "provider_egress_fence_unavailable", henvalt_delivery_stage: "pre_provider" });
-    const egressFenceStarted = await egressFenceResponse.json().catch(() => false);
-    if (egressFenceStarted !== true) return json(409, { ...requestContext, error: "provider_egress_fence_rejected", henvalt_delivery_stage: "pre_provider" });
+        const stillOwnsRetryLease = leaseCheck.ok ? await leaseCheck.json().catch(() => false) : false;
+        if (stillOwnsRetryLease !== true) {
+          return json(409, {
+            ...requestContext,
+            error: "retry_job_claim_lost",
+            retry_job_claim_lost: true,
+            henvalt_delivery_stage: "pre_provider",
+          });
+        }
+      }
+      return json(409, { ...requestContext, error: "provider_egress_fence_rejected", henvalt_delivery_stage: "pre_provider" });
+    }
     egressStarted = true;
 
     let providerResponse: Response;
