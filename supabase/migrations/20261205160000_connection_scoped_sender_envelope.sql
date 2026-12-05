@@ -141,6 +141,13 @@ ALTER TABLE henvalt.delivery_requests
 ALTER TABLE henvalt.delivery_requests
   VALIDATE CONSTRAINT delivery_requests_sender_envelope_shape_check;
 
+ALTER TABLE henvalt.delivery_requests
+  ADD CONSTRAINT delivery_requests_provider_outcome_requires_egress
+  CHECK (
+    status NOT IN ('ACCEPTED','DELIVERED','UNKNOWN')
+    OR provider_egress_started_at IS NOT NULL
+  ) NOT VALID;
+
 CREATE UNIQUE INDEX IF NOT EXISTS sending_identities_one_active_identity_per_connection_channel
   ON henvalt.sending_identities(tenant_id, shopify_connection_id, channel)
   WHERE active IS TRUE AND shopify_connection_id IS NOT NULL;
@@ -192,7 +199,7 @@ BEGIN
 
   IF OLD.sender_envelope_sha256 IS NULL
      AND NEW.sender_envelope_sha256 IS NOT NULL
-     AND (OLD.status <> 'PENDING' OR NEW.status <> 'UNKNOWN') THEN
+     AND (OLD.status <> 'PENDING' OR NEW.status <> 'PENDING') THEN
     RAISE EXCEPTION 'DELIVERY_SENDER_ENVELOPE_CLAIM_TRANSITION_REQUIRED'
       USING ERRCODE = '55000';
   END IF;
