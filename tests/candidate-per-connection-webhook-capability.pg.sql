@@ -41,10 +41,10 @@ insert into henvalt.tenants(id,status) values
   ('11111111-1111-4111-8111-111111111111','ACTIVE'),
   ('22222222-2222-4222-8222-222222222222','ACTIVE');
 
-insert into henvalt.shopify_connections(id,tenant_id,shop_domain,active,webhook_ingress_token_hash)
+insert into henvalt.shopify_connections(id,tenant_id,shop_domain,active)
 values
-  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','11111111-1111-4111-8111-111111111111','alpha.myshopify.com',true,repeat('a',64)),
-  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','22222222-2222-4222-8222-222222222222','bravo.myshopify.com',true,repeat('b',64));
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','11111111-1111-4111-8111-111111111111','alpha.myshopify.com',true),
+  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','22222222-2222-4222-8222-222222222222','bravo.myshopify.com',true);
 
 do $acceptance$
 declare
