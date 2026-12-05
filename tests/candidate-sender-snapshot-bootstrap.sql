@@ -10,7 +10,7 @@ CREATE SCHEMA henvalt;
 CREATE SCHEMA auth;
 CREATE OR REPLACE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT 'service_role'::text $$;
 CREATE SCHEMA vault;
-CREATE TABLE vault.decrypted_secrets(id uuid PRIMARY KEY, decrypted_secret text NOT NULL);
+CREATE TABLE vault.decrypted_secrets(id uuid PRIMARY KEY, name text UNIQUE, decrypted_secret text NOT NULL);
 CREATE SCHEMA extensions;
 CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
 CREATE TYPE henvalt.tenant_status AS ENUM ('ACTIVE','INACTIVE');
@@ -89,7 +89,10 @@ CREATE TABLE henvalt.shopify_sender_profiles(
 );
 CREATE TABLE henvalt.customer_conversations(
  id uuid primary key default gen_random_uuid(), tenant_id uuid not null,
- delivery_request_id uuid, reply_token_hash text, status text
+ delivery_request_id uuid, customer_id uuid, opportunity_id uuid, recovery_id uuid,
+ intervention_id uuid, reply_token_hash text, status text NOT NULL DEFAULT 'ACTIVE',
+ updated_at timestamptz NOT NULL DEFAULT now(),
+ UNIQUE(tenant_id,delivery_request_id)
 );
 CREATE TABLE henvalt.delivery_attempts(
  id uuid primary key, tenant_id uuid not null, delivery_request_id uuid not null,
