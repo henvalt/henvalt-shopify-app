@@ -80,6 +80,19 @@ begin
     raise exception 'webhook did not inherit exact connection identity';
   end if;
 
+  begin
+    insert into henvalt.webhook_events(
+      tenant_id, source, source_event_id, topic, idempotency_key, payload, metadata
+    ) values (
+      '11111111-1111-4111-8111-111111111111',
+      'shopify', 'legacy-domain-only', 'orders/create', 'legacy-domain-only',
+      '{"id":99}'::jsonb, '{"shop_domain":"alpha.myshopify.com"}'::jsonb
+    );
+    raise exception 'legacy domain-only webhook insertion unexpectedly succeeded';
+  exception when check_violation then
+    null;
+  end;
+
   select * into v_result from henvalt.receive_shopify_webhook_capability_v1(
     repeat('a',64),'bravo.myshopify.com','orders/create','delivery-cross-store',
     'eyJpZCI6Mn0=','{"id":2}'::jsonb,'{}'::jsonb
