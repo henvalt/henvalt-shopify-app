@@ -102,7 +102,7 @@ test("edge handler reports delivery-ID reuse with different content as conflict"
 });
 
 test("OAuth retains old capability until every new subscription destination is verified", () => {
-  const verifyIndex = oauth.indexOf("const allWebhooksRegistered=");
+  const verifyIndex = oauth.indexOf("let allWebhooksRegistered=");
   const retireIndex = oauth.indexOf("retire_shopify_webhook_ingress_capabilities_v1");
   assert.ok(verifyIndex >= 0 && retireIndex > verifyIndex);
   assert.match(oauth, /if \(IS_STAGING_SUPABASE && allWebhooksRegistered\)/);
