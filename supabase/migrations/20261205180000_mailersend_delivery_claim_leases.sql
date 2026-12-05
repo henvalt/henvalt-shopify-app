@@ -119,6 +119,22 @@ CREATE TRIGGER delivery_attempt_identity_immutable
 BEFORE UPDATE ON henvalt.delivery_attempts
 FOR EACH ROW EXECUTE FUNCTION henvalt.guard_delivery_attempt_identity();
 
+CREATE OR REPLACE FUNCTION henvalt.reject_delivery_attempt_delete()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, henvalt, pg_temp
+AS $
+BEGIN
+  RAISE EXCEPTION 'DELIVERY_ATTEMPTS_APPEND_ONLY';
+END;
+$;
+
+DROP TRIGGER IF EXISTS delivery_attempts_no_delete ON henvalt.delivery_attempts;
+CREATE TRIGGER delivery_attempts_no_delete
+BEFORE DELETE ON henvalt.delivery_attempts
+FOR EACH ROW EXECUTE FUNCTION henvalt.reject_delivery_attempt_delete();
+
 -- The existing billing/reservation triggers are INSERT-only. A claimed attempt is
 -- inserted as PENDING (not billable); these UPDATE triggers apply the existing
 -- measurement/reservation policy when a result is recorded or a lease is reaped.
