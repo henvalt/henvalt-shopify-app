@@ -14,7 +14,7 @@ test("connection capability hashes are unique, format constrained and never stor
   assert.match(oauth, /henvalt:shopify-webhook-ingress:v2:/);
   assert.match(oauth, /await sha256\(ingressCapability\)/);
   assert.match(oauth, /set_shopify_webhook_ingress_capability_v1/);
-  assert.match(oauth, /p_token_hash: ingressCapabilityHash/);
+  assert.match(oauth, /p_token_hash: topicCapabilityHash/);
   assert.ok(migration.includes("revoke all on function henvalt.set_shopify_webhook_ingress_capability_v1"));
   assert.ok(migration.includes("grant execute on function henvalt.set_shopify_webhook_ingress_capability_v1(uuid,uuid,text,text)"));
   assert.match(oauth, /if \(IS_STAGING_SUPABASE\)/);
@@ -47,6 +47,7 @@ test("Edge Function authenticates the worker, verifies raw Shopify HMAC and hash
   assert.match(edge, /crypto\.subtle\.digest\([\s\S]*?ingressCapability/);
   assert.match(edge, /receive_shopify_webhook_capability_v1/);
   assert.match(edge, /p_ingress_token_hash: ingressTokenHash/);
+  assert.match(edge, /p_topic: topic/);
 });
 
 test("database resolves exactly one active connection by capability and validates shop domain", () => {
