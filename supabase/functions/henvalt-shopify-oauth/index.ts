@@ -367,18 +367,20 @@ Deno.serve(async (req: Request) => {
       const ingressCapability = randomHex(32);
       const ingressCapabilityHash = await sha256(ingressCapability);
       const capabilityStored = await db(
-        `/rest/v1/shopify_connections?id=eq.${encodeURIComponent(connectionId)}&tenant_id=eq.${encodeURIComponent(tenantId)}&active=eq.true`,
+        "/rest/v1/rpc/set_shopify_webhook_ingress_capability_v1",
         {
-          method: "PATCH",
-          headers: { prefer: "return=representation" },
+          method: "POST",
           body: JSON.stringify({
-            webhook_ingress_token_hash: ingressCapabilityHash,
-            webhook_ingress_token_rotated_at: new Date().toISOString(),
+            p_connection_id: connectionId,
+            p_tenant_id: tenantId,
+            p_token_hash: ingressCapabilityHash,
           }),
         },
       );
-      const capabilityRows = capabilityStored.ok ? await capabilityStored.json().catch(() => []) : [];
-      if (!Array.isArray(capabilityRows) || capabilityRows.length !== 1) {
+      const capabilityPersisted = capabilityStored.ok
+        ? await capabilityStored.json().catch(() => false)
+        : false;
+      if (capabilityPersisted !== true) {
         console.error("Per-connection webhook capability persistence failed", capabilityStored.status);
         return json(503, { error: "webhook_capability_persistence_failed" });
       }
