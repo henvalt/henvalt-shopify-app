@@ -53,3 +53,16 @@ test("pre-egress failures are distinguishable from ambiguous post-egress outcome
   assert.match(source, /egressStarted \? 502 : 409/);
   assert.match(source, /provider_transport_ambiguous/);
 });
+
+test("retry generations renew and revalidate the retry lease before egress", () => {
+  const renew = source.indexOf("/rpc/renew_delivery_retry_job_lease");
+  const token = source.indexOf("/rpc/get_mailersend_token_for_delivery");
+  const mark = source.indexOf("/rpc/mark_mailersend_provider_egress_started");
+  assert.notEqual(renew, -1);
+  assert.ok(renew < token, "retry lease must be renewed before credential release");
+  assert.ok(token < mark, "final egress fence follows credential and envelope checks");
+  assert.match(source, /p_retry_job_id/);
+  assert.match(source, /p_retry_worker_id/);
+  assert.match(source, /p_generation_number/);
+  assert.match(source, /retry_job_claim_lost/);
+});
