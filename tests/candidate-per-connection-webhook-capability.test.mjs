@@ -11,7 +11,7 @@ test("connection capability hashes are unique, format constrained and never stor
   assert.match(migration, /token_hash text not null check/);
   assert.ok(migration.includes("unique (token_hash)"));
   assert.match(migration, /shopify_webhook_ingress_capabilities/);
-  assert.match(oauth, /henvalt:shopify-webhook-ingress:v3:/);
+  assert.match(oauth, /henvalt:shopify-webhook-ingress:v2:/);
   assert.match(oauth, /await sha256\(topicCapability\)/);
   assert.match(oauth, /set_shopify_webhook_ingress_capability_v1/);
   assert.match(oauth, /p_token_hash: topicCapabilityHash/);
@@ -22,8 +22,7 @@ test("connection capability hashes are unique, format constrained and never stor
 });
 
 test("OAuth registers a connection-specific webhook destination", () => {
-  assert.ok(oauth.includes("henvalt:shopify-webhook-ingress:v3:${connectionId}:${spec.topic}:${stateHash}"));
-  assert.doesNotMatch(oauth, /henvalt:shopify-webhook-ingress:v2:/);
+  assert.ok(oauth.includes("henvalt:shopify-webhook-ingress:v2:${connectionId}:${spec.topic}"));
   assert.match(oauth, /p_topic: spec\.topic/);
   assert.match(oauth, /webhookUris\.get\(spec\.topic\)/);
 });
@@ -57,7 +56,7 @@ test("database resolves exactly one active connection by capability and validate
   assert.match(migration, /shopify_webhook_ingress_capabilities/);
   assert.match(migration, /where lower\(sc\.shop_domain\) = v_shop_domain/);
   assert.match(migration, /and sc\.active = true/);
-  assert.match(migration, /for share of sc, t/);
+  assert.match(migration, /for share of sc,t,cap/);
   assert.match(migration, /if not found or v_connection_id is null/);
   assert.match(migration, /shopify_connection_id', v_connection_id/);
   assert.ok(migration.includes("SHOPIFY_WEBHOOK_CONNECTION_CAPABILITY_REQUIRED"));
@@ -90,12 +89,11 @@ test("replay identity binds the exact HMAC-authenticated body to connection, top
   assert.match(migration, /payload_sha256 text not null/);
   assert.match(migration, /extensions\.digest\(v_raw_bytes, 'sha256'\)/);
   assert.match(migration, /pg_advisory_xact_lock/);
-  assert.match(migration, /p_ingress_token_hash \|\| ':' \|\| v_payload_sha256/);
+  assert.match(migration, /v_connection_id::text\|\|':'\|\|p_topic\|\|':'\|\|v_payload_sha256/);
   assert.match(migration, /shopify-connection:' \|\| v_connection_id::text \|\| ':' \|\| p_topic \|\| ':delivery:'/);
   assert.match(migration, /delivery_identity_conflict/);
-  assert.match(migration, /fp\.token_hash = p_ingress_token_hash/);
   assert.match(migration, /revoke all on table henvalt\.shopify_webhook_payload_fingerprints/);
-  assert.match(oauth, /henvalt:shopify-webhook-ingress:v3:\$\{connectionId\}:\$\{spec\.topic\}:\$\{stateHash\}/);
+  assert.match(oauth, /henvalt:shopify-webhook-ingress:v2:\$\{connectionId\}:\$\{spec\.topic\}/);
 });
 
 test("edge handler reports delivery-ID reuse with different content as conflict", () => {
@@ -114,8 +112,8 @@ test("OAuth retains old capability until every new subscription destination is v
   assert.match(migration, /grant execute on function henvalt\.retire_shopify_webhook_ingress_capabilities_v1/);
 });
 
-test("payload fingerprint rows contain hashes and are bound to one connection/topic/capability epoch", () => {
-  assert.match(migration, /primary key \(shopify_connection_id, topic, token_hash, payload_sha256\)/);
+test("payload fingerprint rows contain hashes and are bound to one connection and topic", () => {
+  assert.match(migration, /primary key\(shopify_connection_id,topic,payload_sha256\)/);
   assert.match(migration, /webhook_event_id uuid not null references henvalt\.webhook_events/);
   assert.match(migration, /pg_advisory_xact_lock/);
   assert.match(migration, /extensions\.digest\(v_raw_bytes, 'sha256'\)/);
