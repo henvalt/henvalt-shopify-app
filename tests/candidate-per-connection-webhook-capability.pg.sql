@@ -51,6 +51,21 @@ declare
   v_result record;
   v_connection uuid;
 begin
+  if henvalt.set_shopify_webhook_ingress_capability_v1(
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    '11111111-1111-4111-8111-111111111111',
+    repeat('a',64)
+  ) is not true then
+    raise exception 'service-role capability persistence RPC rejected valid connection';
+  end if;
+
+  if henvalt.set_shopify_webhook_ingress_capability_v1(
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    '22222222-2222-4222-8222-222222222222',
+    repeat('c',64)
+  ) is not false then
+    raise exception 'capability persistence RPC accepted mismatched tenant';
+  end if;
   select * into v_result from henvalt.receive_shopify_webhook_capability_v1(
     repeat('a',64),'alpha.myshopify.com','orders/create','delivery-alpha',
     'eyJpZCI6MX0=','{"id":1}'::jsonb,'{}'::jsonb
