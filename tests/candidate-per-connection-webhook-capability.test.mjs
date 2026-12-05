@@ -89,7 +89,7 @@ test("delivery identity is scoped to connection plus Webhook-Id", () => {
   assert.ok(deliveryIdentityMigration.includes("PRIMARY KEY (shopify_connection_id, delivery_id)"));
   assert.ok(deliveryIdentityMigration.includes("shopify_webhook_delivery_receipts"));
   assert.ok(deliveryIdentityMigration.includes("shopify_webhook_delivery_conflicts"));
-  assert.ok(deliveryIdentityMigration.includes("payload_sha256 text not null"));
+  assert.ok(deliveryIdentityMigration.includes("payload_sha256 text NOT NULL"));
   assert.ok(deliveryIdentityMigration.includes("shopify-delivery:"));
   assert.ok(deliveryIdentityMigration.includes("X-Shopify-Webhook-Id"));
   assert.ok(deliveryIdentityMigration.includes("X-Shopify-Event-Id"));
