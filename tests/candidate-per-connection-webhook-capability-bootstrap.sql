@@ -1,5 +1,7 @@
 \set ON_ERROR_STOP on
 create schema if not exists henvalt;
+create schema if not exists extensions;
+create extension if not exists pgcrypto with schema extensions;
 do $roles$
 begin
   if not exists (select 1 from pg_roles where rolname='anon') then create role anon; end if;
@@ -34,5 +36,9 @@ create table henvalt.webhook_events (
   payload jsonb not null,
   received_at timestamptz not null default now(),
   metadata jsonb not null default '{}'::jsonb,
-  shopify_connection_id uuid
+  shopify_connection_id uuid,
+  processing_status text not null default 'PROCESSING',
+  processed_at timestamptz,
+  unique (tenant_id, source, source_event_id),
+  unique (tenant_id, idempotency_key)
 );
