@@ -158,6 +158,30 @@ Deno.serve(async (req: Request) => {
       replyTo = authorized.reply_to;
     }
 
+    const envelopeAssertionResponse = await db("/rest/v1/rpc/assert_mailersend_delivery_envelope", {
+      method: "POST",
+      body: JSON.stringify({
+        p_tenant_id: tenantId,
+        p_delivery_request_id: deliveryRequestId,
+        p_to: recipient,
+        p_from_email: sender,
+        p_from_name: fromName,
+        p_reply_to: replyTo,
+        p_subject: subject,
+        p_html_body: html,
+        p_text_body: textBody,
+      }),
+    });
+    const envelopeAssertion = envelopeAssertionResponse.ok
+      ? await envelopeAssertionResponse.json().catch(() => false)
+      : false;
+    if (envelopeAssertion !== true) {
+      return json(409, {
+        error: "authorized_delivery_envelope_invalid",
+        henvalt_delivery_stage: "pre_provider",
+      });
+    }
+
     const message: Record<string, unknown> = {
       from: { email: sender, name: fromName },
       to: [{ email: recipient }],
