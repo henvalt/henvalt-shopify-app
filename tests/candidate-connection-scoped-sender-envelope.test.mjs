@@ -7,7 +7,7 @@ const helper = sql.split("CREATE OR REPLACE FUNCTION henvalt.build_mailersend_de
 
 test("sender identities are connection-scoped while provider configuration can be shared", () => {
   assert.ok(sql.includes("ADD COLUMN IF NOT EXISTS shopify_connection_id uuid"));
-  assert.ok(sql.includes("sending_identities_one_active_email_per_connection"));
+  assert.ok(sql.includes("sending_identities_one_active_identity_per_connection_channel"));
   assert.ok(sql.includes("sending_identities_provider_config_tenant_fkey"));
   assert.ok(sql.includes("provider_configs_id_tenant_unique"));
   assert.ok(helper.includes("si.shopify_connection_id = sc.id"));
