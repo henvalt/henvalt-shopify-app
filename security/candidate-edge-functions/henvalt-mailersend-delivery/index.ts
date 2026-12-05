@@ -60,17 +60,35 @@ Deno.serve(async (req: Request) => {
 
   let tenantId: unknown;
   let deliveryRequestId: unknown;
+  let retryJobId: unknown = null;
+  let retryWorkerId: unknown = null;
+  let generationNumber = 1;
   try {
     const body = await req.json();
     tenantId = body?.tenant_id;
     deliveryRequestId = body?.delivery_request_id;
+    retryJobId = body?.retry_job_id ?? null;
+    retryWorkerId = body?.retry_worker_id ?? null;
+    generationNumber = body?.generation_number == null ? 1 : Number(body.generation_number);
   } catch {
     return json(400, { error: "invalid_json", henvalt_delivery_stage: "pre_provider" });
   }
   if (!isUuid(tenantId) || !isUuid(deliveryRequestId)) {
     return json(400, { error: "invalid_delivery_identity", henvalt_delivery_stage: "pre_provider" });
   }
+  const hasRetryContext = retryJobId !== null || retryWorkerId !== null || generationNumber !== 1;
+  if (!Number.isInteger(generationNumber) || generationNumber < 1 || generationNumber > 3 ||
+      (hasRetryContext && (generationNumber < 2 || !isUuid(retryJobId) ||
+        typeof retryWorkerId !== "string" || !/^[A-Za-z0-9._:-]{1,128}$/.test(retryWorkerId)))) {
+    return json(400, { error: "invalid_retry_context", henvalt_delivery_stage: "pre_provider" });
+  }
 
+  let requestContext: Record<string, unknown> = {
+    tenant_id: tenantId,
+    delivery_request_id: deliveryRequestId,
+    generation_number: generationNumber,
+    retry_job_claim_lost: false,
+  };
   let apiToken = "";
   let egressStarted = false;
   try {
@@ -87,8 +105,14 @@ Deno.serve(async (req: Request) => {
     if (!stored?.id || !isUuid(stored.intervention_id) || !isUuid(stored.recovery_id) ||
         !isUuid(stored.opportunity_id) || typeof stored.recipient_reference !== "string" ||
         typeof stored.idempotency_key !== "string") {
-      return json(409, { error: "delivery_request_identity_unavailable", henvalt_delivery_stage: "pre_provider" });
+      return json(409, { ...requestContext, error: "delivery_request_identity_unavailable", henvalt_delivery_stage: "pre_provider" });
     }
+    requestContext = {
+      ...requestContext,
+      intervention_id: stored.intervention_id,
+      recovery_id: stored.recovery_id,
+      opportunity_id: stored.opportunity_id,
+    };
 
     const authorizedResponse = await db("/rest/v1/rpc/authorize_delivery_request", {
       method: "POST",
@@ -102,10 +126,11 @@ Deno.serve(async (req: Request) => {
         p_idempotency_key: stored.idempotency_key,
       }),
     });
-    if (!authorizedResponse.ok) return json(409, { error: "delivery_not_authorized", henvalt_delivery_stage: "pre_provider" });
+    if (!authorizedResponse.ok) return json(409, { ...requestContext, error: "delivery_not_authorized", henvalt_delivery_stage: "pre_provider" });
     const authorized = await authorizedResponse.json().catch(() => null);
     if (!authorized || authorized.can_send !== true) {
       return json(409, {
+        ...requestContext,
         error: "delivery_not_authorized",
         reason: typeof authorized?.reason === "string" ? authorized.reason : "AUTHORIZATION_DENIED",
         henvalt_delivery_stage: "pre_provider",
@@ -130,14 +155,36 @@ Deno.serve(async (req: Request) => {
       return json(409, { error: "authorized_delivery_envelope_invalid", henvalt_delivery_stage: "pre_provider" });
     }
 
+    if (hasRetryContext) {
+      const leaseResponse = await db("/rest/v1/rpc/renew_delivery_retry_job_lease", {
+        method: "POST",
+        body: JSON.stringify({
+          p_tenant_id: tenantId,
+          p_delivery_request_id: deliveryRequestId,
+          p_retry_job_id: retryJobId,
+          p_retry_worker_id: retryWorkerId,
+          p_generation_number: generationNumber,
+        }),
+      });
+      const leaseRenewed = leaseResponse.ok ? await leaseResponse.json().catch(() => false) : false;
+      if (leaseRenewed !== true) {
+        return json(409, {
+          ...requestContext,
+          error: "retry_job_claim_lost",
+          retry_job_claim_lost: true,
+          henvalt_delivery_stage: "pre_provider",
+        });
+      }
+    }
+
     const tokenResponse = await db("/rest/v1/rpc/get_mailersend_token_for_delivery", {
       method: "POST",
       body: JSON.stringify({ p_tenant_id: tenantId, p_delivery_request_id: deliveryRequestId }),
     });
-    if (!tokenResponse.ok) return json(409, { error: "tenant_provider_credential_unavailable", henvalt_delivery_stage: "pre_provider" });
+    if (!tokenResponse.ok) return json(409, { ...requestContext, error: "tenant_provider_credential_unavailable", henvalt_delivery_stage: "pre_provider" });
     const tokenValue = await tokenResponse.json().catch(() => null);
     if (typeof tokenValue !== "string" || tokenValue.length < 20 || tokenValue.length > 512) {
-      return json(409, { error: "tenant_provider_credential_unavailable", henvalt_delivery_stage: "pre_provider" });
+      return json(409, { ...requestContext, error: "tenant_provider_credential_unavailable", henvalt_delivery_stage: "pre_provider" });
     }
     apiToken = tokenValue;
 
@@ -177,6 +224,7 @@ Deno.serve(async (req: Request) => {
       : false;
     if (envelopeAssertion !== true) {
       return json(409, {
+        ...requestContext,
         error: "authorized_delivery_envelope_invalid",
         henvalt_delivery_stage: "pre_provider",
       });
@@ -192,13 +240,24 @@ Deno.serve(async (req: Request) => {
     if (typeof html === "string" && html.length > 0) message.html = html;
     if (typeof textBody === "string" && textBody.length > 0) message.text = textBody;
 
-    const egressFenceResponse = await db("/rest/v1/rpc/mark_mailersend_provider_egress_started", {
-      method: "POST",
-      body: JSON.stringify({ p_tenant_id: tenantId, p_delivery_request_id: deliveryRequestId }),
-    });
-    if (!egressFenceResponse.ok) return json(409, { error: "provider_egress_fence_unavailable", henvalt_delivery_stage: "pre_provider" });
+    const egressFenceResponse = hasRetryContext
+      ? await db("/rest/v1/rpc/mark_mailersend_provider_egress_started", {
+          method: "POST",
+          body: JSON.stringify({
+            p_tenant_id: tenantId,
+            p_delivery_request_id: deliveryRequestId,
+            p_retry_job_id: retryJobId,
+            p_retry_worker_id: retryWorkerId,
+            p_generation_number: generationNumber,
+          }),
+        })
+      : await db("/rest/v1/rpc/mark_mailersend_provider_egress_started", {
+          method: "POST",
+          body: JSON.stringify({ p_tenant_id: tenantId, p_delivery_request_id: deliveryRequestId }),
+        });
+    if (!egressFenceResponse.ok) return json(409, { ...requestContext, error: "provider_egress_fence_unavailable", henvalt_delivery_stage: "pre_provider" });
     const egressFenceStarted = await egressFenceResponse.json().catch(() => false);
-    if (egressFenceStarted !== true) return json(409, { error: "provider_egress_fence_rejected", henvalt_delivery_stage: "pre_provider" });
+    if (egressFenceStarted !== true) return json(409, { ...requestContext, error: "provider_egress_fence_rejected", henvalt_delivery_stage: "pre_provider" });
     egressStarted = true;
 
     let providerResponse: Response;
@@ -227,9 +286,10 @@ Deno.serve(async (req: Request) => {
     if (messageId) responseHeaders["x-message-id"] = messageId;
     const resultBody = providerBody && typeof providerBody === "object"
       ? providerBody as Record<string, unknown> : { result: providerBody };
-    return json(providerResponse.status, { ...resultBody, henvalt_delivery_stage: "provider_egress" }, responseHeaders);
+    return json(providerResponse.status, { ...requestContext, ...resultBody, henvalt_delivery_stage: "provider_egress" }, responseHeaders);
   } catch {
     return json(egressStarted ? 502 : 409, {
+      ...requestContext,
       error: "delivery_provider_failed",
       henvalt_delivery_stage: egressStarted ? "provider_egress" : "pre_provider",
     });
