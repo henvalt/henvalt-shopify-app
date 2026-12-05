@@ -14,6 +14,7 @@ test("connection capability hashes are unique, format constrained and never stor
   assert.match(oauth, /randomHex\(32\)/);
   assert.match(oauth, /await sha256\(ingressCapability\)/);
   assert.match(oauth, /webhook_ingress_token_hash: ingressCapabilityHash/);
+  assert.match(oauth, /if \(IS_STAGING_SUPABASE\)/);
   assert.doesNotMatch(oauth, /webhook_ingress_token:\s*ingressCapability/);
 });
 
