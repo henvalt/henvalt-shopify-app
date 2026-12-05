@@ -146,7 +146,7 @@ export function createDeliveryHandler({ supabaseUrl, serviceRoleKey, fetchImpl =
         }),
       });
       if (!authorizedResponse.ok) {
-        return preProviderJson(409, "delivery_not_authorized", requestContext);
+        return preProviderJson(authorizedResponse.status >= 500 ? 503 : 409, "delivery_not_authorized", requestContext);
       }
       const authorized = await authorizedResponse.json().catch(() => null);
       if (!authorized || authorized.can_send !== true) {
@@ -266,7 +266,7 @@ export function createDeliveryHandler({ supabaseUrl, serviceRoleKey, fetchImpl =
         ? await envelopeAssertionResponse.json().catch(() => false)
         : false;
       if (envelopeAssertion !== true) {
-        return preProviderJson(409, "authorized_delivery_envelope_invalid", requestContext);
+        return preProviderJson(envelopeAssertionResponse.status >= 500 ? 503 : 409, "authorized_delivery_envelope_invalid", requestContext);
       }
 
       const message = {
@@ -293,7 +293,7 @@ export function createDeliveryHandler({ supabaseUrl, serviceRoleKey, fetchImpl =
         }),
       });
       if (!egressFenceResponse.ok) {
-        return preProviderJson(409, "provider_egress_fence_unavailable", requestContext);
+        return preProviderJson(egressFenceResponse.status >= 500 ? 503 : 409, "provider_egress_fence_unavailable", requestContext);
       }
       const egressFenceStarted = await egressFenceResponse.json().catch(() => false);
       if (egressFenceStarted !== true) {
