@@ -139,7 +139,7 @@ ALTER TABLE henvalt.delivery_requests
 ALTER TABLE henvalt.delivery_requests
   VALIDATE CONSTRAINT delivery_requests_sender_envelope_shape_check;
 
-CREATE UNIQUE INDEX IF NOT EXISTS sending_identities_one_active_email_per_connection
+CREATE UNIQUE INDEX IF NOT EXISTS sending_identities_one_active_identity_per_connection_channel
   ON henvalt.sending_identities(tenant_id, shopify_connection_id, channel)
   WHERE active IS TRUE AND shopify_connection_id IS NOT NULL;
 
