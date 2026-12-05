@@ -454,9 +454,7 @@ BEGIN
   END IF;
 
   IF p_attempt_id IS NULL THEN
-    IF v_stage <> 'pre_provider' OR v_request.status <> 'PENDING'
-       OR v_request.provider_egress_started_at IS NOT NULL
-       OR v_request.current_attempt_id IS NOT NULL THEN
+    IF v_stage <> 'pre_provider' THEN
       RAISE EXCEPTION 'PRECLAIM_RESULT_NOT_ALLOWED';
     END IF;
 
@@ -470,6 +468,12 @@ BEGIN
        AND e.event_key = v_event_key;
     IF FOUND THEN
       RETURN v_attempt_id;
+    END IF;
+
+    IF v_request.status <> 'PENDING'
+       OR v_request.provider_egress_started_at IS NOT NULL
+       OR v_request.current_attempt_id IS NOT NULL THEN
+      RAISE EXCEPTION 'PRECLAIM_RESULT_NOT_ALLOWED';
     END IF;
 
     SELECT COALESCE(MAX(a.attempt_number), 0) + 1
