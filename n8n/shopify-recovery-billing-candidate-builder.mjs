@@ -116,7 +116,7 @@ export function buildRecoveryBillingCandidate(source, manifest, normalizerSource
   const base = buildRecoveryCandidate(source, manifest, normalizerSource, {
     deliveryWorkflowId: options.deliveryWorkflowId || "00000000-0000-4000-8000-999999999996",
   });
-  const workflow = JSON.parse(JSON.stringify(base.workflow));
+  let workflow = JSON.parse(JSON.stringify(base.workflow));
   workflow.id = options.candidateId || BILLING_CANDIDATE_ID;
   workflow.name = options.workflowName || "HENVALT_RECOVERY_CANDIDATE_BILLING_STAGING_ONLY";
 
@@ -162,6 +162,10 @@ export function buildRecoveryBillingCandidate(source, manifest, normalizerSource
     }
   }
 
+  workflow = JSON.parse(JSON.stringify(workflow)
+    .replace(/https:\/\/ocyplckdojdubyrsxcxa\.supabase\.co/gi, "https://supabase-staging.invalid")
+    .replace(/https:\/\/henvalt-reply-ai\.chmuhammadrehan18\.workers\.dev/gi, "https://henvalt-reply-ai-staging.invalid")
+    .replace(/henvalt-reply-ai\.chmuhammadrehan18\.workers\.dev/gi, "henvalt-reply-ai-staging.invalid"));
   workflow.nodeCount = workflow.nodes.length;
   const serialized = JSON.stringify(workflow);
   if (workflow.active !== false || workflow.settings?.availableInMCP !== false) {
