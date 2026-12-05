@@ -189,3 +189,19 @@ This confirms the production architecture path is the legacy Cloudflare Worker â
 **Critical next test:** inspect the configured n8n workflow and prove it independently binds authenticated store identity to the exact Shopify connection. Do not trust `X-Shopify-Shop-Domain` alone as a signed identity claim. Prefer the per-connection/topic capability design or another authenticated store-binding mechanism before accepting tenant/connection lineage.
 
 The Worker source was read only. No Worker settings, secrets, routes, code, or deployments were changed.
+
+### 8. Production Worker settings confirm the configured n8n destination (read-only)
+
+The live Worker settings endpoint was queried without changing settings or reading secret values. The `N8N_INGEST_URL` plain-text binding resolves to:
+
+- Host: `n8n.henvalt.com`
+- Path: `/webhook/henvalt/ingest`
+- Query string: absent
+
+The settings response also confirms the Worker has bindings named `N8N_INGEST_URL`, `SHOPIFY_API_KEY` (plain-text binding), and `SHOPIFY_API_SECRET` (secret-text binding). Binding values and secret material were withheld from the inspection output.
+
+Cloudflare Worker observability is enabled. Invocation logs are enabled and persisted; query-string redaction is configured false. The configured upstream URL currently has no query string, but persistent invocation logging should still be reviewed for request/response metadata and accidental payload or credential exposure. This inspection did not retrieve or inspect log contents, and does not establish whether the Worker logs request bodies or sensitive headers.
+
+**Updated routing conclusion:** production Shopify webhooks are configured to reach the n8n webhook endpoint at `n8n.henvalt.com/webhook/henvalt/ingest` through the legacy Worker. The exact live n8n workflow graph, active version, node parameters, and downstream RPCs remain UNVERIFIED because the n8n workflow-search connector failed internally on repeated read-only attempts.
+
+No n8n workflow was executed or changed. No Cloudflare setting, binding, secret, Worker code, route, or deployment was changed.
