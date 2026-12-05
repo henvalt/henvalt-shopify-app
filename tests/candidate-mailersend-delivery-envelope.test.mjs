@@ -39,3 +39,10 @@ test("all provider envelope fields come from authorization result", () => {
   assert.match(source, /authorized\.provider/);
   assert.match(source, /toLowerCase\(\) !== "mailersend"/);
 });
+
+test("pre-egress failures are distinguishable from ambiguous post-egress outcomes", () => {
+  assert.match(source, /henvalt_delivery_stage:\s*"pre_provider"/);
+  assert.match(source, /henvalt_delivery_stage:\s*"provider_egress"/);
+  assert.match(source, /egressStarted \? 502 : 409/);
+  assert.match(source, /provider_transport_ambiguous/);
+});
