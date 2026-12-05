@@ -43,6 +43,10 @@ test("delivery uses one Edge Function authority and carries retry lease identity
   const classifier=nodes.get("Classify Result").parameters.jsCode;
   assert.match(classifier,/retry_job_claim_lost/);
   assert.match(classifier,/should_record_result = false/);
+  assert.match(classifier,/delivery_claim_lost/);
+  const record=nodes.get("Record Delivery Result");
+  assert.match(record.parameters.url,/record_mailersend_delivery_result_v2/);
+  assert.match(record.parameters.jsonBody,/p_attempt_id/);
   const response=nodes.get("Build Delivery Response").parameters.jsCode;
   assert.match(response,/delivery_attempt_id/);
   assert.match(response,/pre_provider_failure/);
