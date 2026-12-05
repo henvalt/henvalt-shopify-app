@@ -81,6 +81,15 @@ begin
     raise exception 'service_role cannot execute capability persistence RPC';
   end if;
 
+  if has_function_privilege('authenticated',
+       'henvalt.retire_shopify_webhook_ingress_capabilities_v1(uuid,uuid,text,text)', 'EXECUTE') then
+    raise exception 'authenticated unexpectedly can execute capability retirement RPC';
+  end if;
+  if not has_function_privilege('service_role',
+       'henvalt.retire_shopify_webhook_ingress_capabilities_v1(uuid,uuid,text,text)', 'EXECUTE') then
+    raise exception 'service_role cannot execute capability retirement RPC';
+  end if;
+
   if henvalt.set_shopify_webhook_ingress_capability_v1(
     'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     '11111111-1111-4111-8111-111111111111',
