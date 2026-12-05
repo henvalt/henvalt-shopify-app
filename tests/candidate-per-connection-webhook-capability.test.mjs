@@ -50,7 +50,9 @@ test("Edge Function authenticates the worker, verifies raw Shopify HMAC and hash
 });
 
 test("database resolves exactly one active connection by capability and validates shop domain", () => {
-  assert.match(migration, /cap\.token_hash = p_ingress_token_hash/);\n  assert.match(migration, /cap\.topic = p_topic/);\n  assert.match(migration, /shopify_webhook_ingress_capabilities/);
+  assert.match(migration, /cap\.token_hash = p_ingress_token_hash/);
+  assert.match(migration, /cap\.topic = p_topic/);
+  assert.match(migration, /shopify_webhook_ingress_capabilities/);
   assert.match(migration, /and lower\(sc\.shop_domain\) = v_shop_domain/);
   assert.match(migration, /and sc\.active = true/);
   assert.match(migration, /for share of sc, t/);
