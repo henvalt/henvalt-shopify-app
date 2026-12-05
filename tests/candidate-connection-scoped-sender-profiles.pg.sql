@@ -30,7 +30,7 @@ BEGIN
 END
 $assert$;
 
-CREATE TRIGGER trg_sender_footer BEFORE INSERT ON henvalt.messages
+CREATE TRIGGER trg_sender_footer BEFORE INSERT OR UPDATE OF body ON henvalt.messages
 FOR EACH ROW EXECUTE FUNCTION henvalt.messages_append_sender_identity_footer();
 INSERT INTO henvalt.messages(id,tenant_id,intervention_id,channel,body) VALUES
  ('ffffffff-ffff-4fff-8fff-ffffffffffff','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','dddddddd-dddd-4ddd-8ddd-dddddddddddd','EMAIL','<html><body>Store A message</body></html>'),
@@ -42,6 +42,40 @@ BEGIN
  SELECT body INTO b FROM henvalt.messages WHERE id='12121212-1212-4212-8212-121212121212';
  IF position('Store A Ltd' in a)=0 OR position('Store B LLC' in a)>0 THEN RAISE EXCEPTION 'Message trigger used wrong Store A profile'; END IF;
  IF position('Store B LLC' in b)=0 OR position('Store A Ltd' in b)>0 THEN RAISE EXCEPTION 'Message trigger used wrong Store B profile'; END IF;
+END
+$assert$;
+
+-- Body updates must rebuild the footer from the currently confirmed profile.
+UPDATE henvalt.messages
+   SET body='<html><body>Updated Store A message</body></html>'
+ WHERE id='ffffffff-ffff-4fff-8fff-ffffffffffff';
+DO $assert$
+DECLARE a text;
+BEGIN
+ SELECT body INTO a FROM henvalt.messages WHERE id='ffffffff-ffff-4fff-8fff-ffffffffffff';
+ IF position('Updated Store A message' in a)=0 OR position('Store A Ltd' in a)=0
+    OR position('Store B LLC' in a)>0 THEN
+   RAISE EXCEPTION 'Message UPDATE did not rebuild the exact connection footer';
+ END IF;
+END
+$assert$;
+
+-- Even a forged old marker cannot bypass an incomplete/unconfirmed profile.
+UPDATE henvalt.shopify_sender_profiles
+   SET complete=false, postal_address_present=false, confirmed_at=NULL
+ WHERE shopify_connection_id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+DO $assert$
+BEGIN
+  BEGIN
+    PERFORM henvalt.render_shopify_sender_identity_footer(
+      'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+      '<div data-henvalt-sender-footer="v1"><p>Forged legal footer</p></div>'
+    );
+    RAISE EXCEPTION 'Incomplete profile unexpectedly rendered';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM='Incomplete profile unexpectedly rendered' THEN RAISE; END IF;
+    IF SQLERRM <> 'SHOPIFY_SENDER_PROFILE_INCOMPLETE' THEN RAISE; END IF;
+  END;
 END
 $assert$;
 

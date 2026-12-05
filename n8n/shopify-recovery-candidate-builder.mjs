@@ -200,7 +200,7 @@ function buildNodes(manifest, normalizerSource) {
   return n;
 }
 
-export function buildRecoveryCandidate(source, manifest, normalizerSource) {
+export function buildRecoveryCandidate(source, manifest, normalizerSource, options = {}) {
   if (!source || !Array.isArray(source.nodes) || !source.connections) throw new Error("Invalid source workflow");
   if (source.id !== manifest.target.workflow_id || source.nodes.length !== manifest.target.baseline_node_count) throw new Error("Source workflow does not match pinned recovery baseline");
   if (source.activeVersionId !== manifest.target.inspected_active_version) throw new Error("Active recovery version mismatch; re-audit before building");
@@ -218,12 +218,19 @@ export function buildRecoveryCandidate(source, manifest, normalizerSource) {
   workflow.settings = { ...(workflow.settings || {}), availableInMCP: false };
   const deliveryCall = workflow.nodes.find((node) => node.name === "Call HENVALT_DELIVERY");
   if (!deliveryCall || !deliveryCall.parameters?.workflowId) throw new Error("Existing delivery subworkflow call is missing");
-  deliveryCall.parameters.workflowId.value = "00000000-0000-4000-8000-999999999996";
+  const deliveryWorkflowId = options.deliveryWorkflowId || "00000000-0000-4000-8000-999999999996";
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(deliveryWorkflowId)) {
+    throw new Error("Delivery candidate workflow ID must be a UUID");
+  }
+  deliveryCall.parameters.workflowId.value = deliveryWorkflowId;
   workflow.nodes = workflow.nodes.map((node) => {
     const clean = { ...node };
     delete clean.credentials;
     delete clean.webhookId;
-    clean.parameters = JSON.parse(JSON.stringify(clean.parameters || {}).replace(/https:\/\/ocyplckdojdubyrsxcxa\.supabase\.co/gi, "https://supabase-staging.invalid"));
+    const sanitizedParameters = JSON.stringify(clean.parameters || {})
+      .replace(/https:\/\/ocyplckdojdubyrsxcxa\.supabase\.co/gi, "https://supabase-staging.invalid")
+      .replace(/https:\/\/henvalt-reply-ai\.chmuhammadrehan18\.workers\.dev/gi, "https://henvalt-reply-ai-staging.invalid");
+    clean.parameters = JSON.parse(sanitizedParameters);
     if (clean.name === "Claim Due Job") clean.alwaysOutputData = true;
     if (clean.name === "Return One-Off Email Preview" && clean.parameters?.jsCode) {
       clean.parameters.jsCode = clean.parameters.jsCode
@@ -287,7 +294,7 @@ export function buildRecoveryCandidate(source, manifest, normalizerSource) {
     'const validUuid = (value) => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);',
     'const deliveryRequestId = body.delivery_request_id || null;',
     'const deliveryAttemptId = body.delivery_attempt_id || null;',
-    'const retryJobClaimLost = body.retry_job_claim_lost === true;',
+    'const retryJobClaimLost = body.retry_job_claim_lost === true || body.delivery_claim_lost === true;',
     'const preProviderFailure = !retryJobClaimLost && body.pre_provider_failure === true && state === "FAILED" && validUuid(deliveryRequestId) && validUuid(deliveryAttemptId);',
     'const retryable = preProviderFailure;',
     'const final_status = retryJobClaimLost ? "SENDING" : (state === "REJECTED" ? "SKIPPED" : "FAILED");',
@@ -368,6 +375,17 @@ export function buildRecoveryCandidate(source, manifest, normalizerSource) {
   c["Retry Delivery Retry Resume Job"] = { main: [[edge("Claim Shopify Replay Job")], [edge("Stop Delivery Retry Job Claim Lost")]] };
   c["Stop Delivery Retry Job Claim Lost"] = { main: [] };
   workflow.connections = c;
+  // Final pass covers nodes added by the candidate builder as well as source nodes.
+  workflow.nodes = workflow.nodes.map((node) => {
+    const clean = { ...node };
+    delete clean.credentials;
+    delete clean.webhookId;
+    const sanitizedNode = JSON.stringify(clean)
+      .replace(/https:\/\/ocyplckdojdubyrsxcxa\.supabase\.co/gi, "https://supabase-staging.invalid")
+      .replace(/https:\/\/henvalt-reply-ai\.chmuhammadrehan18\.workers\.dev/gi, "https://henvalt-reply-ai-staging.invalid")
+      .replace(/henvalt-reply-ai\.chmuhammadrehan18\.workers\.dev/gi, "henvalt-reply-ai-staging.invalid");
+    return JSON.parse(sanitizedNode);
+  });
   const ids = workflow.nodes.map((node) => node.id);
   const names = workflow.nodes.map((node) => node.name);
   if (new Set(ids).size !== ids.length || new Set(names).size !== names.length) throw new Error("Candidate graph has duplicate node IDs or names");

@@ -1,0 +1,34 @@
+name: Edge-only three-workflow staging candidate
+on:
+  pull_request:
+    paths:
+      - 'n8n/candidates/HENVALT_DELIVERY_edge_only_staging_candidate_2026-12-05.json'
+      - 'n8n/HENVALT_DELIVERY_CANDIDATE_EDGE_ONLY_STAGING.json'
+      - 'n8n/shopify-recovery-edge-only-staging-candidate-builder.mjs'
+      - 'n8n/shopify-recovery-candidate-builder.mjs'
+      - 'n8n/shopify-recovery-billing-candidate-builder.mjs'
+      - 'tests/edge-only-three-workflow-candidate.test.mjs'
+      - '.github/workflows/edge-only-three-workflow-candidate.yml'
+permissions:
+  contents: read
+jobs:
+  edge-only-staging-pair:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Generate inactive Edge-only recovery candidate
+        run: node n8n/shopify-recovery-edge-only-staging-candidate-builder.mjs
+      - name: Verify inactive Edge-only delivery and recovery candidates
+        run: node --test tests/edge-only-three-workflow-candidate.test.mjs
+      - name: Upload inactive Edge-only staging candidate pair
+        uses: actions/upload-artifact@v4
+        with:
+          name: henvalt-edge-only-staging-candidates
+          path: |
+            n8n/HENVALT_DELIVERY_CANDIDATE_EDGE_ONLY_STAGING.json
+            n8n/HENVALT_RECOVERY_CANDIDATE_EDGE_ONLY_STAGING.json
+          if-no-files-found: error
+          retention-days: 7

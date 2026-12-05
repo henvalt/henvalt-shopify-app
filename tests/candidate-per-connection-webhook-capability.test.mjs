@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const migration = readFileSync(new URL("../supabase/migrations/20261205120000_per_connection_shopify_webhook_capability.sql", import.meta.url), "utf8");
+const deliveryIdentityMigration = readFileSync(new URL("../supabase/migrations/20261205140000_shopify_webhook_delivery_id_identity.sql", import.meta.url), "utf8");
 const oauth = readFileSync(new URL("../supabase/functions/henvalt-shopify-oauth/index.ts", import.meta.url), "utf8");
 const edge = readFileSync(new URL("../supabase/functions/henvalt-shopify-webhook-ingress/handler.mjs", import.meta.url), "utf8");
 const worker = readFileSync(new URL("../cloudflare/staging-supabase-ingress-worker.js", import.meta.url), "utf8");
@@ -84,21 +85,24 @@ test("OAuth enumerates all webhook subscription pages and fails closed on pagina
   assert.match(oauth, /await listWebhookSubscriptions\(\)/);
 });
 
-test("replay identity binds the exact HMAC-authenticated body to connection and topic across capability rotation", () => {
-  assert.match(migration, /create table if not exists henvalt\.shopify_webhook_payload_fingerprints/);
-  assert.match(migration, /payload_sha256 text not null/);
-  assert.match(migration, /extensions\.digest\(v_raw_bytes,'sha256'\)/);
-  assert.match(migration, /pg_advisory_xact_lock/);
-  assert.match(migration, /v_connection_id::text\|\|':'\|\|p_topic\|\|':'\|\|v_payload_sha256/);
-  assert.match(migration, /shopify-connection:'\|\|v_connection_id::text\|\|':'\|\|p_topic\|\|':delivery:'/);
-  assert.match(migration, /delivery_identity_conflict/);
-  assert.match(migration, /revoke all on table henvalt\.shopify_webhook_payload_fingerprints/);
-  assert.match(oauth, /henvalt:shopify-webhook-ingress:v2:\$\{connectionId\}:\$\{spec\.topic\}/);
+test("delivery identity is scoped to connection plus Webhook-Id", () => {
+  assert.ok(deliveryIdentityMigration.includes("PRIMARY KEY (shopify_connection_id, delivery_id)"));
+  assert.ok(deliveryIdentityMigration.includes("shopify_webhook_delivery_receipts"));
+  assert.ok(deliveryIdentityMigration.includes("shopify_webhook_delivery_conflicts"));
+  assert.ok(deliveryIdentityMigration.includes("payload_sha256 text NOT NULL"));
+  assert.ok(deliveryIdentityMigration.includes("shopify-delivery:"));
+  assert.ok(deliveryIdentityMigration.includes("X-Shopify-Webhook-Id"));
+  assert.ok(deliveryIdentityMigration.includes("X-Shopify-Event-Id"));
+  const rpc = deliveryIdentityMigration.split("CREATE OR REPLACE FUNCTION henvalt.receive_shopify_webhook_capability_v1")[1];
+  assert.ok(rpc && !rpc.includes("shopify_webhook_payload_fingerprints"));
+  assert.ok(rpc.includes("delivery_identity_conflict"));
+  assert.ok(rpc.includes("'CONFLICT'::text"));
 });
 
-test("edge handler reports delivery-ID reuse with different content as conflict", () => {
-  assert.match(edge, /row\.http_status === 409/);
-  assert.match(edge, /delivery_identity_conflict/);
+test("Edge Function acknowledges durably recorded delivery conflicts with HTTP 200", () => {
+  assert.ok(edge.includes('row.http_status === 200 && row.result_status === "delivery_identity_conflict"'));
+  assert.ok(edge.includes('status: "delivery_identity_conflict"'));
+  assert.ok(!edge.includes("row.http_status === 409"));
 });
 
 test("OAuth retains old capability until every new subscription destination is verified", () => {
@@ -112,10 +116,3 @@ test("OAuth retains old capability until every new subscription destination is v
   assert.match(migration, /grant execute on function henvalt\.retire_shopify_webhook_ingress_capabilities_v1/);
 });
 
-test("payload fingerprint rows contain hashes and are bound to one connection and topic", () => {
-  assert.match(migration, /primary key\(shopify_connection_id,topic,payload_sha256\)/);
-  assert.match(migration, /webhook_event_id uuid not null,/);
-  assert.match(migration, /fingerprint_target_missing/);
-  assert.match(migration, /pg_advisory_xact_lock/);
-  assert.match(migration, /extensions\.digest\(v_raw_bytes,'sha256'\)/);
-});

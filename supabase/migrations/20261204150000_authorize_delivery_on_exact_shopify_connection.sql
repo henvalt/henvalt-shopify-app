@@ -333,4 +333,4 @@ BEGIN
     'unsubscribe_url', v_message.metadata->>'unsubscribe_url'
   );
 END;
-$function$
+$function$;

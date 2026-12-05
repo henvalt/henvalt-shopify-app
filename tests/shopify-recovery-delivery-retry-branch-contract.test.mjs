@@ -564,3 +564,18 @@ test("reserved quota reuse remains after monetary and monthly email billing chec
   assert.ok(acceptance.includes("retry quota reuse bypassed monetary usage cap"));
   assert.ok(acceptance.includes("retry quota reuse bypassed monthly email limit"));
 });
+
+test("recovery builder can target the isolated Edge-only delivery candidate without changing no-send default", () => {
+  const defaultCandidate = buildRecoveryCandidate(recoveryFixture.workflow, replayManifest, replayNormalizer);
+  const edgeCandidate = buildRecoveryCandidate(
+    recoveryFixture.workflow,
+    replayManifest,
+    replayNormalizer,
+    { deliveryWorkflowId: "00000000-0000-4000-8000-999999999998" },
+  );
+  const deliveryTarget = workflow => workflow.nodes.find(node => node.name === "Call HENVALT_DELIVERY").parameters.workflowId.value;
+  assert.equal(deliveryTarget(defaultCandidate.workflow), "00000000-0000-4000-8000-999999999996");
+  assert.equal(deliveryTarget(edgeCandidate.workflow), "00000000-0000-4000-8000-999999999998");
+  assert.equal(edgeCandidate.workflow.active, false);
+  assert.equal(edgeCandidate.workflow.settings.availableInMCP, false);
+});

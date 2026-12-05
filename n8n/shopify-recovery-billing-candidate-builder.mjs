@@ -108,15 +108,17 @@ function billingNodes() {
   ];
 }
 
-export function buildRecoveryBillingCandidate(source, manifest, normalizerSource) {
+export function buildRecoveryBillingCandidate(source, manifest, normalizerSource, options = {}) {
   if (manifest?.target?.keep_total_workflows !== 3) {
     throw new Error("Billing candidate must preserve the three-workflow architecture");
   }
 
-  const base = buildRecoveryCandidate(source, manifest, normalizerSource);
-  const workflow = JSON.parse(JSON.stringify(base.workflow));
-  workflow.id = BILLING_CANDIDATE_ID;
-  workflow.name = "HENVALT_RECOVERY_CANDIDATE_BILLING_STAGING_ONLY";
+  const base = buildRecoveryCandidate(source, manifest, normalizerSource, {
+    deliveryWorkflowId: options.deliveryWorkflowId || "00000000-0000-4000-8000-999999999996",
+  });
+  let workflow = JSON.parse(JSON.stringify(base.workflow));
+  workflow.id = options.candidateId || BILLING_CANDIDATE_ID;
+  workflow.name = options.workflowName || "HENVALT_RECOVERY_CANDIDATE_BILLING_STAGING_ONLY";
 
   const everyMinute = workflow.connections["Every Minute"];
   if (!everyMinute?.main?.[0]) {
@@ -160,6 +162,10 @@ export function buildRecoveryBillingCandidate(source, manifest, normalizerSource
     }
   }
 
+  workflow = JSON.parse(JSON.stringify(workflow)
+    .replace(/https:\/\/ocyplckdojdubyrsxcxa\.supabase\.co/gi, "https://supabase-staging.invalid")
+    .replace(/https:\/\/henvalt-reply-ai\.chmuhammadrehan18\.workers\.dev/gi, "https://henvalt-reply-ai-staging.invalid")
+    .replace(/henvalt-reply-ai\.chmuhammadrehan18\.workers\.dev/gi, "henvalt-reply-ai-staging.invalid"));
   workflow.nodeCount = workflow.nodes.length;
   const serialized = JSON.stringify(workflow);
   if (workflow.active !== false || workflow.settings?.availableInMCP !== false) {

@@ -22,6 +22,10 @@ test("email footer rendering requires connection lineage and a complete connecti
   assert.ok(sql.includes("sp.shopify_connection_id=p_shopify_connection_id"));
   assert.ok(sql.includes("SENDER_PROFILE_CONNECTION_REQUIRED"));
   assert.ok(sql.includes("SHOPIFY_SENDER_PROFILE_INCOMPLETE"));
+  assert.ok(sql.includes("sp.postal_address_present IS TRUE"));
+  assert.ok(sql.includes("sp.confirmed_at IS NOT NULL"));
+  assert.ok(sql.includes("regexp_replace("));
+  assert.ok(!sql.includes("RETURN v_html;"));
   assert.ok(sql.includes("NEW.intervention_id"));
 });
 

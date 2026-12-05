@@ -132,40 +132,66 @@ begin
     raise exception 'webhook did not inherit exact connection identity';
   end if;
 
-  -- Exact signed body replayed with a forged delivery ID must resolve to the
-  -- original webhook row. This is independent of unsigned delivery/event IDs.
+  -- The same delivery ID and exact raw body is idempotent.
   update henvalt.webhook_events set processing_status='PROCESSED', processed_at=now()
    where id=v_result.webhook_id;
   select * into v_result from henvalt.receive_shopify_webhook_capability_v1(
-    repeat('a',64),'alpha.myshopify.com','orders/create','delivery-alpha-forged',
+    repeat('a',64),'alpha.myshopify.com','orders/create','delivery-alpha',
     'eyJpZCI6MX0=','{"id":1}'::jsonb,'{}'::jsonb
   );
-  if v_result.http_status <> 200
-     or v_result.result_status <> 'duplicate'
+  if v_result.http_status <> 200 or v_result.result_status <> 'duplicate'
      or v_result.webhook_id is distinct from (
-       select id from henvalt.webhook_events
+       select webhook_event_id from henvalt.shopify_webhook_delivery_receipts
         where shopify_connection_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
-          and topic='orders/create' and payload='{"id":1}'::jsonb
+          and delivery_id='delivery-alpha'
      ) then
-    raise exception 'changed delivery ID bypassed exact-body replay fingerprint: %', row_to_json(v_result);
+    raise exception 'same delivery ID did not resolve to its receipt: %', row_to_json(v_result);
   end if;
 
-  -- Reusing the same delivery ID for different content is an explicit conflict.
+  -- Identical bytes with a different delivery ID are a distinct delivery.
+  select * into v_result from henvalt.receive_shopify_webhook_capability_v1(
+    repeat('a',64),'alpha.myshopify.com','orders/create','delivery-alpha-distinct',
+    'eyJpZCI6MX0=','{"id":1}'::jsonb,'{"shopify_event_id":"shared-merchant-action"}'::jsonb
+  );
+  if v_result.http_status <> 200
+     or v_result.result_status not in ('accepted','replay_accepted')
+     or v_result.webhook_id = (
+       select webhook_event_id from henvalt.shopify_webhook_delivery_receipts
+        where shopify_connection_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+          and delivery_id='delivery-alpha'
+     ) then
+    raise exception 'different delivery ID with identical body was suppressed: %', row_to_json(v_result);
+  end if;
+
+  -- Same delivery ID with a different body is recorded as a conflict and acked.
   select * into v_result from henvalt.receive_shopify_webhook_capability_v1(
     repeat('a',64),'alpha.myshopify.com','orders/create','delivery-alpha',
     'eyJpZCI6MTAxfQ==','{"id":101}'::jsonb,'{}'::jsonb
   );
-  if v_result.http_status <> 409 or v_result.result_status <> 'delivery_identity_conflict' then
-    raise exception 'same delivery ID with different body was not rejected';
+  if v_result.http_status <> 200 or v_result.result_status <> 'delivery_identity_conflict'
+     or v_result.webhook_id is null
+     or (select count(*) from henvalt.shopify_webhook_delivery_conflicts
+          where shopify_connection_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+            and delivery_id='delivery-alpha') <> 1 then
+    raise exception 'same delivery ID with different body was not durably conflicted: %', row_to_json(v_result);
   end if;
 
-  -- Fingerprints are topic- and connection-scoped, not tenant-wide.
+  -- A delivery ID reused under another topic is also a conflict.
   select * into v_result from henvalt.receive_shopify_webhook_capability_v1(
-    repeat('c',64),'alpha.myshopify.com','orders/paid','delivery-paid-same-body',
+    repeat('c',64),'alpha.myshopify.com','orders/paid','delivery-alpha',
     'eyJpZCI6MX0=','{"id":1}'::jsonb,'{}'::jsonb
   );
-  if v_result.http_status <> 200 or v_result.result_status <> 'accepted' then
-    raise exception 'same body on a different topic was incorrectly suppressed';
+  if v_result.http_status <> 200 or v_result.result_status <> 'delivery_identity_conflict' then
+    raise exception 'same delivery ID under another topic was not conflicted';
+  end if;
+
+  -- Same Event-Id is correlation only: a different delivery ID remains distinct.
+  select * into v_result from henvalt.receive_shopify_webhook_capability_v1(
+    repeat('c',64),'alpha.myshopify.com','orders/paid','delivery-paid-same-body',
+    'eyJpZCI6MX0=','{"id":1}'::jsonb,'{"shopify_event_id":"shared-merchant-action"}'::jsonb
+  );
+  if v_result.http_status <> 200 or v_result.result_status not in ('accepted','replay_accepted') then
+    raise exception 'same Event-Id incorrectly suppressed a distinct delivery';
   end if;
 
   if henvalt.set_shopify_webhook_ingress_capability_v1(
@@ -185,7 +211,7 @@ begin
   end if;
 
   -- New capability overlaps the previous one until destinations verify.
-  -- The same exact body remains deduped across both capability hashes.
+  -- Delivery identity remains the Webhook-Id, independent of capability rotation.
   if henvalt.set_shopify_webhook_ingress_capability_v1(
     'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     '11111111-1111-4111-8111-111111111111',
@@ -225,8 +251,8 @@ begin
     repeat('e',64),'alpha.myshopify.com','orders/create','delivery-new-capability-same-body',
     'eyJpZCI6MX0=','{"id":1}'::jsonb,'{}'::jsonb
   );
-  if v_result.http_status <> 200 or v_result.result_status <> 'duplicate' then
-    raise exception 'capability rotation bypassed connection/topic body fingerprint';
+  if v_result.http_status <> 200 or v_result.result_status not in ('accepted','replay_accepted') then
+    raise exception 'new delivery ID with same body was suppressed across capability rotation';
   end if;
 
   begin
@@ -274,23 +300,24 @@ begin
     raise exception 'unknown capability was not rejected';
   end if;
 
-  -- Fingerprint tombstones outlive webhook-event retention. If the
-  -- original event row has expired, replay fails closed instead of creating
-  -- a fresh business event.
+  -- Delivery receipt tombstones survive event-row retention. The same
+  -- delivery ID cannot create a new business event after retention.
   select * into v_result from henvalt.receive_shopify_webhook_capability_v1(
     repeat('e',64),'alpha.myshopify.com','orders/create','delivery-retention-test',
     'eyJpZCI6OTl9','{"id":99}'::jsonb,'{}'::jsonb
   );
-  if v_result.http_status <> 200 or v_result.result_status <> 'accepted' then
+  if v_result.http_status <> 200 or v_result.result_status not in ('accepted','replay_accepted') then
     raise exception 'retention tombstone setup event was not accepted';
   end if;
+  v_connection := v_result.webhook_id;
   delete from henvalt.webhook_events where id=v_result.webhook_id;
   select * into v_result from henvalt.receive_shopify_webhook_capability_v1(
-    repeat('e',64),'alpha.myshopify.com','orders/create','delivery-retention-replay',
+    repeat('e',64),'alpha.myshopify.com','orders/create','delivery-retention-test',
     'eyJpZCI6OTl9','{"id":99}'::jsonb,'{}'::jsonb
   );
-  if v_result.http_status <> 503 or v_result.result_status <> 'fingerprint_target_missing' then
-    raise exception 'expired event fingerprint did not fail closed';
+  if v_result.http_status <> 200 or v_result.result_status <> 'duplicate'
+     or v_result.webhook_id is distinct from v_connection then
+    raise exception 'receipt tombstone did not suppress replay after event retention';
   end if;
 
   update henvalt.shopify_connections set active=false

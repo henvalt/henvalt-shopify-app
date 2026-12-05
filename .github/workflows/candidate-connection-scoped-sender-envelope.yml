@@ -1,0 +1,38 @@
+name: Candidate connection-scoped sender envelope
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/20261205160000_connection_scoped_sender_envelope.sql'
+      - 'tests/candidate-connection-scoped-sender-envelope-bootstrap.sql'
+      - 'tests/candidate-connection-scoped-sender-envelope.pg.sql'
+      - 'tests/candidate-connection-scoped-sender-envelope.test.mjs'
+      - '.github/workflows/candidate-connection-scoped-sender-envelope.yml'
+permissions:
+  contents: read
+jobs:
+  postgres-acceptance:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: henvalt_sender_envelope_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d henvalt_sender_envelope_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check static contract
+        run: node --test tests/candidate-connection-scoped-sender-envelope.test.mjs
+      - name: Apply isolated schema and test connection-scoped sender resolution
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d henvalt_sender_envelope_test -v ON_ERROR_STOP=1 -f tests/candidate-connection-scoped-sender-envelope.pg.sql
