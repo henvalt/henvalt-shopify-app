@@ -11,7 +11,7 @@ test("connection capability hashes are unique, format constrained and never stor
   assert.match(migration, /token_hash text not null check/);
   assert.ok(migration.includes("unique (token_hash)"));
   assert.match(migration, /shopify_webhook_ingress_capabilities/);
-  assert.match(oauth, /henvalt:shopify-webhook-ingress:v2:/);
+  assert.match(oauth, /henvalt:shopify-webhook-ingress:v3:/);
   assert.match(oauth, /await sha256\(topicCapability\)/);
   assert.match(oauth, /set_shopify_webhook_ingress_capability_v1/);
   assert.match(oauth, /p_token_hash: topicCapabilityHash/);
@@ -22,7 +22,8 @@ test("connection capability hashes are unique, format constrained and never stor
 });
 
 test("OAuth registers a connection-specific webhook destination", () => {
-  assert.ok(oauth.includes("henvalt:shopify-webhook-ingress:v2:${connectionId}:${spec.topic}"));
+  assert.ok(oauth.includes("henvalt:shopify-webhook-ingress:v3:${connectionId}:${spec.topic}:${stateHash}"));
+  assert.doesNotMatch(oauth, /henvalt:shopify-webhook-ingress:v2:/);
   assert.match(oauth, /p_topic: spec\.topic/);
   assert.match(oauth, /webhookUris\.get\(spec\.topic\)/);
 });
@@ -82,4 +83,22 @@ test("OAuth enumerates all webhook subscription pages and fails closed on pagina
   assert.match(oauth, /webhook_subscription_pagination_invalid/);
   assert.match(oauth, /webhook_subscription_page_limit_exceeded/);
   assert.match(oauth, /await listWebhookSubscriptions\(\)/);
+});
+
+test("replay identity binds the exact HMAC-authenticated body to connection, topic and OAuth capability epoch", () => {
+  assert.match(migration, /create table if not exists henvalt\.shopify_webhook_payload_fingerprints/);
+  assert.match(migration, /payload_sha256 text not null/);
+  assert.match(migration, /extensions\.digest\(v_raw_bytes, 'sha256'\)/);
+  assert.match(migration, /pg_advisory_xact_lock/);
+  assert.match(migration, /p_ingress_token_hash \|\| ':' \|\| v_payload_sha256/);
+  assert.match(migration, /shopify-connection:' \|\| v_connection_id::text \|\| ':' \|\| p_topic \|\| ':delivery:'/);
+  assert.match(migration, /delivery_identity_conflict/);
+  assert.match(migration, /fp\.token_hash = p_ingress_token_hash/);
+  assert.match(migration, /revoke all on table henvalt\.shopify_webhook_payload_fingerprints/);
+  assert.match(oauth, /henvalt:shopify-webhook-ingress:v3:\$\{connectionId\}:\$\{spec\.topic\}:\$\{stateHash\}/);
+});
+
+test("edge handler reports delivery-ID reuse with different content as conflict", () => {
+  assert.match(edge, /row\.http_status === 409/);
+  assert.match(edge, /delivery_identity_conflict/);
 });
