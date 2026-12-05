@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - "supabase/migrations/20261205120000_per_connection_shopify_webhook_capability.sql"
+      - "supabase/migrations/20261205140000_shopify_webhook_delivery_id_identity.sql"
       - "supabase/functions/henvalt-shopify-webhook-ingress/**"
       - "supabase/functions/henvalt-shopify-oauth/**"
       - "cloudflare/staging-supabase-ingress-worker.js"
@@ -52,6 +53,7 @@ jobs:
         run: |
           psql -h localhost -U postgres -d henvalt_capability_test -v ON_ERROR_STOP=1 -f tests/candidate-per-connection-webhook-capability-bootstrap.sql
           psql -h localhost -U postgres -d henvalt_capability_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261205120000_per_connection_shopify_webhook_capability.sql
+          psql -h localhost -U postgres -d henvalt_capability_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261205140000_shopify_webhook_delivery_id_identity.sql
           psql -h localhost -U postgres -d henvalt_capability_test -v ON_ERROR_STOP=1 -f tests/candidate-per-connection-webhook-capability.pg.sql
       - name: Exercise concurrent exact-body replay deliveries
         env:
