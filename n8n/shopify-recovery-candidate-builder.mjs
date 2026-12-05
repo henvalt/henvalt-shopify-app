@@ -227,7 +227,10 @@ export function buildRecoveryCandidate(source, manifest, normalizerSource, optio
     const clean = { ...node };
     delete clean.credentials;
     delete clean.webhookId;
-    clean.parameters = JSON.parse(JSON.stringify(clean.parameters || {}).replace(/https:\/\/ocyplckdojdubyrsxcxa\.supabase\.co/gi, "https://supabase-staging.invalid"));
+    const sanitizedParameters = JSON.stringify(clean.parameters || {})
+      .replace(/https:\/\/ocyplckdojdubyrsxcxa\.supabase\.co/gi, "https://supabase-staging.invalid")
+      .replace(/https:\/\/henvalt-reply-ai\.chmuhammadrehan18\.workers\.dev/gi, "https://henvalt-reply-ai-staging.invalid");
+    clean.parameters = JSON.parse(sanitizedParameters);
     if (clean.name === "Claim Due Job") clean.alwaysOutputData = true;
     if (clean.name === "Return One-Off Email Preview" && clean.parameters?.jsCode) {
       clean.parameters.jsCode = clean.parameters.jsCode
