@@ -19,7 +19,7 @@ test("connection capability hashes are unique, format constrained and never stor
 });
 
 test("OAuth registers a connection-specific webhook destination", () => {
-  assert.match(oauth, /webhookUri = OAUTH_INFRASTRUCTURE\.webhookUri \+ \"\/\" \+ ingressCapability/);
+  assert.match(oauth, /webhookUri \\+= \\"\\/\\" \\+ ingressCapability/);
 });
 
 test("Worker accepts only the high-entropy path capability and forwards it privately", () => {
