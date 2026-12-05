@@ -48,17 +48,6 @@
         ]
       ]
     },
-    "MailerSend Send": {
-      "main": [
-        [
-          {
-            "node": "Classify Result",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
     "Tracking Link Webhook": {
       "main": [
         [
