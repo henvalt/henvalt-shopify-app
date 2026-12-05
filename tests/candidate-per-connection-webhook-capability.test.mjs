@@ -11,7 +11,7 @@ test("connection capability hashes are unique, format constrained and never stor
   assert.match(migration, /webhook_ingress_token_hash text/);
   assert.ok(migration.includes("webhook_ingress_token_hash ~ '^[0-9a-f]{64}$'"));
   assert.match(migration, /unique index[\s\S]*?webhook_ingress_token_hash_uidx/i);
-  assert.match(oauth, /randomHex\(32\)/);
+  assert.match(oauth, /hmacHex\([\s\S]*?henvalt:shopify-webhook-ingress:v1:/);
   assert.match(oauth, /await sha256\(ingressCapability\)/);
   assert.match(oauth, /set_shopify_webhook_ingress_capability_v1/);
   assert.match(oauth, /p_token_hash: ingressCapabilityHash/);
