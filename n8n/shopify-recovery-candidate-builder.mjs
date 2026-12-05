@@ -375,6 +375,17 @@ export function buildRecoveryCandidate(source, manifest, normalizerSource, optio
   c["Retry Delivery Retry Resume Job"] = { main: [[edge("Claim Shopify Replay Job")], [edge("Stop Delivery Retry Job Claim Lost")]] };
   c["Stop Delivery Retry Job Claim Lost"] = { main: [] };
   workflow.connections = c;
+  // Final pass covers nodes added by the candidate builder as well as source nodes.
+  workflow.nodes = workflow.nodes.map((node) => {
+    const clean = { ...node };
+    delete clean.credentials;
+    delete clean.webhookId;
+    const sanitizedParameters = JSON.stringify(clean.parameters || {})
+      .replace(/https:\/\/ocyplckdojdubyrsxcxa\.supabase\.co/gi, "https://supabase-staging.invalid")
+      .replace(/https:\/\/henvalt-reply-ai\.chmuhammadrehan18\.workers\.dev/gi, "https://henvalt-reply-ai-staging.invalid");
+    clean.parameters = JSON.parse(sanitizedParameters);
+    return clean;
+  });
   const ids = workflow.nodes.map((node) => node.id);
   const names = workflow.nodes.map((node) => node.name);
   if (new Set(ids).size !== ids.length || new Set(names).size !== names.length) throw new Error("Candidate graph has duplicate node IDs or names");
