@@ -46,6 +46,7 @@ begin
   if p_connection_id is null
      or p_tenant_id is null
      or p_topic is null
+     or p_topic is null
      or p_topic not in (
        'orders/create','orders/updated','orders/paid','orders/cancelled',
        'refunds/create','order_transactions/create','checkouts/create',
