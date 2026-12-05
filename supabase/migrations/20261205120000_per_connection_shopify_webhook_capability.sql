@@ -19,7 +19,7 @@ create table if not exists henvalt.shopify_webhook_ingress_capabilities (
   token_hash text not null check (token_hash ~ '^[0-9a-f]{64}$'),
   created_at timestamptz not null default now(),
   rotated_at timestamptz not null default now(),
-  primary key (shopify_connection_id, topic),
+  primary key (shopify_connection_id, topic, token_hash),
   unique (token_hash)
 );
 
@@ -65,13 +65,12 @@ begin
    where sc.id = p_connection_id
      and sc.tenant_id = p_tenant_id
      and sc.active = true
-  on conflict (shopify_connection_id, topic)
-  do update set token_hash = excluded.token_hash,
-                rotated_at = now()
-  where henvalt.shopify_webhook_ingress_capabilities.tenant_id = excluded.tenant_id;
-
+  on conflict do nothing;
   get diagnostics v_rows = row_count;
-  return v_rows = 1;
+  if v_rows = 1 then return true; end if;
+  return exists (select 1 from henvalt.shopify_webhook_ingress_capabilities cap
+    where cap.shopify_connection_id=p_connection_id and cap.tenant_id=p_tenant_id
+      and cap.topic=p_topic and cap.token_hash=p_token_hash);
 end;
 $function$;
 
@@ -155,146 +154,124 @@ end;
 $function$;
 
 create or replace function henvalt.receive_shopify_webhook_capability_v1(
-  p_ingress_token_hash text,
-  p_shop_domain text,
-  p_topic text,
-  p_delivery_id text,
-  p_raw_body_base64 text,
-  p_payload jsonb,
-  p_metadata jsonb default '{}'::jsonb
+ p_ingress_token_hash text,p_shop_domain text,p_topic text,p_delivery_id text,
+ p_raw_body_base64 text,p_payload jsonb,p_metadata jsonb default '{}'::jsonb
 )
-returns table(
-  http_status integer,
-  result_status text,
-  tenant_id uuid,
-  webhook_id uuid,
-  replay_job_id uuid,
-  replay_job_status henvalt.job_status,
-  is_duplicate boolean,
-  should_process boolean,
-  processing_status text,
-  correlation_id uuid
-)
-language plpgsql
-security definer
-set search_path = ''
+returns table(http_status integer,result_status text,tenant_id uuid,webhook_id uuid,
+ replay_job_id uuid,replay_job_status henvalt.job_status,is_duplicate boolean,
+ should_process boolean,processing_status text,correlation_id uuid)
+language plpgsql security definer set search_path = ''
 as $function$
 declare
-  v_shop_domain text;
-  v_tenant_id uuid;
-  v_connection_id uuid;
-  v_correlation_id uuid;
-  v_raw_payload jsonb;
-  v_ingest record;
+ v_shop_domain text; v_tenant_id uuid; v_connection_id uuid; v_correlation_id uuid;
+ v_raw_bytes bytea; v_raw_payload jsonb; v_payload_sha256 text;
+ v_effective_source_event_id text; v_effective_idempotency_key text;
+ v_existing_source_event_id text; v_existing_idempotency_key text;
+ v_existing_topic text; v_existing_payload jsonb; v_existing_connection_id uuid;
+ v_fingerprint_event_id uuid; v_ingest record;
 begin
-  v_shop_domain := lower(btrim(coalesce(p_shop_domain, '')));
-
-  if p_ingress_token_hash is null
-     or p_ingress_token_hash !~ '^[0-9a-f]{64}$'
-     or v_shop_domain !~ '^[a-z0-9][a-z0-9-]*[.]myshopify[.]com$'
-     or nullif(btrim(p_topic), '') is null
-     or nullif(btrim(p_delivery_id), '') is null
-     or nullif(btrim(p_raw_body_base64), '') is null
-     or p_payload is null then
-    return query select 422, 'malformed_event', null::uuid, null::uuid,
-      null::uuid, null::henvalt.job_status, null::boolean, null::boolean,
-      null::text, null::uuid;
-    return;
+ v_shop_domain:=lower(btrim(coalesce(p_shop_domain,'')));
+ if p_ingress_token_hash is null or p_ingress_token_hash !~ '^[0-9a-f]{64}$'
+  or v_shop_domain !~ '^[a-z0-9][a-z0-9-]*[.]myshopify[.]com$'
+  or p_topic is null or p_topic not in ('orders/create','orders/updated','orders/paid','orders/cancelled',
+   'refunds/create','order_transactions/create','checkouts/create','checkouts/update','carts/create',
+   'carts/update','customers_email_marketing_consent/update','app/uninstalled')
+  or nullif(btrim(p_delivery_id),'') is null or length(p_delivery_id)>200
+  or nullif(btrim(p_raw_body_base64),'') is null or p_payload is null then
+  return query select 422,'malformed_event',null::uuid,null::uuid,null::uuid,null::henvalt.job_status,
+   null::boolean,null::boolean,null::text,null::uuid; return;
+ end if;
+ begin
+  v_raw_bytes:=decode(p_raw_body_base64,'base64');
+  v_raw_payload:=convert_from(v_raw_bytes,'UTF8')::jsonb;
+  v_payload_sha256:=encode(extensions.digest(v_raw_bytes,'sha256'),'hex');
+ exception when others then
+  return query select 422,'malformed_event',null::uuid,null::uuid,null::uuid,null::henvalt.job_status,
+   null::boolean,null::boolean,null::text,null::uuid; return;
+ end;
+ if jsonb_typeof(v_raw_payload) is distinct from 'object' or v_raw_payload is distinct from p_payload
+  or v_payload_sha256 !~ '^[0-9a-f]{64}$' then
+  return query select 422,'malformed_event',null::uuid,null::uuid,null::uuid,null::henvalt.job_status,
+   null::boolean,null::boolean,null::text,null::uuid; return;
+ end if;
+ select sc.id,sc.tenant_id into v_connection_id,v_tenant_id
+  from henvalt.shopify_connections sc join henvalt.tenants t on t.id=sc.tenant_id
+  join henvalt.shopify_webhook_ingress_capabilities cap
+   on cap.shopify_connection_id=sc.id and cap.tenant_id=sc.tenant_id
+    and cap.topic=p_topic and cap.token_hash=p_ingress_token_hash
+  where lower(sc.shop_domain)=v_shop_domain and sc.active=true and t.status='ACTIVE'
+  for share of sc,t,cap;
+ if not found or v_connection_id is null or v_tenant_id is null then
+  return query select 404,'unknown_connection',null::uuid,null::uuid,null::uuid,null::henvalt.job_status,
+   null::boolean,null::boolean,null::text,null::uuid; return;
+ end if;
+ perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
+  v_connection_id::text||':'||p_topic||':'||v_payload_sha256,0));
+ select fp.webhook_event_id
+  into v_fingerprint_event_id
+  from henvalt.shopify_webhook_payload_fingerprints fp
+  where fp.shopify_connection_id=v_connection_id and fp.topic=p_topic and fp.payload_sha256=v_payload_sha256
+  for update;
+ if found then
+  select w.source_event_id,w.idempotency_key
+   into v_existing_source_event_id,v_existing_idempotency_key
+   from henvalt.webhook_events w where w.id=v_fingerprint_event_id
+   for update;
+  if not found then
+   return query select 503,'fingerprint_target_missing',v_tenant_id,null::uuid,null::uuid,
+    null::henvalt.job_status,true,false,null::text,null::uuid; return;
   end if;
-
-  begin
-    v_raw_payload := convert_from(decode(p_raw_body_base64, 'base64'), 'UTF8')::jsonb;
-  exception when others then
-    return query select 422, 'malformed_event', null::uuid, null::uuid,
-      null::uuid, null::henvalt.job_status, null::boolean, null::boolean,
-      null::text, null::uuid;
-    return;
-  end;
-
-  if jsonb_typeof(v_raw_payload) is distinct from 'object'
-     or v_raw_payload is distinct from p_payload then
-    return query select 422, 'malformed_event', null::uuid, null::uuid,
-      null::uuid, null::henvalt.job_status, null::boolean, null::boolean,
-      null::text, null::uuid;
-    return;
+  v_effective_source_event_id:=v_existing_source_event_id;
+  v_effective_idempotency_key:=v_existing_idempotency_key;
+ else
+  v_effective_source_event_id:='shopify-connection:'||v_connection_id::text||':'||p_topic||':delivery:'||p_delivery_id;
+  v_effective_idempotency_key:='shopify-connection:'||v_connection_id::text||':'||p_topic||':'||p_delivery_id;
+  select w.topic,w.payload,w.shopify_connection_id into v_existing_topic,v_existing_payload,v_existing_connection_id
+   from henvalt.webhook_events w where w.tenant_id=v_tenant_id and w.source='shopify'
+    and (w.source_event_id=v_effective_source_event_id or w.idempotency_key=v_effective_idempotency_key)
+   order by w.received_at desc limit 1 for update;
+  if found and (v_existing_topic is distinct from p_topic or v_existing_payload is distinct from p_payload
+   or v_existing_connection_id is distinct from v_connection_id) then
+   return query select 409,'delivery_identity_conflict',v_tenant_id,null::uuid,null::uuid,
+    null::henvalt.job_status,true,false,null::text,null::uuid; return;
   end if;
-
-  -- Hold a row lock through durable ingestion so disconnect/revocation cannot
-  -- race between identity resolution and event persistence. The topic-scoped
-  -- capability digest is globally unique, so this resolves at most one connection.
-  select sc.id, sc.tenant_id
-    into v_connection_id, v_tenant_id
-    from henvalt.shopify_connections sc
-    join henvalt.tenants t on t.id = sc.tenant_id
-   join henvalt.shopify_webhook_ingress_capabilities cap
-      on cap.shopify_connection_id = sc.id
-     and cap.tenant_id = sc.tenant_id
-     and cap.topic = p_topic
-     and cap.token_hash = p_ingress_token_hash
-   where lower(sc.shop_domain) = v_shop_domain
-     and sc.active = true
-     and t.status = 'ACTIVE'
-   for share of sc, t;
-
-  if not found or v_connection_id is null or v_tenant_id is null then
-    return query select 404, 'unknown_connection', null::uuid, null::uuid,
-      null::uuid, null::henvalt.job_status, null::boolean, null::boolean,
-      null::text, null::uuid;
-    return;
+ end if;
+ if coalesce(p_metadata->>'correlation_id','') ~*
+  '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+ then v_correlation_id:=(p_metadata->>'correlation_id')::uuid;
+ else v_correlation_id:=gen_random_uuid(); end if;
+ select * into v_ingest from henvalt.ingest_shopify_webhook_with_replay_job(
+  v_tenant_id,'shopify',v_effective_source_event_id,p_topic,v_effective_idempotency_key,p_payload,
+  coalesce(p_metadata,'{}'::jsonb)||jsonb_build_object('shop_domain',v_shop_domain,
+   'shopify_connection_id',v_connection_id,'shopify_webhook_id',p_delivery_id,'shopify_topic',p_topic,
+   'shopify_payload_sha256',v_payload_sha256,'correlation_id',v_correlation_id,
+   'ingress_hmac_verified',true,'hmac_verifier','shopify_edge_function'));
+ if not found or v_ingest.webhook_id is null then
+  raise exception 'SHOPIFY_WEBHOOK_DURABLE_INGEST_FAILED' using errcode='55000';
+ end if;
+ if v_fingerprint_event_id is null then
+  insert into henvalt.shopify_webhook_payload_fingerprints(shopify_connection_id,topic,payload_sha256,webhook_event_id)
+   values(v_connection_id,p_topic,v_payload_sha256,v_ingest.webhook_id)
+   on conflict(shopify_connection_id,topic,payload_sha256) do nothing;
+  select fp.webhook_event_id into v_fingerprint_event_id from henvalt.shopify_webhook_payload_fingerprints fp
+   where fp.shopify_connection_id=v_connection_id and fp.topic=p_topic and fp.payload_sha256=v_payload_sha256;
+  if v_fingerprint_event_id is distinct from v_ingest.webhook_id then
+   raise exception 'SHOPIFY_WEBHOOK_FINGERPRINT_BINDING_CONFLICT' using errcode='55000';
   end if;
-
-  if coalesce(p_metadata->>'correlation_id', '') ~*
-     '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
-    v_correlation_id := (p_metadata->>'correlation_id')::uuid;
-  else
-    v_correlation_id := gen_random_uuid();
-  end if;
-
-  select *
-    into v_ingest
-    from henvalt.ingest_shopify_webhook_with_replay_job(
-      v_tenant_id,
-      'shopify',
-      p_delivery_id,
-      p_topic,
-      'shopify-connection:' || v_connection_id::text || ':' || p_delivery_id,
-      p_payload,
-      coalesce(p_metadata, '{}'::jsonb) || jsonb_build_object(
-        'shop_domain', v_shop_domain,
-        'shopify_connection_id', v_connection_id,
-        'shopify_webhook_id', p_delivery_id,
-        'shopify_topic', p_topic,
-        'correlation_id', v_correlation_id,
-        'ingress_hmac_verified', true,
-        'hmac_verifier', 'shopify_edge_function'
-      )
-    );
-
-  if not found or v_ingest.webhook_id is null then
-    raise exception 'SHOPIFY_WEBHOOK_DURABLE_INGEST_FAILED'
-      using errcode = '55000';
-  end if;
-
-  if v_ingest.processing_status = 'PROCESSED' then
-    return query select 200, 'duplicate', v_tenant_id, v_ingest.webhook_id,
-      null::uuid, null::henvalt.job_status, v_ingest.is_duplicate, false,
-      v_ingest.processing_status, v_correlation_id;
-    return;
-  end if;
-
-  if v_ingest.replay_job_id is null or v_ingest.replay_job_status not in (
-    'QUEUED'::henvalt.job_status, 'CLAIMED'::henvalt.job_status,
-    'RUNNING'::henvalt.job_status, 'RETRY_WAIT'::henvalt.job_status
-  ) then
-    raise exception 'SHOPIFY_WEBHOOK_REPLAY_JOB_NOT_ACTIVE'
-      using errcode = '55000';
-  end if;
-
-  return query select 200,
-    case when v_ingest.is_duplicate then 'replay_accepted' else 'accepted' end,
-    v_tenant_id, v_ingest.webhook_id, v_ingest.replay_job_id,
-    v_ingest.replay_job_status, v_ingest.is_duplicate, v_ingest.should_process,
-    v_ingest.processing_status, v_correlation_id;
+ elsif v_fingerprint_event_id is distinct from v_ingest.webhook_id then
+  raise exception 'SHOPIFY_WEBHOOK_FINGERPRINT_EVENT_MISMATCH' using errcode='55000';
+ end if;
+ if v_ingest.processing_status='PROCESSED' then
+  return query select 200,'duplicate',v_tenant_id,v_ingest.webhook_id,null::uuid,null::henvalt.job_status,
+   true,false,v_ingest.processing_status,v_correlation_id; return;
+ end if;
+ if v_ingest.replay_job_id is null or v_ingest.replay_job_status not in (
+  'QUEUED'::henvalt.job_status,'CLAIMED'::henvalt.job_status,'RUNNING'::henvalt.job_status,'RETRY_WAIT'::henvalt.job_status) then
+  raise exception 'SHOPIFY_WEBHOOK_REPLAY_JOB_NOT_ACTIVE' using errcode='55000';
+ end if;
+ return query select 200,case when v_ingest.is_duplicate then 'replay_accepted' else 'accepted' end,
+  v_tenant_id,v_ingest.webhook_id,v_ingest.replay_job_id,v_ingest.replay_job_status,
+  v_ingest.is_duplicate,v_ingest.should_process,v_ingest.processing_status,v_correlation_id;
 end;
 $function$;
 
@@ -304,3 +281,38 @@ revoke all on function henvalt.receive_shopify_webhook_capability_v1(
 grant execute on function henvalt.receive_shopify_webhook_capability_v1(
   text,text,text,text,text,jsonb,jsonb
 ) to service_role;
+
+-- Retire old capability hashes only after all Shopify subscription destinations
+-- have been moved and verified. Old and new hashes overlap during migration.
+create or replace function henvalt.retire_shopify_webhook_ingress_capabilities_v1(
+ p_connection_id uuid,p_tenant_id uuid,p_topic text,p_current_token_hash text
+) returns boolean language plpgsql security definer set search_path = ''
+as $function$
+begin
+ if p_connection_id is null or p_tenant_id is null or p_topic is null
+  or p_current_token_hash is null or p_current_token_hash !~ '^[0-9a-f]{64}$' then return false; end if;
+ if not exists(select 1 from henvalt.shopify_webhook_ingress_capabilities cap
+  join henvalt.shopify_connections sc on sc.id=cap.shopify_connection_id and sc.tenant_id=cap.tenant_id
+  where cap.shopify_connection_id=p_connection_id and cap.tenant_id=p_tenant_id
+   and cap.topic=p_topic and cap.token_hash=p_current_token_hash and sc.active=true) then return false; end if;
+ delete from henvalt.shopify_webhook_ingress_capabilities cap
+  where cap.shopify_connection_id=p_connection_id and cap.tenant_id=p_tenant_id
+   and cap.topic=p_topic and cap.token_hash<>p_current_token_hash;
+ return true;
+end;
+$function$;
+revoke all on function henvalt.retire_shopify_webhook_ingress_capabilities_v1(uuid,uuid,text,text)
+ from public,anon,authenticated;
+grant execute on function henvalt.retire_shopify_webhook_ingress_capabilities_v1(uuid,uuid,text,text) to service_role;
+
+create table if not exists henvalt.shopify_webhook_payload_fingerprints(
+ shopify_connection_id uuid not null references henvalt.shopify_connections(id) on delete cascade,
+ topic text not null check(topic in ('orders/create','orders/updated','orders/paid','orders/cancelled',
+  'refunds/create','order_transactions/create','checkouts/create','checkouts/update','carts/create','carts/update',
+  'customers_email_marketing_consent/update','app/uninstalled')),
+ payload_sha256 text not null check(payload_sha256 ~ '^[0-9a-f]{64}$'),
+ webhook_event_id uuid not null,
+ created_at timestamptz not null default now(),
+ primary key(shopify_connection_id,topic,payload_sha256)
+);
+revoke all on table henvalt.shopify_webhook_payload_fingerprints from public,anon,authenticated,service_role;

@@ -506,7 +506,37 @@ Deno.serve(async (req: Request) => {
       if (verification.id) result.id = verification.id;
       if (!verification.verified && !result.error) result.error = verification.reason;
     }
-    const allWebhooksRegistered=results.length===specs.length&&results.every(x=>x.ok===true&&x.verified===true);
+    let allWebhooksRegistered=results.length===specs.length&&results.every(x=>x.ok===true&&x.verified===true);
+
+    // Capability rotation uses an overlap window. The previous topic token
+    // remains accepted until every Shopify subscription is confirmed at its
+    // new destination. A failed update/verification never retires the old URL.
+    if (IS_STAGING_SUPABASE && allWebhooksRegistered) {
+      for (const spec of specs) {
+        const capability = webhookUris.get(spec.topic)?.split("/").pop() ?? "";
+        const currentTokenHash = capability ? await sha256(capability) : "";
+        const retired = await db("/rest/v1/rpc/retire_shopify_webhook_ingress_capabilities_v1", {
+          method: "POST",
+          body: JSON.stringify({
+            p_connection_id: connectionId,
+            p_tenant_id: tenantId,
+            p_topic: spec.topic,
+            p_current_token_hash: currentTokenHash,
+          }),
+        });
+        const retirementConfirmed = retired.ok
+          ? await retired.json().catch(() => false)
+          : false;
+        if (retirementConfirmed !== true) {
+          const result = results.find((item) => item.topic === spec.topic);
+          if (result) {
+            result.ok = false;
+            result.error = "old_capability_retirement_unverified";
+          }
+          allWebhooksRegistered = false;
+        }
+      }
+    }
     // The staging URL contains a bearer capability. Never persist it in audit
     // records, logs, or merchant-visible diagnostics; retain only a redacted
     // destination for support.
