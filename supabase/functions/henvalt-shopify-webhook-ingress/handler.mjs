@@ -123,6 +123,10 @@ export async function handleShopifyWebhookIngress(request, env, fetchImpl = fetc
   }
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return json(422, { error: "malformed_event" });
 
+  const capabilityBytes = new Uint8Array(await crypto.subtle.digest(
+    "SHA-256", new TextEncoder().encode(ingressCapability),
+  ));
+  const ingressTokenHash = [...capabilityBytes].map((value) => value.toString(16).padStart(2, "0")).join("");
   const metadata = {};
   for (const [header, key] of [
     ["x-shopify-event-id", "shopify_event_id"],
@@ -135,7 +139,7 @@ export async function handleShopifyWebhookIngress(request, env, fetchImpl = fetc
 
   let upstream;
   try {
-    upstream = await fetchImpl(`${env.SUPABASE_URL}/rest/v1/rpc/receive_shopify_webhook_v1`, {
+    upstream = await fetchImpl(`${env.SUPABASE_URL}/rest/v1/rpc/receive_shopify_webhook_capability_v1`, {
       method: "POST",
       headers: {
         apikey: env.SUPABASE_SERVICE_ROLE_KEY,
@@ -149,7 +153,6 @@ export async function handleShopifyWebhookIngress(request, env, fetchImpl = fetc
         p_shop_domain: shop,
         p_topic: topic,
         p_delivery_id: deliveryId,
-        p_hmac: hmac,
         p_raw_body_base64: base64(raw),
         p_payload: payload,
         p_metadata: metadata,
