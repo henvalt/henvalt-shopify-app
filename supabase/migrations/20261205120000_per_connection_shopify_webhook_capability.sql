@@ -126,8 +126,9 @@ begin
     return new;
   end if;
 
-  -- Historical unscoped rows may receive ordinary status updates, but cannot
-  -- be assigned a connection during a replay without a trusted capability.
+  -- Historical unscoped rows may receive ordinary status updates, but
+  -- every new Shopify event must carry the exact connection resolved by the
+  -- capability RPC. Never infer identity from shop_domain alone.
   if tg_op = 'UPDATE'
      and old.shopify_connection_id is null
      and new.received_at is not distinct from old.received_at
@@ -136,27 +137,8 @@ begin
     return new;
   end if;
 
-  if v_domain !~ '^[a-z0-9][a-z0-9-]*[.]myshopify[.]com$' then
-    raise exception 'SHOPIFY_WEBHOOK_SHOP_DOMAIN_MISSING_OR_INVALID'
-      using errcode = '22023';
-  end if;
-
-  select count(*), (array_agg(sc.id))[1], (array_agg(sc.tenant_id))[1]
-    into v_match_count, v_connection_id, v_match_tenant_id
-    from henvalt.shopify_connections sc
-    join henvalt.tenants t on t.id = sc.tenant_id
-   where lower(sc.shop_domain) = v_domain
-     and sc.active = true
-     and t.status = 'ACTIVE';
-
-  if v_match_count <> 1 or v_match_tenant_id is distinct from new.tenant_id then
-    raise exception 'SHOPIFY_WEBHOOK_CONNECTION_NOT_UNIQUE_OR_INACTIVE'
-      using errcode = '23514';
-  end if;
-
-  new.shopify_connection_id := v_connection_id;
-  new.metadata := coalesce(new.metadata, '{}'::jsonb)
-    || jsonb_build_object('shopify_connection_id', v_connection_id);
+  raise exception 'SHOPIFY_WEBHOOK_CONNECTION_CAPABILITY_REQUIRED'
+    using errcode = '23514';
   return new;
 end;
 $function$;
