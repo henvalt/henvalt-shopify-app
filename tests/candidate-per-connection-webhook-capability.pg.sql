@@ -1,4 +1,10 @@
 \set ON_ERROR_STOP on
+drop trigger if exists trg_capture_shopify_webhook_connection_scope on henvalt.webhook_events;
+create trigger trg_capture_shopify_webhook_connection_scope
+before insert or update of shopify_connection_id, metadata, received_at
+on henvalt.webhook_events
+for each row execute function henvalt.capture_shopify_webhook_connection_scope();
+
 create or replace function henvalt.ingest_shopify_webhook_with_replay_job(
   p_tenant_id uuid,
   p_source text,
