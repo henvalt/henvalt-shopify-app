@@ -22,7 +22,8 @@ test("OAuth registers a connection-specific webhook destination", () => {
 });
 
 test("Worker accepts only the high-entropy path capability and forwards it privately", () => {
-  assert.match(worker, /\/shopify\/webhooks\/\(\[0-9a-f\]\{64\}\)/);
+  assert.match(worker, /capabilityMatch = url\\.pathname\\.match/);
+  assert.match(worker, /\\[0-9a-f\\]\\{64\\}/);
   assert.match(worker, /x-henvalt-ingress-capability/);
   assert.match(worker, /henvalt-shopify-webhook-ingress/);
 });
