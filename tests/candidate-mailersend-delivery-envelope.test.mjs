@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const source = readFileSync(
-  new URL("../security/candidate-edge-functions/henvalt-mailersend-delivery/index.ts", import.meta.url),
+  new URL("../supabase/functions/henvalt-mailersend-delivery/handler.mjs", import.meta.url),
   "utf8",
 );
 
@@ -69,4 +69,14 @@ test("retry generations renew and revalidate the retry lease before egress", () 
   assert.match(source, /p_retry_worker_id/);
   assert.match(source, /p_generation_number/);
   assert.match(source, /retry_job_claim_lost/);
+});
+
+test("candidate Edge entrypoint delegates to the deployable handler", () => {
+  const entry = readFileSync(
+    new URL("../security/candidate-edge-functions/henvalt-mailersend-delivery/index.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(entry, /createDeliveryHandler/);
+  assert.match(entry, /Deno\.serve\(handler\)/);
+  assert.match(entry, /supabase\/functions\/henvalt-mailersend-delivery\/handler\.mjs/);
 });
