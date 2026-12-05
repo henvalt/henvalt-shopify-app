@@ -48,7 +48,7 @@ export async function handleStagingSupabaseIngress(request, env, fetchImpl = fet
     }, { headers: { "cache-control": "no-store" } });
   }
   if (request.method === "OPTIONS") return new Response(null, { status: 204 });
-  const capabilityMatch = url.pathname.match(/^\\/shopify\\/webhooks\\/([0-9a-f]{64})$/);
+  const capabilityMatch = url.pathname.match(/^\/shopify\/webhooks\/([0-9a-f]{64})$/);
   if (request.method !== "POST" || !capabilityMatch) {
     return Response.json({ error: "not_found" }, { status: 404 });
   }
