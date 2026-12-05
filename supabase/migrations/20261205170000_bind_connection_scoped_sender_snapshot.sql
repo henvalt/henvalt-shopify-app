@@ -578,7 +578,6 @@ AS $function$
         )
         AND s.sender_envelope->>'from_email' = p_from_email
         AND s.sender_envelope->>'from_name' = p_from_name
-        AND s.sender_envelope->>'reply_to' = p_reply_to
         AND s.sender_envelope->>'to' = p_to
         AND s.sender_envelope->>'subject' = p_subject
         AND s.sender_envelope->>'html_body' = p_html_body
