@@ -312,6 +312,8 @@ BEGIN
      AND dr.channel = 'EMAIL'
      AND lower(COALESCE(dr.provider, '')) = 'mailersend'
      AND lower(si.provider) = 'mailersend'
+     AND dr.delivery_mode = 'HENVALT_MANAGED'
+     AND si.delivery_mode = 'HENVALT_MANAGED'
      AND pc.configuration->>'credential_validated' = 'true'
      AND NULLIF(btrim(pc.configuration->>'verified_domain'), '') IS NOT NULL
      AND pc.credentials_secret_ref IS NOT NULL
