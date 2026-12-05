@@ -126,7 +126,18 @@ BEGIN
       ) NOT VALID;
   END IF;
 END
-$$;
+$;
+
+ALTER TABLE henvalt.sending_identities
+  VALIDATE CONSTRAINT sending_identities_shopify_connection_tenant_fkey;
+ALTER TABLE henvalt.sending_identities
+  VALIDATE CONSTRAINT sending_identities_provider_config_tenant_fkey;
+ALTER TABLE henvalt.delivery_requests
+  VALIDATE CONSTRAINT delivery_requests_sender_identity_connection_fkey;
+ALTER TABLE henvalt.delivery_requests
+  VALIDATE CONSTRAINT delivery_requests_sender_profile_connection_fkey;
+ALTER TABLE henvalt.delivery_requests
+  VALIDATE CONSTRAINT delivery_requests_sender_envelope_shape_check;
 
 CREATE UNIQUE INDEX IF NOT EXISTS sending_identities_one_active_email_per_connection
   ON henvalt.sending_identities(tenant_id, shopify_connection_id, channel)
@@ -253,10 +264,13 @@ BEGIN
       ON ri.id = dr.intervention_id
      AND ri.tenant_id = dr.tenant_id
      AND ri.shopify_connection_id = sc.id
+     AND ri.opportunity_id = dr.opportunity_id
+     AND ri.sequence_id = dr.recovery_id
     JOIN henvalt.recovery_sequences rs
       ON rs.id = dr.recovery_id
      AND rs.tenant_id = dr.tenant_id
      AND rs.shopify_connection_id = sc.id
+     AND rs.opportunity_id = dr.opportunity_id
     JOIN henvalt.opportunities o
       ON o.id = dr.opportunity_id
      AND o.tenant_id = dr.tenant_id
