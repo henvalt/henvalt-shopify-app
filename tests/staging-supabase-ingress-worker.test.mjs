@@ -10,8 +10,9 @@ const env = {
 };
 const uuid = "123e4567-e89b-42d3-a456-426614174000";
 const jobId = "123e4567-e89b-42d3-a456-426614174001";
+const capability = "b".repeat(64);
 function webhookRequest(body = '{"id":42}', headers = {}) {
-  return new Request("https://worker.example/shopify/webhooks", {
+  return new Request(`https://worker.example/shopify/webhooks/${capability}`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -65,6 +66,7 @@ test("forwards raw signed body only to the staging ingress Edge Function", async
   assert.equal(captured.url, env.SUPABASE_URL + "/functions/v1/henvalt-shopify-webhook-ingress");
   assert.equal(captured.init.headers.get("authorization"), "Bearer " + secret);
   assert.equal(captured.init.headers.get("x-shopify-hmac-sha256"), "opaque-shopify-signature");
+  assert.equal(captured.init.headers.get("x-henvalt-ingress-capability"), capability);
   assert.equal(captured.init.headers.get("authorization"), "Bearer " + secret);
   assert.equal(captured.body, raw);
   assert.equal((await response.json()).replay_job_id, jobId);
@@ -85,7 +87,7 @@ test("does not acknowledge generic upstream 2xx", async () => {
 test("preserves only explicit Shopify event rejection statuses from the Supabase boundary", async (t) => {
   const cases = [
     ["invalid HMAC", 401, "invalid_hmac", 401, "invalid_hmac"],
-    ["unknown tenant", 404, "unknown_tenant", 404, "unknown_tenant"],
+    ["unknown connection", 404, "unknown_connection", 404, "unknown_connection"],
     ["malformed event", 422, "malformed_event", 422, "malformed_event"],
   ];
   for (const [name, upstreamStatus, upstreamError, expectedStatus, expectedError] of cases) {
