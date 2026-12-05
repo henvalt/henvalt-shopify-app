@@ -102,3 +102,21 @@ test("edge handler reports delivery-ID reuse with different content as conflict"
   assert.match(edge, /row\.http_status === 409/);
   assert.match(edge, /delivery_identity_conflict/);
 });
+
+test("OAuth retains old capability until every new subscription destination is verified", () => {
+  const verifyIndex = oauth.indexOf("const allWebhooksRegistered=");
+  const retireIndex = oauth.indexOf("retire_shopify_webhook_ingress_capabilities_v1");
+  assert.ok(verifyIndex >= 0 && retireIndex > verifyIndex);
+  assert.match(oauth, /if \(IS_STAGING_SUPABASE && allWebhooksRegistered\)/);
+  assert.match(migration, /primary key \(shopify_connection_id, topic, token_hash\)/);
+  assert.match(migration, /on conflict do nothing/);
+  assert.match(migration, /delete from henvalt\.shopify_webhook_ingress_capabilities cap/);
+  assert.match(migration, /grant execute on function henvalt\.retire_shopify_webhook_ingress_capabilities_v1/);
+});
+
+test("payload fingerprint rows contain hashes and are bound to one connection/topic/capability epoch", () => {
+  assert.match(migration, /primary key \(shopify_connection_id, topic, token_hash, payload_sha256\)/);
+  assert.match(migration, /webhook_event_id uuid not null references henvalt\.webhook_events/);
+  assert.match(migration, /pg_advisory_xact_lock/);
+  assert.match(migration, /extensions\.digest\(v_raw_bytes, 'sha256'\)/);
+});
