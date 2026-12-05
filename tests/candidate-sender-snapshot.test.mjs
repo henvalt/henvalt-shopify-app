@@ -30,6 +30,11 @@ test("credential lookup and assertion use the same exact connection snapshot", (
   assert.ok(token.includes("si.shopify_connection_id = dr.shopify_connection_id"));
   assert.ok(token.includes("sp.profile_version = dr.sender_profile_version"));
   assert.match(token, /dr\.status\s*=\s*'PENDING'/);
+  assert.ok(token.includes("c.shopify_connection_id = dr.shopify_connection_id"));
+  assert.ok(token.includes("ri.shopify_connection_id = dr.shopify_connection_id"));
+  assert.ok(token.includes("rs.shopify_connection_id = dr.shopify_connection_id"));
+  assert.ok(token.includes("o.shopify_connection_id = dr.shopify_connection_id"));
+  assert.ok(token.includes("active_sc.id = dr.shopify_connection_id"));
   assert.ok(token.includes("sender_envelope_sha256"));
   assert.ok(migration.includes("si.id = dr.sender_identity_id"));
   assert.ok(migration.includes("sp.profile_version = dr.sender_profile_version"));
