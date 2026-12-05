@@ -617,10 +617,11 @@ BEGIN
 
   UPDATE henvalt.delivery_requests dr SET provider_claimed_at = clock_timestamp(), updated_at = now() WHERE dr.id = p_delivery_request_id
      AND dr.tenant_id = p_tenant_id
-     AND dr.status = 'UNKNOWN'
+     AND dr.status = 'PENDING'
      AND dr.channel = 'EMAIL'
      AND lower(COALESCE(dr.provider, '')) = 'mailersend'
      AND dr.provider_claimed_at IS NULL
+     AND dr.provider_egress_started_at IS NULL
      AND EXISTS (
        SELECT 1
          FROM henvalt.opportunities o
