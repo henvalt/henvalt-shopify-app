@@ -10,5 +10,6 @@ Deno.serve((request) => handleShopifyWebhookIngress(request, {
   SUPABASE_URL,
   SUPABASE_SERVICE_ROLE_KEY,
   HENVALT_INGRESS_SHARED_SECRET,
+  SHOPIFY_API_SECRET,
   HENVALT_STAGE_NO_SEND,
 }));
