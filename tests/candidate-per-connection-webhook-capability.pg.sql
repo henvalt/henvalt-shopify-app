@@ -228,7 +228,7 @@ begin
   end if;
 
   select * into v_result from henvalt.receive_shopify_webhook_capability_v1(
-    repeat('a',64),'bravo.myshopify.com','orders/create','delivery-cross-store',
+    repeat('e',64),'bravo.myshopify.com','orders/create','delivery-cross-store',
     'eyJpZCI6Mn0=','{"id":2}'::jsonb,'{}'::jsonb
   );
   if v_result.http_status <> 404 then
@@ -246,7 +246,7 @@ begin
   update henvalt.shopify_connections set active=false
    where id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
   select * into v_result from henvalt.receive_shopify_webhook_capability_v1(
-    repeat('a',64),'alpha.myshopify.com','orders/create','delivery-inactive',
+    repeat('e',64),'alpha.myshopify.com','orders/create','delivery-inactive',
     'eyJpZCI6NH0=','{"id":4}'::jsonb,'{}'::jsonb
   );
   if v_result.http_status <> 404 then
