@@ -86,6 +86,8 @@ Deno.serve(async (req: Request) => {
   let requestContext: Record<string, unknown> = {
     tenant_id: tenantId,
     delivery_request_id: deliveryRequestId,
+    retry_job_id: retryJobId,
+    retry_worker_id: retryWorkerId,
     generation_number: generationNumber,
     retry_job_claim_lost: false,
   };
