@@ -57,10 +57,6 @@ async function sha256(value: string): Promise<string> {
   return [...bytes].map(v => v.toString(16).padStart(2, "0")).join("");
 }
 
-function randomHex(byteLength = 32): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(byteLength));
-  return [...bytes].map((value) => value.toString(16).padStart(2, "0")).join("");
-}
 async function db(path: string, init: RequestInit = {}, schema = "henvalt"): Promise<Response> {
   return fetch(SUPABASE_URL + path, {
     ...init,
@@ -373,7 +369,12 @@ Deno.serve(async (req: Request) => {
     let webhookUri = OAUTH_INFRASTRUCTURE.webhookUri;
     if (IS_STAGING_SUPABASE) {
       if (!tenantId || !connectionId) return json(503, { error: "shopify_connection_identity_missing" });
-      const ingressCapability = randomHex(32);
+      // Derive a stable, connection-specific 256-bit capability from the app
+      // secret so OAuth retries can safely reuse the same webhook destination.
+      const ingressCapability = await hmacHex(
+        SHOPIFY_API_SECRET,
+        `henvalt:shopify-webhook-ingress:v1:${connectionId}`,
+      );
       const ingressCapabilityHash = await sha256(ingressCapability);
       webhookUri += "/" + ingressCapability;
 
