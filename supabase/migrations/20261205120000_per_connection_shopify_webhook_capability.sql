@@ -37,6 +37,7 @@ security definer
 set search_path = pg_catalog, henvalt, pg_temp
 as $function$
 declare
+  v_match_count integer;
   v_domain text;
   v_connection_id uuid;
   v_match_tenant_id uuid;
