@@ -38,7 +38,6 @@ set search_path = pg_catalog, henvalt, pg_temp
 as $function$
 declare
   v_domain text;
-  v_match_count integer;
   v_connection_id uuid;
   v_match_tenant_id uuid;
   v_metadata_connection_id uuid;
@@ -179,16 +178,19 @@ begin
     return;
   end if;
 
-  select count(*), (array_agg(sc.id))[1], (array_agg(sc.tenant_id))[1]
-    into v_match_count, v_connection_id, v_tenant_id
+  -- Hold a row lock through durable ingestion so disconnect/revocation
+  -- cannot race between identity resolution and event persistence.
+  select sc.id, sc.tenant_id
+    into v_connection_id, v_tenant_id
     from henvalt.shopify_connections sc
     join henvalt.tenants t on t.id = sc.tenant_id
    where sc.webhook_ingress_token_hash = p_ingress_token_hash
      and lower(sc.shop_domain) = v_shop_domain
      and sc.active = true
-     and t.status = 'ACTIVE';
+     and t.status = 'ACTIVE'
+   for share of sc, t;
 
-  if v_match_count <> 1 or v_connection_id is null or v_tenant_id is null then
+  if not found or v_connection_id is null or v_tenant_id is null then
     return query select 404, 'unknown_connection', null::uuid, null::uuid,
       null::uuid, null::henvalt.job_status, null::boolean, null::boolean,
       null::text, null::uuid;
