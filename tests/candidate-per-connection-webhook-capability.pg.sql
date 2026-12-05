@@ -57,12 +57,14 @@ $function$;
 
 insert into henvalt.tenants(id,status) values
   ('11111111-1111-4111-8111-111111111111','ACTIVE'),
-  ('22222222-2222-4222-8222-222222222222','ACTIVE');
+  ('22222222-2222-4222-8222-222222222222','ACTIVE'),
+  ('33333333-3333-4333-8333-333333333333','ACTIVE');
 
 insert into henvalt.shopify_connections(id,tenant_id,shop_domain,active)
 values
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','11111111-1111-4111-8111-111111111111','alpha.myshopify.com',true),
-  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','22222222-2222-4222-8222-222222222222','bravo.myshopify.com',true);
+  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','22222222-2222-4222-8222-222222222222','bravo.myshopify.com',true),
+  ('cccccccc-cccc-4ccc-8ccc-cccccccccccc','33333333-3333-4333-8333-333333333333','charlie.myshopify.com',true);
 
 do $acceptance$
 declare
@@ -302,3 +304,10 @@ begin
   end if;
 end
 $acceptance$;
+
+select henvalt.set_shopify_webhook_ingress_capability_v1(
+  'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+  '33333333-3333-4333-8333-333333333333',
+  'orders/create',
+  repeat('f',64)
+);
