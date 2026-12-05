@@ -26,7 +26,25 @@ language plpgsql
 as $function$
 declare
   v_webhook_id uuid;
+  v_status text;
 begin
+  select w.id, w.processing_status into v_webhook_id, v_status
+    from henvalt.webhook_events w
+   where w.tenant_id = p_tenant_id
+     and w.source = p_source
+     and (w.source_event_id = p_delivery_id or w.idempotency_key = p_idempotency_key)
+   order by w.received_at desc
+   limit 1
+   for update;
+
+  if found then
+    return query select v_webhook_id,
+      case when v_status = 'PROCESSED' then null::uuid else gen_random_uuid() end,
+      case when v_status = 'PROCESSED' then null::henvalt.job_status else 'QUEUED'::henvalt.job_status end,
+      true, false, v_status;
+    return;
+  end if;
+
   insert into henvalt.webhook_events(
     tenant_id, source, source_event_id, topic, idempotency_key, payload, metadata
   ) values (
@@ -101,6 +119,83 @@ begin
     from henvalt.webhook_events where id=v_result.webhook_id;
   if v_connection <> 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid then
     raise exception 'webhook did not inherit exact connection identity';
+  end if;
+
+  -- Exact signed body replayed with a forged delivery ID must resolve to the
+  -- original webhook row. This is independent of unsigned delivery/event IDs.
+  update henvalt.webhook_events set processing_status='PROCESSED', processed_at=now()
+   where id=v_result.webhook_id;
+  select * into v_result from henvalt.receive_shopify_webhook_capability_v1(
+    repeat('a',64),'alpha.myshopify.com','orders/create','delivery-alpha-forged',
+    'eyJpZCI6MX0=','{"id":1}'::jsonb,'{}'::jsonb
+  );
+  if v_result.http_status <> 200
+     or v_result.result_status <> 'duplicate'
+     or v_result.webhook_id is distinct from (
+       select id from henvalt.webhook_events
+        where shopify_connection_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+          and topic='orders/create' and payload='{"id":1}'::jsonb
+     ) then
+    raise exception 'changed delivery ID bypassed exact-body replay fingerprint: %', row_to_json(v_result);
+  end if;
+
+  -- Reusing the same delivery ID for different content is an explicit conflict.
+  select * into v_result from henvalt.receive_shopify_webhook_capability_v1(
+    repeat('a',64),'alpha.myshopify.com','orders/create','delivery-alpha',
+    'eyJpZCI6MTAxfQ==','{"id":101}'::jsonb,'{}'::jsonb
+  );
+  if v_result.http_status <> 409 or v_result.result_status <> 'delivery_identity_conflict' then
+    raise exception 'same delivery ID with different body was not rejected';
+  end if;
+
+  -- Fingerprints are topic- and connection-scoped, not tenant-wide.
+  select * into v_result from henvalt.receive_shopify_webhook_capability_v1(
+    repeat('c',64),'alpha.myshopify.com','orders/paid','delivery-paid-same-body',
+    'eyJpZCI6MX0=','{"id":1}'::jsonb,'{}'::jsonb
+  );
+  if v_result.http_status <> 200 or v_result.result_status <> 'accepted' then
+    raise exception 'same body on a different topic was incorrectly suppressed';
+  end if;
+
+  if henvalt.set_shopify_webhook_ingress_capability_v1(
+    'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    '22222222-2222-4222-8222-222222222222',
+    'orders/create',
+    repeat('d',64)
+  ) is not true then
+    raise exception 'second connection capability could not be provisioned';
+  end if;
+  select * into v_result from henvalt.receive_shopify_webhook_capability_v1(
+    repeat('d',64),'bravo.myshopify.com','orders/create','delivery-bravo-same-body',
+    'eyJpZCI6MX0=','{"id":1}'::jsonb,'{}'::jsonb
+  );
+  if v_result.http_status <> 200 or v_result.result_status <> 'accepted' then
+    raise exception 'same body on a different connection was incorrectly suppressed';
+  end if;
+
+  -- A new OAuth state creates a new capability epoch. Old capability is
+  -- rejected; the same signed body may be processed in the new install epoch.
+  if henvalt.set_shopify_webhook_ingress_capability_v1(
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    '11111111-1111-4111-8111-111111111111',
+    'orders/create',
+    repeat('e',64)
+  ) is not true then
+    raise exception 'capability epoch rotation failed';
+  end if;
+  select * into v_result from henvalt.receive_shopify_webhook_capability_v1(
+    repeat('a',64),'alpha.myshopify.com','orders/create','delivery-old-epoch',
+    'eyJpZCI6MX0=','{"id":1}'::jsonb,'{}'::jsonb
+  );
+  if v_result.http_status <> 404 then
+    raise exception 'old capability epoch remained accepted';
+  end if;
+  select * into v_result from henvalt.receive_shopify_webhook_capability_v1(
+    repeat('e',64),'alpha.myshopify.com','orders/create','delivery-new-epoch',
+    'eyJpZCI6MX0=','{"id":1}'::jsonb,'{}'::jsonb
+  );
+  if v_result.http_status <> 200 or v_result.result_status <> 'accepted' then
+    raise exception 'new OAuth capability epoch did not reset replay namespace';
   end if;
 
   begin
