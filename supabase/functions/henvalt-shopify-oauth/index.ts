@@ -363,6 +363,30 @@ Deno.serve(async (req: Request) => {
       return d.data;
     }
 
+    async function listWebhookSubscriptions(): Promise<any[]> {
+      const all: any[] = [];
+      let after: string | null = null;
+      for (let page = 0; page < 10; page++) {
+        const data = await gql(
+          "query ListWebhookSubscriptions($after: String) { webhookSubscriptions(first:250,after:$after) { nodes { id topic uri } pageInfo { hasNextPage endCursor } } }",
+          { after },
+        );
+        const connection = data?.webhookSubscriptions;
+        if (!connection || !Array.isArray(connection.nodes) || !connection.pageInfo) {
+          throw new Error("webhook_subscription_listing_invalid");
+        }
+        all.push(...connection.nodes);
+        if (connection.pageInfo.hasNextPage !== true) return all;
+        if (typeof connection.pageInfo.endCursor !== "string" ||
+            connection.pageInfo.endCursor.length === 0 ||
+            connection.pageInfo.endCursor === after) {
+          throw new Error("webhook_subscription_pagination_invalid");
+        }
+        after = connection.pageInfo.endCursor;
+      }
+      throw new Error("webhook_subscription_page_limit_exceeded");
+    }
+
     // This candidate capability route is staging-only. Production retains its
     // existing ingress URI until its own Worker/Edge Function and migration
     // chain have a separately reviewed release.
@@ -382,20 +406,19 @@ Deno.serve(async (req: Request) => {
         webhookUris.set(spec.topic, webhookUri + "/" + topicCapability);
       }
 
-      // Preflight ALL existing subscriptions before changing any stored hash.
-      // Do not rotate capabilities while Shopify still points to old URLs.
+      // Read the complete subscription set before changing any capability hash.
+      // Existing single subscriptions may be atomically moved with
+      // webhookSubscriptionUpdate; duplicates are ambiguous and fail closed.
       let existingNodes: any[] = [];
       try {
-        existingNodes = (await gql("query { webhookSubscriptions(first:100) { nodes { id topic uri } }")).webhookSubscriptions?.nodes ?? [];
+        existingNodes = await listWebhookSubscriptions();
       } catch {
         return json(503, { error: "existing_webhook_subscriptions_unavailable" });
       }
       for (const spec of specs) {
         const sameTopic = existingNodes.filter((item: any) => item.topic === spec.gql);
-        const expectedUri = webhookUris.get(spec.topic)!;
-        if (sameTopic.length > 1 ||
-            (sameTopic.length === 1 && sameTopic[0].uri !== expectedUri)) {
-          return json(409, { error: "existing_webhook_destination_requires_safe_rotation" });
+        if (sameTopic.length > 1) {
+          return json(409, { error: "duplicate_topic_subscriptions_require_manual_review" });
         }
       }
 
@@ -430,7 +453,7 @@ Deno.serve(async (req: Request) => {
     const results: Array<Record<string, unknown>> = [];
     for (const spec of specs) {
       try {
-        const nodes = (await gql("query { webhookSubscriptions(first:100) { nodes { id topic uri } }")).webhookSubscriptions?.nodes ?? [];
+        const nodes = await listWebhookSubscriptions();
         const sameTopic = nodes.filter((item: any) => item.topic === spec.gql);
         if (sameTopic.length > 1) {
           results.push({ topic: spec.topic, ok: false, error: "duplicate_topic_subscriptions" });
@@ -438,16 +461,29 @@ Deno.serve(async (req: Request) => {
         }
         const expectedUri = webhookUris.get(spec.topic) ?? webhookUri;
         if (sameTopic.length === 1 && sameTopic[0].uri !== expectedUri) {
-          // Do not silently create a second destination while the old subscription
-          // may still deliver to production or another ingress.
-          results.push({ topic: spec.topic, ok: false, error: "existing_subscription_destination_mismatch" });
-          continue;
-        }
-        if (sameTopic.length === 0) {
+          // Shopify documents this mutation as atomic and non-interrupting.
+          // Update the existing subscription in place; never create a second
+          // subscription or delete the old one during endpoint migration.
+          const update = await gql(
+            "mutation UpdateWebhook($id: ID!, $input: WebhookSubscriptionInput!) { webhookSubscriptionUpdate(id:$id,webhookSubscription:$input) { userErrors { field message } webhookSubscription { id topic uri } } }",
+            { id: sameTopic[0].id, input: { uri: expectedUri } },
+          );
+          const updated = update.webhookSubscriptionUpdate;
+          const updatedSubscription = updated?.webhookSubscription;
+          if (updated?.userErrors?.length ||
+              updatedSubscription?.id !== sameTopic[0].id ||
+              updatedSubscription?.topic !== spec.gql ||
+              updatedSubscription?.uri !== expectedUri) {
+            results.push({ topic: spec.topic, ok: false, error: "existing_subscription_update_not_verified" });
+            continue;
+          }
+        } else if (sameTopic.length === 0) {
           const d = await gql("mutation CreateWebhook($topic: WebhookSubscriptionTopic!, $input: WebhookSubscriptionInput!) { webhookSubscriptionCreate(topic:$topic,webhookSubscription:$input) { userErrors { message } webhookSubscription { id topic uri } } }", { topic: spec.gql, input: { uri: expectedUri, format: "JSON" } });
           const p = d.webhookSubscriptionCreate;
-          if (p?.userErrors?.length || !p?.webhookSubscription?.id) {
-            results.push({ topic: spec.topic, ok: false, error: (p?.userErrors ?? []).map((e: any) => e.message).join("; ") || "not_created" });
+          if (p?.userErrors?.length || !p?.webhookSubscription?.id ||
+              p.webhookSubscription.topic !== spec.gql ||
+              p.webhookSubscription.uri !== expectedUri) {
+            results.push({ topic: spec.topic, ok: false, error: "webhook_create_not_verified" });
             continue;
           }
         }
@@ -458,7 +494,7 @@ Deno.serve(async (req: Request) => {
     }
     let finalNodes: any[] = [];
     try {
-      finalNodes = (await gql("query { webhookSubscriptions(first:100) { nodes { id topic uri } }")).webhookSubscriptions?.nodes ?? [];
+      finalNodes = await listWebhookSubscriptions();
     } catch {}
     for (const result of results) {
       const webhookSpec = specs.find((item) => item.topic === result.topic);
