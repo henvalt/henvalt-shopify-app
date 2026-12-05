@@ -455,8 +455,21 @@ BEGIN
 
   IF p_attempt_id IS NULL THEN
     IF v_stage <> 'pre_provider' OR v_request.status <> 'PENDING'
-       OR v_request.provider_egress_started_at IS NOT NULL THEN
+       OR v_request.provider_egress_started_at IS NOT NULL
+       OR v_request.current_attempt_id IS NOT NULL THEN
       RAISE EXCEPTION 'PRECLAIM_RESULT_NOT_ALLOWED';
+    END IF;
+
+    v_response_hash := encode(extensions.digest(COALESCE(p_provider_response,'{}'::jsonb)::text,'sha256'),'hex');
+    v_event_key := 'preclaim:' || p_state::text || ':' || COALESCE(p_error_class,'none') || ':' || v_response_hash;
+    SELECT e.attempt_id
+      INTO v_attempt_id
+      FROM henvalt.delivery_attempt_events e
+     WHERE e.tenant_id = p_tenant_id
+       AND e.delivery_request_id = p_delivery_request_id
+       AND e.event_key = v_event_key;
+    IF FOUND THEN
+      RETURN v_attempt_id;
     END IF;
 
     SELECT COALESCE(MAX(a.attempt_number), 0) + 1
@@ -489,6 +502,14 @@ BEGIN
       RAISE EXCEPTION 'DELIVERY_ATTEMPT_NOT_FOUND';
     END IF;
 
+    IF v_request.current_attempt_id IS DISTINCT FROM p_attempt_id THEN
+      RAISE EXCEPTION 'DELIVERY_ATTEMPT_NOT_CURRENT';
+    END IF;
+
+    IF v_attempt.state = 'DELIVERED' AND p_state = 'ACCEPTED' THEN
+      RETURN p_attempt_id;
+    END IF;
+
     IF v_stage = 'pre_provider' THEN
       IF v_attempt.egress_started_at IS NOT NULL
          OR v_request.provider_egress_started_at IS NOT NULL
@@ -515,7 +536,8 @@ BEGIN
 
     IF v_stage = 'provider_egress'
        AND v_attempt.state IN ('ACCEPTED','DELIVERED','FAILED','REJECTED')
-       AND v_attempt.state IS DISTINCT FROM p_state THEN
+       AND v_attempt.state IS DISTINCT FROM p_state
+       AND NOT (v_attempt.state = 'ACCEPTED' AND p_state = 'DELIVERED') THEN
       INSERT INTO henvalt.delivery_attempt_events (
         tenant_id, delivery_request_id, attempt_id, event_key, event_type, http_status, provider_message_id, detail
       ) VALUES (
