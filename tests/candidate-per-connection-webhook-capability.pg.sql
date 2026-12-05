@@ -272,6 +272,25 @@ begin
     raise exception 'unknown capability was not rejected';
   end if;
 
+  -- Fingerprint tombstones outlive webhook-event retention. If the
+  -- original event row has expired, replay fails closed instead of creating
+  -- a fresh business event.
+  select * into v_result from henvalt.receive_shopify_webhook_capability_v1(
+    repeat('e',64),'alpha.myshopify.com','orders/create','delivery-retention-test',
+    'eyJpZCI6OTl9','{"id":99}'::jsonb,'{}'::jsonb
+  );
+  if v_result.http_status <> 200 or v_result.result_status <> 'accepted' then
+    raise exception 'retention tombstone setup event was not accepted';
+  end if;
+  delete from henvalt.webhook_events where id=v_result.webhook_id;
+  select * into v_result from henvalt.receive_shopify_webhook_capability_v1(
+    repeat('e',64),'alpha.myshopify.com','orders/create','delivery-retention-replay',
+    'eyJpZCI6OTl9','{"id":99}'::jsonb,'{}'::jsonb
+  );
+  if v_result.http_status <> 503 or v_result.result_status <> 'fingerprint_target_missing' then
+    raise exception 'expired event fingerprint did not fail closed';
+  end if;
+
   update henvalt.shopify_connections set active=false
    where id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
   select * into v_result from henvalt.receive_shopify_webhook_capability_v1(
