@@ -1,0 +1,46 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const migration = readFileSync(new URL("../supabase/migrations/20261205120000_per_connection_shopify_webhook_capability.sql", import.meta.url), "utf8");
+const oauth = readFileSync(new URL("../supabase/functions/henvalt-shopify-oauth/index.ts", import.meta.url), "utf8");
+const edge = readFileSync(new URL("../supabase/functions/henvalt-shopify-webhook-ingress/handler.mjs", import.meta.url), "utf8");
+const worker = readFileSync(new URL("../cloudflare/staging-supabase-ingress-worker.js", import.meta.url), "utf8");
+
+test("connection capability hashes are unique, format constrained and never stored as plaintext", () => {
+  assert.match(migration, /webhook_ingress_token_hash text/);
+  assert.match(migration, /check \(webhook_ingress_token_hash is null or webhook_ingress_token_hash ~ '\^\[0-9a-f\]\{64\}\$'\)/i);
+  assert.match(migration, /unique index[\s\S]*?webhook_ingress_token_hash_uidx/i);
+  assert.match(oauth, /randomHex\(32\)/);
+  assert.match(oauth, /await sha256\(ingressCapability\)/);
+  assert.match(oauth, /webhook_ingress_token_hash: ingressCapabilityHash/);
+  assert.doesNotMatch(oauth, /webhook_ingress_token:\s*ingressCapability/);
+});
+
+test("OAuth registers a connection-specific webhook destination", () => {
+  assert.match(oauth, /webhookUri = OAUTH_INFRASTRUCTURE\.webhookUri \+ \"\/\" \+ ingressCapability/);
+});
+
+test("Worker accepts only the high-entropy path capability and forwards it privately", () => {
+  assert.match(worker, /\/shopify\/webhooks\/\(\[0-9a-f\]\{64\}\)/);
+  assert.match(worker, /x-henvalt-ingress-capability/);
+  assert.match(worker, /henvalt-shopify-webhook-ingress/);
+});
+
+test("Edge Function authenticates the worker, verifies raw Shopify HMAC and hashes the capability", () => {
+  assert.match(edge, /x-henvalt-ingress-capability/);
+  assert.match(edge, /verifyShopifyHmac\(raw, hmac, env\.SHOPIFY_API_SECRET\)/);
+  assert.match(edge, /crypto\.subtle\.digest\([\s\S]*?ingressCapability/);
+  assert.match(edge, /receive_shopify_webhook_capability_v1/);
+  assert.match(edge, /p_ingress_token_hash: ingressTokenHash/);
+});
+
+test("database resolves exactly one active connection by capability and validates shop domain", () => {
+  assert.match(migration, /where sc\.webhook_ingress_token_hash = p_ingress_token_hash/);
+  assert.match(migration, /and lower\(sc\.shop_domain\) = v_shop_domain/);
+  assert.match(migration, /and sc\.active = true/);
+  assert.match(migration, /v_match_count <> 1/);
+  assert.match(migration, /shopify_connection_id', v_connection_id/);
+  assert.match(migration, /shopify-connection:' \|\| v_connection_id::text/);
+  assert.match(migration, /from public, anon, authenticated/);
+});
