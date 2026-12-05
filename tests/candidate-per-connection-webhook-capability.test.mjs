@@ -54,7 +54,7 @@ test("database resolves exactly one active connection by capability and validate
   assert.match(migration, /cap\.token_hash = p_ingress_token_hash/);
   assert.match(migration, /cap\.topic = p_topic/);
   assert.match(migration, /shopify_webhook_ingress_capabilities/);
-  assert.match(migration, /and lower\(sc\.shop_domain\) = v_shop_domain/);
+  assert.match(migration, /where lower\(sc\.shop_domain\) = v_shop_domain/);
   assert.match(migration, /and sc\.active = true/);
   assert.match(migration, /for share of sc, t/);
   assert.match(migration, /if not found or v_connection_id is null/);
