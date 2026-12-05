@@ -20,13 +20,20 @@ test("delivery accepts only tenant and request identifiers from caller", () => {
 test("delivery calls authoritative authorization before credential release", () => {
   const authorize = source.indexOf("/rpc/authorize_delivery_request");
   const token = source.indexOf("/rpc/get_mailersend_token_for_delivery");
+  const replyRoute = source.indexOf("/rpc/get_mailersend_reply_to_for_delivery");
+  const assertion = source.indexOf("/rpc/assert_mailersend_delivery_envelope");
   const egressFence = source.indexOf("/rpc/mark_mailersend_provider_egress_started");
   const provider = source.indexOf("https://api.mailersend.com/v1/email");
   assert.notEqual(authorize, -1);
   assert.notEqual(token, -1);
+  assert.notEqual(replyRoute, -1);
+  assert.notEqual(assertion, -1);
   assert.notEqual(egressFence, -1);
   assert.notEqual(provider, -1);
   assert.ok(authorize < token, "authorization must happen before credential release");
+  assert.ok(token < replyRoute, "reply routing token is created only after credential authorization");
+  assert.ok(replyRoute < assertion, "reply routing token is validated by the envelope assertion");
+  assert.ok(assertion < egressFence, "envelope assertion must precede the final egress fence");
   assert.ok(token < egressFence, "credential release must precede final egress fence");
   assert.ok(egressFence < provider, "final egress fence must precede provider HTTP request");
   assert.match(source, /authorized\.can_send !== true/);
