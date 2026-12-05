@@ -43,6 +43,9 @@ test("delivery uses one Edge Function authority and carries retry lease identity
   const classifier=nodes.get("Classify Result").parameters.jsCode;
   assert.match(classifier,/retry_job_claim_lost/);
   assert.match(classifier,/should_record_result = false/);
+  const response=nodes.get("Build Delivery Response").parameters.jsCode;
+  assert.match(response,/delivery_attempt_id/);
+  assert.match(response,/pre_provider_failure/);
 });
 
 test("candidate pair contains no production endpoints or direct provider send path", () => {
