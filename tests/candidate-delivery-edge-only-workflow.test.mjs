@@ -11,6 +11,8 @@ const byName = new Map(workflow.nodes.map(node => [node.name, node]));
 
 test("candidate is inactive, staging-only, and has no embedded credentials", () => {
   assert.equal(workflow.active, false);
+  assert.equal(workflow.id, "00000000-0000-4000-8000-999999999998");
+  assert.equal(workflow.name, "HENVALT_DELIVERY_CANDIDATE_EDGE_ONLY_STAGING");
   const serialized = JSON.stringify(candidate);
   assert.doesNotMatch(serialized, /ocyplckdojdubyrsxcxa/);
   assert.doesNotMatch(serialized, /api\.mailersend\.com\/v1\/email/);
@@ -57,7 +59,7 @@ test("retry lease context is preserved without accepting caller message fields",
   const edgeBody = byName.get("HENVALT Delivery Edge Function").parameters.jsonBody;
   const classify = byName.get("Classify Result").parameters.jsCode;
   const response = byName.get("Build Delivery Response").parameters.jsCode;
-  for (const field of ["retry_job_id","retry_worker_id","generation_number"]) {
+  for (const field of ["retry_job_id","retry_worker_id","generation_number","retry_generation_number"]) {
     assert.match(validate, new RegExp(field));
     assert.match(edgeBody, new RegExp(field));
   }
