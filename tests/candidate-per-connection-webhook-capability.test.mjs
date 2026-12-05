@@ -61,7 +61,7 @@ test("database resolves exactly one active connection by capability and validate
   assert.match(migration, /shopify_connection_id',v_connection_id/);
   assert.ok(migration.includes("SHOPIFY_WEBHOOK_CONNECTION_CAPABILITY_REQUIRED"));
   assert.ok(!migration.includes("SHOPIFY_WEBHOOK_CONNECTION_NOT_UNIQUE_OR_INACTIVE"));
-  assert.match(migration, /shopify-connection:' \|\| v_connection_id::text/);
+  assert.match(migration, /shopify-connection:'\|\|v_connection_id::text/);
   assert.match(migration, /from public, anon, authenticated/);
 });
 
