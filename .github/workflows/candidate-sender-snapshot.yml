@@ -5,8 +5,10 @@ on:
       - 'supabase/migrations/20261204150000_authorize_delivery_on_exact_shopify_connection.sql'
       - 'supabase/migrations/20261205160000_connection_scoped_sender_envelope.sql'
       - 'supabase/migrations/20261205170000_bind_connection_scoped_sender_snapshot.sql'
+      - 'supabase/migrations/20261205180000_mailersend_delivery_claim_leases.sql'
       - 'tests/candidate-sender-snapshot-bootstrap.sql'
       - 'tests/candidate-sender-snapshot.pg.sql'
+      - 'tests/candidate-delivery-claim-lease.pg.sql'
       - 'tests/candidate-sender-snapshot.test.mjs'
       - '.github/workflows/candidate-sender-snapshot.yml'
 permissions:
@@ -34,7 +36,11 @@ jobs:
           node-version: 22
       - name: Static state and routing contract
         run: node --test tests/candidate-sender-snapshot.test.mjs
-      - name: PostgreSQL 17 integration acceptance
+      - name: PostgreSQL 17 sender snapshot acceptance
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d henvalt_sender_snapshot_test -v ON_ERROR_STOP=1 -f tests/candidate-sender-snapshot.pg.sql
+      - name: PostgreSQL 17 delivery claim lease acceptance
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d henvalt_sender_snapshot_test -v ON_ERROR_STOP=1 -f tests/candidate-delivery-claim-lease.pg.sql
