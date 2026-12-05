@@ -67,7 +67,8 @@ CREATE TABLE IF NOT EXISTS henvalt.delivery_attempt_events (
   http_status integer,
   provider_message_id text,
   detail jsonb NOT NULL DEFAULT '{}'::jsonb,
-  CONSTRAINT delivery_attempt_events_attempt_event_key UNIQUE (attempt_id, event_key)
+  CONSTRAINT delivery_attempt_events_attempt_event_key UNIQUE (attempt_id, event_key),
+  CONSTRAINT delivery_attempt_events_request_event_key UNIQUE (delivery_request_id, event_key)
 );
 
 CREATE INDEX IF NOT EXISTS delivery_attempt_events_request_time_idx
