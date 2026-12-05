@@ -111,3 +111,63 @@ Before an implementation PR can pass:
 ## Recommended next engineering action
 
 First obtain a fresh, read-only export of the three live n8n workflows and the actual production definitions/grants for every RPC in the matrix. Reconcile that evidence with the historical snapshot and candidate normalizer. Only then create a narrowly scoped implementation PR for delivery-ID identity and topic-specific domain idempotency, with tests against a faithful production-schema clone.
+
+
+## Production-versus-staging database and deployment comparison (read-only, 2026-12-05)
+
+A further read-only catalog inspection was performed directly against production project `ocyplckdojdubyrsxcxa` and staging project `xidhtmrfvsgfmyltjuja`. Both projects reported `ACTIVE_HEALTHY`, PostgreSQL 17.
+
+### 4. New webhook ingress RPC chain exists in staging but is absent in production
+
+Production catalog checks returned:
+- `to_regprocedure('henvalt.receive_shopify_webhook_v1(text,text,text,text,text,jsonb,jsonb)') = NULL`
+- `to_regprocedure('henvalt.receive_shopify_webhook_edge_verified_v1(text,text,text,text,jsonb,jsonb)') = NULL`
+- no functions named `receive_shopify_webhook%` in schema `henvalt`
+- no function named `ingest_shopify_webhook_with_replay_job` in any schema.
+
+Staging catalog checks returned:
+- `henvalt.receive_shopify_webhook_v1(text,text,text,text,text,jsonb,jsonb)` exists.
+- `henvalt.receive_shopify_webhook_edge_verified_v1(text,text,text,text,jsonb,jsonb)` exists.
+- `henvalt.ingest_shopify_webhook_with_replay_job(uuid,text,text,text,text,jsonb,jsonb)` exists.
+
+The deployed staging Edge Function `henvalt-shopify-webhook-ingress` (version 4) calls `receive_shopify_webhook_edge_verified_v1`, and the staging helper durably inserts/repairs a `process_shopify_webhook` job in `background_jobs`. The function is explicitly hard-bound to the staging project and requires `HENVALT_STAGE_NO_SEND=true`.
+
+The deployed production Edge Function inventory contains no `henvalt-shopify-webhook-ingress`. Production's deployed `henvalt-shopify-oauth` is version 28 and its checked source registers the 12 topics to the static legacy destination:
+`https://henvalt-clean-ingress-v1.chmuhammadrehan18.workers.dev/shopify/webhooks`.
+
+**Interpretation:** the newer Edge Function + RPC durable-ingress chain is staging-only and cannot be considered production-ready. The legacy production Worker route may still have a separate functioning path; its live source/runtime was not inspected here, so this audit does not claim that all production webhook delivery is currently broken. The release blocker is that the production OAuth destination and deployed ingress chain are not the staged capability-bound ingress design, and the staging RPC chain is missing from production.
+
+### 5. Production core business tables still have no Shopify connection lineage
+
+The production catalog confirms no `shopify_connection_id` column on:
+- `webhook_events`
+- `canonical_events`
+- `orders`
+- `customers`
+- `checkouts`
+- `opportunities`
+- `sessions`
+- `session_aliases`
+
+Production `webhook_events` uniqueness is tenant-level on `(tenant_id, source, source_event_id)` and `(tenant_id, idempotency_key)`. `canonical_events` is tenant-level on `(tenant_id, idempotency_key)`. These indexes do not independently isolate multiple Shopify connections belonging to the same tenant.
+
+### 6. Production consent, uninstall and revenue-adjustment functions are tenant/domain scoped, not exact-connection scoped
+
+Read-only `pg_get_functiondef` inspection found:
+
+- `apply_shopify_email_consent_update(uuid,text,text,boolean,jsonb)` locates customers by tenant plus Shopify customer ID or email, then changes consent/suppression and cancels opportunities, pending delivery requests, interventions and sequences by tenant/customer. It accepts no connection ID and no source-event freshness/version argument. An older delayed subscribed event can therefore potentially clear a newer unsubscribe suppression if it carries the expected subscribed metadata; this requires a dedicated out-of-order acceptance test. This is a source-level risk, not a demonstrated live exploit.
+- `deactivate_shopify_connection_on_uninstall(uuid,text,uuid,uuid)` deactivates by tenant plus shop-domain, revokes that connection's pixel keys and cancels tenant billing if no active connection remains. It accepts no connection generation/version. A delayed uninstall after reinstall needs explicit generation fencing; current function definition does not show it.
+- `process_shopify_revenue_adjustment(uuid)` resolves an order by tenant plus Shopify order ID and creates refund/cancellation adjustments using the canonical event UUID as idempotency source. It does not constrain by connection ID. The revenue ledger has unique adjustment-source indexes, but they are based on source event ID; they do not prove connection-level isolation.
+- `create_revenue_adjustment(...) ` does enforce source-event idempotency and bounds adjustment amount by remaining confirmed recovery value. This is a useful existing control, but does not replace exact connection scoping or refund-transaction business identity.
+
+The inspected functions are SECURITY DEFINER, owned by `postgres`, with EXECUTE granted to `service_role` and `postgres` in the production catalog. No broad PUBLIC/anon/authenticated EXECUTE grant appeared for these four functions.
+
+### Revised immediate release gate
+
+1. Inspect the live legacy Cloudflare Worker destination and its upstream target without changing it.
+2. Export the currently published HENVALT_INGEST, HENVALT_RECOVERY and HENVALT_DELIVERY n8n workflows. The n8n connector search returned an internal error during this pass, so current live workflow graph/version remains UNVERIFIED.
+3. Reconcile the legacy production Worker → n8n → database path with the staging-only Edge Function/RPC path. Do not mix their assumptions.
+4. Build a faithful production schema clone before proposing connection-lineage migrations or replacing production ingress.
+5. Implement exact-connection lineage and freshness/generation fencing for consent, uninstall and revenue adjustment before live multi-store operation.
+
+No SQL writes, migration application, Edge Function deployment, Worker deployment, OAuth install, Shopify subscription change, send, charge, merge or release was performed in this comparison.
