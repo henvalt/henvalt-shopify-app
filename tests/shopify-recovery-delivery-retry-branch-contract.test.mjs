@@ -175,7 +175,7 @@ test("generated recovery graph routes retry generations through the existing del
   assert.match(retryPayload, /delivery_request_id/);
   assert.match(retryPayload, /idempotency_key/);
   assert.doesNotMatch(retryPayload, /Grok Generate|Create Tracking Token|Create Unsubscribe Token/);
-  assert.equal(nodes.get("Call HENVALT_DELIVERY").parameters.workflowId.value, "00000000-0000-4000-8000-999999999996");
+  assert.equal(nodes.get("Call HENVALT_DELIVERY").parameters.workflowId.value, "00000000-0000-4000-8000-999999999998");
 });
 
 
