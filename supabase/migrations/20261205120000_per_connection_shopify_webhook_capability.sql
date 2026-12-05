@@ -149,7 +149,112 @@ declare
 begin
   v_shop_domain := lower(btrim(coalesce(p_shop_domain, '')));
 
-  if p_ingress_token_hash !~ '^[0-9a-f]{64}$'
+  if p_ingress_token_hash is null
+     or p_ingress_token_hash !~ '^[0-9a-f]{64}
+     or v_shop_domain !~ '^[a-z0-9][a-z0-9-]*[.]myshopify[.]com$'
+     or nullif(btrim(p_topic), '') is null
+     or nullif(btrim(p_delivery_id), '') is null
+     or nullif(btrim(p_raw_body_base64), '') is null
+     or p_payload is null then
+    return query select 422, 'malformed_event', null::uuid, null::uuid,
+      null::uuid, null::henvalt.job_status, null::boolean, null::boolean,
+      null::text, null::uuid;
+    return;
+  end if;
+
+  begin
+    v_raw_payload := convert_from(decode(p_raw_body_base64, 'base64'), 'UTF8')::jsonb;
+  exception when others then
+    return query select 422, 'malformed_event', null::uuid, null::uuid,
+      null::uuid, null::henvalt.job_status, null::boolean, null::boolean,
+      null::text, null::uuid;
+    return;
+  end;
+
+  if jsonb_typeof(v_raw_payload) is distinct from 'object'
+     or v_raw_payload is distinct from p_payload then
+    return query select 422, 'malformed_event', null::uuid, null::uuid,
+      null::uuid, null::henvalt.job_status, null::boolean, null::boolean,
+      null::text, null::uuid;
+    return;
+  end if;
+
+  select count(*), (array_agg(sc.id))[1], (array_agg(sc.tenant_id))[1]
+    into v_match_count, v_connection_id, v_tenant_id
+    from henvalt.shopify_connections sc
+    join henvalt.tenants t on t.id = sc.tenant_id
+   where sc.webhook_ingress_token_hash = p_ingress_token_hash
+     and lower(sc.shop_domain) = v_shop_domain
+     and sc.active = true
+     and t.status = 'ACTIVE';
+
+  if v_match_count <> 1 or v_connection_id is null or v_tenant_id is null then
+    return query select 404, 'unknown_connection', null::uuid, null::uuid,
+      null::uuid, null::henvalt.job_status, null::boolean, null::boolean,
+      null::text, null::uuid;
+    return;
+  end if;
+
+  if coalesce(p_metadata->>'correlation_id', '') ~*
+     '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+    v_correlation_id := (p_metadata->>'correlation_id')::uuid;
+  else
+    v_correlation_id := gen_random_uuid();
+  end if;
+
+  select *
+    into v_ingest
+    from henvalt.ingest_shopify_webhook_with_replay_job(
+      v_tenant_id,
+      'shopify',
+      p_delivery_id,
+      p_topic,
+      'shopify-connection:' || v_connection_id::text || ':' || p_delivery_id,
+      p_payload,
+      coalesce(p_metadata, '{}'::jsonb) || jsonb_build_object(
+        'shop_domain', v_shop_domain,
+        'shopify_connection_id', v_connection_id,
+        'shopify_webhook_id', p_delivery_id,
+        'shopify_topic', p_topic,
+        'correlation_id', v_correlation_id,
+        'ingress_hmac_verified', true,
+        'hmac_verifier', 'shopify_edge_function'
+      )
+    );
+
+  if not found or v_ingest.webhook_id is null then
+    raise exception 'SHOPIFY_WEBHOOK_DURABLE_INGEST_FAILED' using errcode='55000';
+  end if;
+
+  if v_ingest.processing_status = 'PROCESSED' then
+    return query select 200, 'duplicate', v_tenant_id, v_ingest.webhook_id,
+      null::uuid, null::henvalt.job_status, v_ingest.is_duplicate, false,
+      v_ingest.processing_status, v_correlation_id;
+    return;
+  end if;
+
+  if v_ingest.replay_job_id is null or v_ingest.replay_job_status not in (
+    'QUEUED'::henvalt.job_status, 'CLAIMED'::henvalt.job_status,
+    'RUNNING'::henvalt.job_status, 'RETRY_WAIT'::henvalt.job_status
+  ) then
+    raise exception 'SHOPIFY_WEBHOOK_REPLAY_JOB_NOT_ACTIVE' using errcode='55000';
+  end if;
+
+  return query select 200,
+    case when v_ingest.is_duplicate then 'replay_accepted' else 'accepted' end,
+    v_tenant_id, v_ingest.webhook_id, v_ingest.replay_job_id,
+    v_ingest.replay_job_status, v_ingest.is_duplicate, v_ingest.should_process,
+    v_ingest.processing_status, v_correlation_id;
+end;
+$function$;
+
+revoke all on function henvalt.receive_shopify_webhook_capability_v1(
+  text,text,text,text,text,jsonb,jsonb
+) from public, anon, authenticated;
+grant execute on function henvalt.receive_shopify_webhook_capability_v1(
+  text,text,text,text,text,jsonb,jsonb
+) to service_role;
+
      or v_shop_domain !~ '^[a-z0-9][a-z0-9-]*[.]myshopify[.]com$'
      or nullif(btrim(p_topic), '') is null
      or nullif(btrim(p_delivery_id), '') is null
