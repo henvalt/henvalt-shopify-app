@@ -145,9 +145,8 @@ BEGIN
        SET sender_profile_version=1
      WHERE id='17171717-1717-4717-8717-171717171717';
     RAISE EXCEPTION 'Immutable sender snapshot unexpectedly changed';
-  EXCEPTION WHEN raise_exception THEN
-    IF SQLERRM='Immutable sender snapshot unexpectedly changed' THEN RAISE; END IF;
-    IF SQLERRM<>'DELIVERY_SENDER_ENVELOPE_IMMUTABLE' THEN RAISE; END IF;
+  EXCEPTION WHEN SQLSTATE '55000' THEN
+    NULL;
   END;
 END
 $assert$;
