@@ -120,7 +120,7 @@ BEGIN
            sender_profile_id='22222222-2222-4222-8222-222222222222',
            sender_profile_version=2,
            sender_envelope_sha256=repeat('a',64),
-           status='UNKNOWN'
+           status='PENDING'
      WHERE id='17171717-1717-4717-8717-171717171717';
     RAISE EXCEPTION 'Cross-connection identity unexpectedly attached';
   EXCEPTION WHEN foreign_key_violation THEN
@@ -135,7 +135,7 @@ UPDATE henvalt.delivery_requests
        sender_profile_id='22222222-2222-4222-8222-222222222222',
        sender_profile_version=2,
        sender_envelope_sha256=repeat('b',64),
-       status='UNKNOWN'
+       status='PENDING'
  WHERE id='17171717-1717-4717-8717-171717171717';
 
 DO $assert$
