@@ -171,3 +171,21 @@ The inspected functions are SECURITY DEFINER, owned by `postgres`, with EXECUTE 
 5. Implement exact-connection lineage and freshness/generation fencing for consent, uninstall and revenue adjustment before live multi-store operation.
 
 No SQL writes, migration application, Edge Function deployment, Worker deployment, OAuth install, Shopify subscription change, send, charge, merge or release was performed in this comparison.
+
+
+### 7. Production Cloudflare webhook Worker inspected: raw-body HMAC does not bind routing headers
+
+The live Cloudflare Worker `henvalt-clean-ingress-v1` was retrieved read-only from the connected Cloudflare account. Its script:
+- accepts `POST /shopify/webhooks`;
+- verifies `X-Shopify-Hmac-Sha256` against the exact raw request body using `SHOPIFY_API_SECRET`;
+- reads `X-Shopify-Shop-Domain`, `X-Shopify-Topic`, and `X-Shopify-Webhook-Id` from request headers;
+- forwards the raw body and those headers, including the HMAC header, to the configured `N8N_INGEST_URL`;
+- returns 502 when the upstream n8n request fails.
+
+The Worker source does not independently bind the shop-domain/topic/delivery headers to the signed body. Shopify's HMAC covers the raw body, not these headers. Thus a valid signed body paired with a substituted shop-domain header can pass the Worker's HMAC check. Whether this becomes a cross-tenant misattribution depends on the upstream workflow's routing and validation; the live n8n workflow was not retrievable in this pass, so exploitability is not yet demonstrated.
+
+This confirms the production architecture path is the legacy Cloudflare Worker → configured n8n webhook, not the staging-only Edge Function/RPC ingress. The Worker source exposes the upstream URL only through an environment binding; no secret values were read.
+
+**Critical next test:** inspect the configured n8n workflow and prove it independently binds authenticated store identity to the exact Shopify connection. Do not trust `X-Shopify-Shop-Domain` alone as a signed identity claim. Prefer the per-connection/topic capability design or another authenticated store-binding mechanism before accepting tenant/connection lineage.
+
+The Worker source was read only. No Worker settings, secrets, routes, code, or deployments were changed.
