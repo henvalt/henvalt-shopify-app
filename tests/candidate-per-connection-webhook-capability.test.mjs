@@ -13,7 +13,10 @@ test("connection capability hashes are unique, format constrained and never stor
   assert.match(migration, /unique index[\s\S]*?webhook_ingress_token_hash_uidx/i);
   assert.match(oauth, /randomHex\(32\)/);
   assert.match(oauth, /await sha256\(ingressCapability\)/);
-  assert.match(oauth, /webhook_ingress_token_hash: ingressCapabilityHash/);
+  assert.match(oauth, /set_shopify_webhook_ingress_capability_v1/);
+  assert.match(oauth, /p_token_hash: ingressCapabilityHash/);
+  assert.match(migration, /revoke all on function henvalt\\.set_shopify_webhook_ingress_capability_v1/);
+  assert.match(migration, /grant execute on function henvalt\\.set_shopify_webhook_ingress_capability_v1/);
   assert.match(oauth, /if \(IS_STAGING_SUPABASE\)/);
   assert.doesNotMatch(oauth, /webhook_ingress_token:\s*ingressCapability/);
 });
