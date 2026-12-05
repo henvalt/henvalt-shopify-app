@@ -598,7 +598,7 @@
       {
         "parameters": {
           "httpMethod": "POST",
-          "path": "henvalt/delivery",
+          "path": "henvalt/delivery-staging-candidate",
           "authentication": "headerAuth",
           "responseMode": "lastNode",
           "options": {}
@@ -732,7 +732,7 @@
         ],
         "parameters": {
           "httpMethod": "GET",
-          "path": "henvalt/track/:token",
+          "path": "henvalt/track/:token-staging-candidate",
           "responseMode": "responseNode",
           "options": {
             "ignoreBots": true
@@ -827,7 +827,7 @@
         ],
         "parameters": {
           "respondWith": "text",
-          "responseBody": "={{ '<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"referrer\" content=\"no-referrer\"><meta name=\"robots\" content=\"noindex,nofollow\"><title>Continue to checkout · HENVALT</title><style>body{margin:0;background:#f7f7f7;color:#171717;font:16px/1.5 -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;display:grid;min-height:100vh;place-items:center;padding:24px;box-sizing:border-box}main{width:100%;max-width:440px;background:#fff;border:1px solid #e5e5e5;border-radius:16px;padding:32px;box-sizing:border-box}.brand{font-size:12px;font-weight:700;letter-spacing:.16em;color:#666;margin:0 0 28px}h1{font-size:25px;line-height:1.2;letter-spacing:-.03em;margin:0 0 12px}.description{color:#666;margin:0 0 28px}button{width:100%;border:0;border-radius:9px;background:#171717;color:#fff;font:600 15px/1.4 -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;padding:14px 18px;cursor:pointer}</style></head><body><main><p class=\"brand\">HENVALT</p><h1>Continue to your checkout</h1><p class=\"description\">Confirm to continue to your checkout. This extra step helps prevent automatic email security checks from recording a click.</p><form method=\"POST\" action=\"https://ocyplckdojdubyrsxcxa.supabase.co/functions/v1/henvalt-public-mail-actions/track/confirm/' + ($('Tracking Link Webhook').item.json.params?.token || $('Tracking Link Webhook').item.json.query?.token || '') + '\"><button type=\"submit\">Continue to checkout</button></form></main></body></html>' }}",
+          "responseBody": "={{ '<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"referrer\" content=\"no-referrer\"><meta name=\"robots\" content=\"noindex,nofollow\"><title>Continue to checkout · HENVALT</title><style>body{margin:0;background:#f7f7f7;color:#171717;font:16px/1.5 -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;display:grid;min-height:100vh;place-items:center;padding:24px;box-sizing:border-box}main{width:100%;max-width:440px;background:#fff;border:1px solid #e5e5e5;border-radius:16px;padding:32px;box-sizing:border-box}.brand{font-size:12px;font-weight:700;letter-spacing:.16em;color:#666;margin:0 0 28px}h1{font-size:25px;line-height:1.2;letter-spacing:-.03em;margin:0 0 12px}.description{color:#666;margin:0 0 28px}button{width:100%;border:0;border-radius:9px;background:#171717;color:#fff;font:600 15px/1.4 -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;padding:14px 18px;cursor:pointer}</style></head><body><main><p class=\"brand\">HENVALT</p><h1>Continue to your checkout</h1><p class=\"description\">Confirm to continue to your checkout. This extra step helps prevent automatic email security checks from recording a click.</p><form method=\"POST\" action=\"https://xidhtmrfvsgfmyltjuja.supabase.co/functions/v1/henvalt-public-mail-actions/track/confirm/' + ($('Tracking Link Webhook').item.json.params?.token || $('Tracking Link Webhook').item.json.query?.token || '') + '\"><button type=\"submit\">Continue to checkout</button></form></main></body></html>' }}",
           "options": {
             "responseCode": 200,
             "responseHeaders": {
@@ -856,7 +856,7 @@
             }
           },
           "parameters": {
-            "responseBody": "={{ '<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"referrer\" content=\"no-referrer\"><meta name=\"robots\" content=\"noindex,nofollow\"><title>Continue to checkout · HENVALT</title><style>body{margin:0;background:#f7f7f7;color:#171717;font:16px/1.5 -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;display:grid;min-height:100vh;place-items:center;padding:24px;box-sizing:border-box}main{width:100%;max-width:440px;background:#fff;border:1px solid #e5e5e5;border-radius:16px;padding:32px;box-sizing:border-box}.brand{font-size:12px;font-weight:700;letter-spacing:.16em;color:#666;margin:0 0 28px}h1{font-size:25px;line-height:1.2;letter-spacing:-.03em;margin:0 0 12px}.description{color:#666;margin:0 0 28px}button{width:100%;border:0;border-radius:9px;background:#171717;color:#fff;font:600 15px/1.4 -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;padding:14px 18px;cursor:pointer}</style></head><body><main><p class=\"brand\">HENVALT</p><h1>Continue to your checkout</h1><p class=\"description\">Confirm to continue to your checkout. This extra step helps prevent automatic email security checks from recording a click.</p><form method=\"POST\" action=\"https://ocyplckdojdubyrsxcxa.supabase.co/functions/v1/henvalt-public-mail-actions/track/confirm/' + ($('Tracking Link Webhook').item.json.params?.token || $('Tracking Link Webhook').item.json.query?.token || '') + '\"><button type=\"submit\">Continue to checkout</button></form></main></body></html>' }}"
+            "responseBody": "={{ '<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"referrer\" content=\"no-referrer\"><meta name=\"robots\" content=\"noindex,nofollow\"><title>Continue to checkout · HENVALT</title><style>body{margin:0;background:#f7f7f7;color:#171717;font:16px/1.5 -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;display:grid;min-height:100vh;place-items:center;padding:24px;box-sizing:border-box}main{width:100%;max-width:440px;background:#fff;border:1px solid #e5e5e5;border-radius:16px;padding:32px;box-sizing:border-box}.brand{font-size:12px;font-weight:700;letter-spacing:.16em;color:#666;margin:0 0 28px}h1{font-size:25px;line-height:1.2;letter-spacing:-.03em;margin:0 0 12px}.description{color:#666;margin:0 0 28px}button{width:100%;border:0;border-radius:9px;background:#171717;color:#fff;font:600 15px/1.4 -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;padding:14px 18px;cursor:pointer}</style></head><body><main><p class=\"brand\">HENVALT</p><h1>Continue to your checkout</h1><p class=\"description\">Confirm to continue to your checkout. This extra step helps prevent automatic email security checks from recording a click.</p><form method=\"POST\" action=\"https://xidhtmrfvsgfmyltjuja.supabase.co/functions/v1/henvalt-public-mail-actions/track/confirm/' + ($('Tracking Link Webhook').item.json.params?.token || $('Tracking Link Webhook').item.json.query?.token || '') + '\"><button type=\"submit\">Continue to checkout</button></form></main></body></html>' }}"
           }
         }
       },
@@ -888,7 +888,7 @@
         ],
         "parameters": {
           "httpMethod": "GET",
-          "path": "henvalt/unsubscribe/:token",
+          "path": "henvalt/unsubscribe/:token-staging-candidate",
           "responseMode": "responseNode",
           "options": {}
         },
@@ -905,7 +905,7 @@
         ],
         "parameters": {
           "httpMethod": "POST",
-          "path": "henvalt/unsubscribe/:token",
+          "path": "henvalt/unsubscribe/:token-staging-candidate",
           "responseMode": "responseNode",
           "options": {}
         },
@@ -1067,7 +1067,7 @@
         ],
         "parameters": {
           "httpMethod": "POST",
-          "path": "henvalt/mailersend/events",
+          "path": "henvalt/mailersend/events-staging-candidate",
           "responseMode": "responseNode",
           "options": {
             "rawBody": true
@@ -1287,7 +1287,7 @@
         ],
         "parameters": {
           "httpMethod": "POST",
-          "path": "henvalt/mailersend/inbound",
+          "path": "henvalt/mailersend/inbound-staging-candidate",
           "responseMode": "responseNode",
           "options": {
             "rawBody": true
@@ -1737,7 +1737,7 @@
         ],
         "parameters": {
           "httpMethod": "POST",
-          "path": "henvalt/track-confirm/:token",
+          "path": "henvalt/track-confirm/:token-staging-candidate",
           "responseMode": "responseNode",
           "options": {}
         }
@@ -1920,7 +1920,7 @@
         ],
         "parameters": {
           "respondWith": "text",
-          "responseBody": "={{ '<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"referrer\" content=\"no-referrer\"><meta name=\"robots\" content=\"noindex,nofollow\"><title>Confirm unsubscribe · HENVALT</title><style>body{margin:0;background:#f7f7f7;color:#171717;font:16px/1.5 -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;display:grid;min-height:100vh;place-items:center;padding:24px;box-sizing:border-box}main{width:100%;max-width:440px;background:#fff;border:1px solid #e5e5e5;border-radius:16px;padding:32px;box-sizing:border-box}.brand{font-size:12px;font-weight:700;letter-spacing:.16em;color:#666;margin:0 0 28px}h1{font-size:25px;line-height:1.2;letter-spacing:-.03em;margin:0 0 12px}.description{color:#666;margin:0 0 28px}button{width:100%;border:0;border-radius:9px;background:#171717;color:#fff;font:600 15px/1.4 -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;padding:14px 18px;cursor:pointer}</style></head><body><main><p class=\"brand\">HENVALT</p><h1>Unsubscribe from recovery emails</h1><p class=\"description\">Confirm below to stop future recovery emails for this address. Opening this page alone will not change your email preferences.</p><form method=\"POST\" action=\"https://ocyplckdojdubyrsxcxa.supabase.co/functions/v1/henvalt-public-mail-actions/unsubscribe/' + ($('Unsubscribe GET Webhook').item.json.params?.token || $('Unsubscribe GET Webhook').item.json.query?.token || '') + '\"><button type=\"submit\">Confirm unsubscribe</button></form></main></body></html>' }}",
+          "responseBody": "={{ '<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"referrer\" content=\"no-referrer\"><meta name=\"robots\" content=\"noindex,nofollow\"><title>Confirm unsubscribe · HENVALT</title><style>body{margin:0;background:#f7f7f7;color:#171717;font:16px/1.5 -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;display:grid;min-height:100vh;place-items:center;padding:24px;box-sizing:border-box}main{width:100%;max-width:440px;background:#fff;border:1px solid #e5e5e5;border-radius:16px;padding:32px;box-sizing:border-box}.brand{font-size:12px;font-weight:700;letter-spacing:.16em;color:#666;margin:0 0 28px}h1{font-size:25px;line-height:1.2;letter-spacing:-.03em;margin:0 0 12px}.description{color:#666;margin:0 0 28px}button{width:100%;border:0;border-radius:9px;background:#171717;color:#fff;font:600 15px/1.4 -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;padding:14px 18px;cursor:pointer}</style></head><body><main><p class=\"brand\">HENVALT</p><h1>Unsubscribe from recovery emails</h1><p class=\"description\">Confirm below to stop future recovery emails for this address. Opening this page alone will not change your email preferences.</p><form method=\"POST\" action=\"https://xidhtmrfvsgfmyltjuja.supabase.co/functions/v1/henvalt-public-mail-actions/unsubscribe/' + ($('Unsubscribe GET Webhook').item.json.params?.token || $('Unsubscribe GET Webhook').item.json.query?.token || '') + '\"><button type=\"submit\">Confirm unsubscribe</button></form></main></body></html>' }}",
           "options": {
             "responseCode": 200,
             "responseHeaders": {
@@ -1949,7 +1949,7 @@
             }
           },
           "parameters": {
-            "responseBody": "={{ '<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"referrer\" content=\"no-referrer\"><meta name=\"robots\" content=\"noindex,nofollow\"><title>Confirm unsubscribe · HENVALT</title><style>body{margin:0;background:#f7f7f7;color:#171717;font:16px/1.5 -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;display:grid;min-height:100vh;place-items:center;padding:24px;box-sizing:border-box}main{width:100%;max-width:440px;background:#fff;border:1px solid #e5e5e5;border-radius:16px;padding:32px;box-sizing:border-box}.brand{font-size:12px;font-weight:700;letter-spacing:.16em;color:#666;margin:0 0 28px}h1{font-size:25px;line-height:1.2;letter-spacing:-.03em;margin:0 0 12px}.description{color:#666;margin:0 0 28px}button{width:100%;border:0;border-radius:9px;background:#171717;color:#fff;font:600 15px/1.4 -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;padding:14px 18px;cursor:pointer}</style></head><body><main><p class=\"brand\">HENVALT</p><h1>Unsubscribe from recovery emails</h1><p class=\"description\">Confirm below to stop future recovery emails for this address. Opening this page alone will not change your email preferences.</p><form method=\"POST\" action=\"https://ocyplckdojdubyrsxcxa.supabase.co/functions/v1/henvalt-public-mail-actions/unsubscribe/' + ($('Unsubscribe GET Webhook').item.json.params?.token || $('Unsubscribe GET Webhook').item.json.query?.token || '') + '\"><button type=\"submit\">Confirm unsubscribe</button></form></main></body></html>' }}"
+            "responseBody": "={{ '<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"referrer\" content=\"no-referrer\"><meta name=\"robots\" content=\"noindex,nofollow\"><title>Confirm unsubscribe · HENVALT</title><style>body{margin:0;background:#f7f7f7;color:#171717;font:16px/1.5 -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;display:grid;min-height:100vh;place-items:center;padding:24px;box-sizing:border-box}main{width:100%;max-width:440px;background:#fff;border:1px solid #e5e5e5;border-radius:16px;padding:32px;box-sizing:border-box}.brand{font-size:12px;font-weight:700;letter-spacing:.16em;color:#666;margin:0 0 28px}h1{font-size:25px;line-height:1.2;letter-spacing:-.03em;margin:0 0 12px}.description{color:#666;margin:0 0 28px}button{width:100%;border:0;border-radius:9px;background:#171717;color:#fff;font:600 15px/1.4 -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;padding:14px 18px;cursor:pointer}</style></head><body><main><p class=\"brand\">HENVALT</p><h1>Unsubscribe from recovery emails</h1><p class=\"description\">Confirm below to stop future recovery emails for this address. Opening this page alone will not change your email preferences.</p><form method=\"POST\" action=\"https://xidhtmrfvsgfmyltjuja.supabase.co/functions/v1/henvalt-public-mail-actions/unsubscribe/' + ($('Unsubscribe GET Webhook').item.json.params?.token || $('Unsubscribe GET Webhook').item.json.query?.token || '') + '\"><button type=\"submit\">Confirm unsubscribe</button></form></main></body></html>' }}"
           }
         }
       }
