@@ -22,7 +22,9 @@ test("connection capability hashes are unique, format constrained and never stor
 });
 
 test("OAuth registers a connection-specific webhook destination", () => {
-  assert.match(oauth, /v2:\\$\\{connectionId\\}:\\$\\{spec\.topic\\}/);\n  assert.match(oauth, /p_topic: spec\.topic/);\n  assert.match(oauth, /webhookUris\.get\(spec\.topic\)/);
+  assert.ok(oauth.includes("henvalt:shopify-webhook-ingress:v2:${connectionId}:${spec.topic}"));
+  assert.match(oauth, /p_topic: spec\.topic/);
+  assert.match(oauth, /webhookUris\.get\(spec\.topic\)/);
 });
 
 test("OAuth audit records never persist the bearer capability path", () => {
