@@ -358,14 +358,41 @@ Deno.serve(async (req: Request) => {
       pixelActivation = { activated: false, error: "REQUIRED_PIXEL_SCOPES_MISSING" };
     }
 
+    // Registration is explicit and checked; never silently mark it successful.
+    const specs = SHOPIFY_WEBHOOK_SPECS;
+    async function gql(query:string,variables:Record<string,unknown>={}) {
+      const res=await fetch(`https://${shop}/admin/api/2026-10/graphql.json`,{method:"POST",headers:{"x-shopify-access-token":accessToken,"content-type":"application/json",accept:"application/json"},body:JSON.stringify({query,variables})});
+      const d=await res.json().catch(()=>({}));
+      if(!res.ok||d.errors?.length) throw new Error("graphql_failed");
+      return d.data;
+    }
+
     // This candidate capability route is staging-only. Production retains its
-    // existing ingress URI until the production Worker/Edge Function and full
-    // migration chain have their own reviewed release.
+    // existing ingress URI until its own Worker/Edge Function and migration
+    // chain have a separately reviewed release.
     let webhookUri = OAUTH_INFRASTRUCTURE.webhookUri;
     if (IS_STAGING_SUPABASE) {
       if (!tenantId || !connectionId) return json(503, { error: "shopify_connection_identity_missing" });
       const ingressCapability = randomHex(32);
       const ingressCapabilityHash = await sha256(ingressCapability);
+      webhookUri += "/" + ingressCapability;
+
+      // Preflight existing subscriptions BEFORE rotating the stored hash.
+      // Reauthorization must not invalidate a destination still in use.
+      let existingNodes: any[] = [];
+      try {
+        existingNodes = (await gql("query { webhookSubscriptions(first:100) { nodes { id topic uri } }")).webhookSubscriptions?.nodes ?? [];
+      } catch {
+        return json(503, { error: "existing_webhook_subscriptions_unavailable" });
+      }
+      for (const spec of specs) {
+        const sameTopic = existingNodes.filter((item: any) => item.topic === spec.gql);
+        if (sameTopic.length > 1 ||
+            (sameTopic.length === 1 && sameTopic[0].uri !== webhookUri)) {
+          return json(409, { error: "existing_webhook_destination_requires_safe_rotation" });
+        }
+      }
+
       const capabilityStored = await db(
         "/rest/v1/rpc/set_shopify_webhook_ingress_capability_v1",
         {
@@ -384,18 +411,9 @@ Deno.serve(async (req: Request) => {
         console.error("Per-connection webhook capability persistence failed", capabilityStored.status);
         return json(503, { error: "webhook_capability_persistence_failed" });
       }
-      webhookUri += "/" + ingressCapability;
     }
 
-    // Registration is intentionally explicit and checked; never silently mark it successful.
-    const specs = SHOPIFY_WEBHOOK_SPECS;
     const results: Array<Record<string, unknown>> = [];
-    async function gql(query:string,variables:Record<string,unknown>={}) {
-      const res=await fetch(`https://${shop}/admin/api/2026-10/graphql.json`,{method:"POST",headers:{"x-shopify-access-token":accessToken,"content-type":"application/json",accept:"application/json"},body:JSON.stringify({query,variables})});
-      const d=await res.json().catch(()=>({}));
-      if(!res.ok||d.errors?.length) throw new Error("graphql_failed");
-      return d.data;
-    }
     for (const spec of specs) {
       try {
         const nodes = (await gql("query { webhookSubscriptions(first:100) { nodes { id topic uri } }")).webhookSubscriptions?.nodes ?? [];
