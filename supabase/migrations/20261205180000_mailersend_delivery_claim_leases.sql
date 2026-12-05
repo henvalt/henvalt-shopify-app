@@ -182,6 +182,7 @@ BEGIN
   IF p_tenant_id IS NULL OR p_delivery_request_id IS NULL
      OR NULLIF(btrim(p_worker_id), '') IS NULL
      OR length(p_worker_id) > 128
+     OR p_lease_seconds IS NULL
      OR p_lease_seconds NOT BETWEEN 30 AND 300 THEN
     RAISE EXCEPTION 'INVALID_DELIVERY_CLAIM_ARGUMENTS';
   END IF;
@@ -429,6 +430,7 @@ DECLARE
 BEGIN
   IF p_tenant_id IS NULL OR p_delivery_request_id IS NULL
      OR NULLIF(btrim(p_provider), '') IS NULL
+     OR p_state IS NULL
      OR p_state NOT IN ('ACCEPTED','DELIVERED','FAILED','REJECTED','UNKNOWN') THEN
     RAISE EXCEPTION 'INVALID_MAILERSEND_RESULT_ARGUMENTS';
   END IF;
@@ -670,7 +672,7 @@ DECLARE
   v_attempt henvalt.delivery_attempts%ROWTYPE;
   v_count integer := 0;
 BEGIN
-  IF p_limit NOT BETWEEN 1 AND 500 THEN
+  IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 500 THEN
     RAISE EXCEPTION 'INVALID_REAPER_LIMIT';
   END IF;
 
