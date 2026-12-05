@@ -300,7 +300,7 @@ BEGIN
   );
 
   UPDATE henvalt.delivery_requests
-     SET status = 'UNKNOWN',
+     SET status = 'PENDING',
          sender_identity_id = (v_sender_envelope->>'sending_identity_id')::uuid,
          sender_profile_id = (v_sender_envelope->>'sender_profile_id')::uuid,
          sender_profile_version = (v_sender_envelope->>'sender_profile_version')::bigint,
@@ -318,7 +318,7 @@ BEGIN
     v_request.id, v_intervention.correlation_id, 'system', 'HENVALT_DELIVERY',
     jsonb_build_object(
       'provider', v_identity.provider,
-      'pre_send_state', 'UNKNOWN',
+      'pre_send_state', 'PENDING',
       'shopify_connection_id', v_shop_connection.id,
       'sender_identity_id', v_request.sender_identity_id,
       'sender_profile_id', v_request.sender_profile_id,
@@ -442,7 +442,7 @@ AS $function$
      AND t.status = 'ACTIVE'
     WHERE dr.id = p_delivery_request_id
       AND dr.tenant_id = p_tenant_id
-      AND dr.status = 'UNKNOWN'
+      AND dr.status = 'PENDING'
       AND dr.provider_claimed_at IS NOT NULL
       AND dr.channel = 'EMAIL'
       AND lower(COALESCE(dr.provider, '')) = 'mailersend'
@@ -618,7 +618,7 @@ BEGIN
 
   UPDATE henvalt.delivery_requests dr SET provider_claimed_at = clock_timestamp(), updated_at = now() WHERE dr.id = p_delivery_request_id
      AND dr.tenant_id = p_tenant_id
-     AND dr.status = 'UNKNOWN'
+     AND dr.status = 'PENDING'
      AND dr.channel = 'EMAIL'
      AND lower(COALESCE(dr.provider, '')) = 'mailersend'
      AND dr.provider_claimed_at IS NULL
@@ -899,7 +899,7 @@ BEGIN
      OR v_intervention.delivery_frozen_at IS NOT NULL THEN
     RAISE EXCEPTION 'DELIVERY_INTERVENTION_NOT_SENDABLE';
   END IF;
-  IF v_request.status <> 'UNKNOWN'
+  IF v_request.status <> 'PENDING'
      OR v_request.provider_claimed_at IS NULL
      OR v_request.channel <> 'EMAIL'
      OR lower(COALESCE(v_request.provider,'')) <> 'mailersend' THEN
@@ -981,11 +981,12 @@ BEGIN
   PERFORM henvalt.assert_provider_sending_enabled();
 
   UPDATE henvalt.delivery_requests
-     SET provider_egress_started_at=clock_timestamp(),
+     SET status='UNKNOWN',
+         provider_egress_started_at=clock_timestamp(),
          updated_at=clock_timestamp()
    WHERE id=p_delivery_request_id
      AND tenant_id=p_tenant_id
-     AND status='UNKNOWN'
+     AND status='PENDING'
      AND provider_claimed_at IS NOT NULL
      AND provider_egress_started_at IS NULL;
   IF NOT FOUND THEN RAISE EXCEPTION 'DELIVERY_EGRESS_COMPARE_AND_SET_LOST'; END IF;
@@ -1181,5 +1182,9 @@ REVOKE ALL ON FUNCTION henvalt.configure_mailersend_connection_provider(uuid,tex
 GRANT EXECUTE ON FUNCTION henvalt.configure_mailersend_connection_provider(uuid,text,text,text,text,text,text)
   TO service_role;
 
+
+CREATE OR REPLACE FUNCTION henvalt.record_delivery_result(p_delivery_request_id uuid, p_provider text, p_provider_message_id text, p_provider_status_code integer, p_state henvalt.delivery_state, p_error_class text, p_retryable boolean, p_provider_response jsonb) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'henvalt', 'public' AS $function$ DECLARE v_tenant_id uuid; v_intervention_id uuid; v_current_state henvalt.delivery_state; v_provider_egress_started_at timestamptz; v_intervention_status henvalt.intervention_status; v_attempt_number integer; v_attempt_id uuid; v_latest_attempt_id uuid; BEGIN IF p_state IS NULL THEN RAISE EXCEPTION 'Delivery state is required'; END IF; SELECT tenant_id, intervention_id INTO v_tenant_id, v_intervention_id FROM henvalt.delivery_requests WHERE id = p_delivery_request_id; IF NOT FOUND THEN RAISE EXCEPTION 'Delivery request not found: %', p_delivery_request_id; END IF; PERFORM 1 FROM henvalt.recovery_interventions WHERE id = v_intervention_id AND tenant_id = v_tenant_id FOR UPDATE; IF NOT FOUND THEN RAISE EXCEPTION 'Delivery intervention not found: %', v_intervention_id; END IF; SELECT tenant_id, intervention_id, status, provider_egress_started_at INTO v_tenant_id, v_intervention_id, v_current_state, v_provider_egress_started_at FROM henvalt.delivery_requests WHERE id = p_delivery_request_id FOR UPDATE; IF NOT FOUND THEN RAISE EXCEPTION 'Delivery request not found: %', p_delivery_request_id; END IF; /* * Identical terminal-state callbacks are idempotent replays. */ IF v_current_state IN ('DELIVERED', 'FAILED', 'REJECTED') AND p_state = v_current_state THEN SELECT id INTO v_latest_attempt_id FROM henvalt.delivery_attempts WHERE delivery_request_id = p_delivery_request_id ORDER BY attempt_number DESC LIMIT 1; RETURN v_latest_attempt_id; END IF; /* * Terminal states cannot be downgraded or changed. */ IF v_current_state = 'DELIVERED' THEN RAISE EXCEPTION 'Invalid delivery transition: DELIVERED -> %', p_state; END IF; IF v_current_state = 'FAILED' THEN RAISE EXCEPTION 'Invalid delivery transition: FAILED -> %', p_state; END IF; IF v_current_state = 'REJECTED' THEN RAISE EXCEPTION 'Invalid delivery transition: REJECTED -> %', p_state; END IF; /* * PENDING can receive an initial provider result. */ IF v_current_state = 'PENDING' THEN IF v_provider_egress_started_at IS NOT NULL OR p_state NOT IN ('FAILED','REJECTED') OR COALESCE(p_provider_response->>'henvalt_delivery_stage','') <> 'pre_provider' THEN RAISE EXCEPTION 'Provider outcome cannot be recorded before egress: PENDING -> %', p_state USING ERRCODE='55000'; END IF; END IF; IF v_current_state = 'UNKNOWN' AND v_provider_egress_started_at IS NULL THEN RAISE EXCEPTION 'UNKNOWN delivery state requires a durable egress marker' USING ERRCODE='55000'; END IF; /* * ACCEPTED represents provider handoff. */ IF v_current_state = 'ACCEPTED' AND p_state NOT IN ( 'DELIVERED', 'FAILED', 'UNKNOWN' ) THEN RAISE EXCEPTION 'Invalid delivery transition: ACCEPTED -> %', p_state; END IF; /* * UNKNOWN may later resolve. */ IF v_current_state = 'UNKNOWN' AND p_state NOT IN ( 'ACCEPTED', 'DELIVERED', 'FAILED', 'REJECTED', 'UNKNOWN' ) THEN RAISE EXCEPTION 'Invalid delivery transition: UNKNOWN -> %', p_state; END IF; /* * Lock the intervention lifecycle. */ SELECT status INTO v_intervention_status FROM henvalt.recovery_interventions WHERE id = v_intervention_id FOR UPDATE; IF NOT FOUND THEN RAISE EXCEPTION 'Intervention not found: %', v_intervention_id; END IF; SELECT COALESCE(MAX(attempt_number), 0) + 1 INTO v_attempt_number FROM henvalt.delivery_attempts WHERE delivery_request_id = p_delivery_request_id; INSERT INTO henvalt.delivery_attempts ( id, tenant_id, delivery_request_id, attempt_number, provider, provider_message_id, provider_status_code, state, error_class, retryable, provider_response, attempted_at ) VALUES ( gen_random_uuid(), v_tenant_id, p_delivery_request_id, v_attempt_number, p_provider, p_provider_message_id, p_provider_status_code, p_state, p_error_class, p_retryable, COALESCE(p_provider_response, '{}'::jsonb), now() ) RETURNING id INTO v_attempt_id; UPDATE henvalt.delivery_requests SET status = p_state, provider = COALESCE(p_provider, provider), provider_message_id = COALESCE(p_provider_message_id, provider_message_id), updated_at = now() WHERE id = p_delivery_request_id; /* * Provider accepted the message. * This means SENT, not DELIVERED. */ IF p_state = 'ACCEPTED' AND v_intervention_status = 'SENDING' THEN UPDATE henvalt.recovery_interventions SET status = 'SENT', updated_at = now() WHERE id = v_intervention_id; END IF; /* * Provider confirms actual delivery. */ IF p_state = 'DELIVERED' AND v_intervention_status IN ('SENDING', 'SENT') THEN UPDATE henvalt.recovery_interventions SET status = 'DELIVERED', updated_at = now() WHERE id = v_intervention_id; END IF; RETURN v_attempt_id; END; $function$;
+REVOKE ALL ON FUNCTION henvalt.record_delivery_result(uuid,text,text,integer,henvalt.delivery_state,text,boolean,jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION henvalt.record_delivery_result(uuid,text,text,integer,henvalt.delivery_state,text,boolean,jsonb) TO service_role;
 
 COMMIT;
