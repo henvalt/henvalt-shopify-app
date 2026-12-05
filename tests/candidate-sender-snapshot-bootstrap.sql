@@ -150,3 +150,25 @@ INSERT INTO henvalt.sending_identities(id,tenant_id,channel,active,sender_refere
  ('15151515-1515-4515-8515-151515151515','11111111-1111-4111-8111-111111111111','EMAIL',true,'sender@example.test','14141414-1414-4414-8414-141414141414','mailersend','HENVALT_MANAGED','{}');
 INSERT INTO henvalt.delivery_requests(id,tenant_id,intervention_id,recovery_id,opportunity_id,channel,recipient_reference,idempotency_key,status,provider,delivery_mode,message_reference,shopify_connection_id) VALUES
  ('16161616-1616-4616-8616-161616161616','11111111-1111-4111-8111-111111111111','99999999-9999-4999-8999-999999999999','ffffffff-ffff-4fff-8fff-ffffffffffff','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee','EMAIL','buyer@example.test','idempotency-a','PENDING','mailersend','HENVALT_MANAGED','13131313-1313-4313-8313-131313131313','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+
+-- Synthetic retry-job lease stub for the isolated PG17 claim/egress fixture.
+-- Production-shaped retry-job lease behavior is covered by the separate
+-- delivery-generation acceptance suite.
+CREATE OR REPLACE FUNCTION henvalt.renew_delivery_retry_job_lease(
+  p_tenant_id uuid,
+  p_delivery_request_id uuid,
+  p_retry_job_id uuid,
+  p_retry_worker_id text,
+  p_generation_number integer
+)
+RETURNS boolean
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = pg_catalog, henvalt
+AS $$
+  SELECT p_tenant_id IS NOT NULL
+     AND p_delivery_request_id IS NOT NULL
+     AND p_retry_job_id IS NOT NULL
+     AND NULLIF(btrim(p_retry_worker_id),'') IS NOT NULL
+     AND p_generation_number BETWEEN 2 AND 3;
+$$;
