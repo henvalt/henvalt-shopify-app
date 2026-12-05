@@ -254,6 +254,22 @@ BEGIN
   SELECT * INTO v_req FROM henvalt.delivery_requests
    WHERE id='60606060-6060-4060-8060-606060606060';
   IF v_req.status <> 'DELIVERED' THEN RAISE EXCEPTION 'Accepted-to-delivered progression was rejected'; END IF;
+
+  BEGIN
+    UPDATE henvalt.delivery_attempt_events
+       SET detail='{}'::jsonb
+     WHERE attempt_id=v_attempt;
+    RAISE EXCEPTION 'Append-only attempt event unexpectedly allowed UPDATE';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM <> 'DELIVERY_ATTEMPT_EVENTS_APPEND_ONLY' THEN RAISE; END IF;
+  END;
+
+  BEGIN
+    DELETE FROM henvalt.delivery_attempts WHERE id=v_attempt;
+    RAISE EXCEPTION 'Durable attempt unexpectedly allowed DELETE';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM <> 'DELIVERY_ATTEMPTS_APPEND_ONLY' THEN RAISE; END IF;
+  END;
 END
 $assert$;
 
