@@ -49,6 +49,11 @@ async function sha256(value: string): Promise<string> {
   const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
   return [...bytes].map(v => v.toString(16).padStart(2, "0")).join("");
 }
+
+function randomHex(byteLength = 32): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(byteLength));
+  return [...bytes].map((value) => value.toString(16).padStart(2, "0")).join("");
+}
 async function db(path: string, init: RequestInit = {}, schema = "henvalt"): Promise<Response> {
   return fetch(SUPABASE_URL + path, {
     ...init,
@@ -346,8 +351,30 @@ Deno.serve(async (req: Request) => {
       pixelActivation = { activated: false, error: "REQUIRED_PIXEL_SCOPES_MISSING" };
     }
 
+    // Create a per-connection, high-entropy webhook capability. Only its
+    // SHA-256 digest is stored; the plaintext exists only to form Shopify's URL.
+    if (!tenantId || !connectionId) return json(503, { error: "shopify_connection_identity_missing" });
+    const ingressCapability = randomHex(32);
+    const ingressCapabilityHash = await sha256(ingressCapability);
+    const capabilityStored = await db(
+      `/rest/v1/shopify_connections?id=eq.${encodeURIComponent(connectionId)}&tenant_id=eq.${encodeURIComponent(tenantId)}&active=eq.true`,
+      {
+        method: "PATCH",
+        headers: { prefer: "return=representation" },
+        body: JSON.stringify({
+          webhook_ingress_token_hash: ingressCapabilityHash,
+          webhook_ingress_token_rotated_at: new Date().toISOString(),
+        }),
+      },
+    );
+    const capabilityRows = capabilityStored.ok ? await capabilityStored.json().catch(() => []) : [];
+    if (!Array.isArray(capabilityRows) || capabilityRows.length !== 1) {
+      console.error("Per-connection webhook capability persistence failed", capabilityStored.status);
+      return json(503, { error: "webhook_capability_persistence_failed" });
+    }
+
     // Registration is intentionally explicit and checked; never silently mark it successful.
-    const webhookUri = OAUTH_INFRASTRUCTURE.webhookUri;
+    const webhookUri = OAUTH_INFRASTRUCTURE.webhookUri + "/" + ingressCapability;
     const specs = SHOPIFY_WEBHOOK_SPECS;
     const results: Array<Record<string, unknown>> = [];
     async function gql(query:string,variables:Record<string,unknown>={}) {
