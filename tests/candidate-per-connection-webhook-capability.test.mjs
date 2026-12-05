@@ -114,7 +114,8 @@ test("OAuth retains old capability until every new subscription destination is v
 
 test("payload fingerprint rows contain hashes and are bound to one connection and topic", () => {
   assert.match(migration, /primary key\(shopify_connection_id,topic,payload_sha256\)/);
-  assert.match(migration, /webhook_event_id uuid not null references henvalt\.webhook_events/);
+  assert.match(migration, /webhook_event_id uuid not null,/);
+  assert.match(migration, /fingerprint_target_missing/);
   assert.match(migration, /pg_advisory_xact_lock/);
   assert.match(migration, /extensions\.digest\(v_raw_bytes, 'sha256'\)/);
 });
