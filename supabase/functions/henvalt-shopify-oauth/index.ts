@@ -8,6 +8,13 @@ const SHOPIFY_API_KEY = Deno.env.get("SHOPIFY_API_KEY") ?? "";
 const SHOPIFY_API_SECRET = Deno.env.get("SHOPIFY_API_SECRET") ?? "";
 const SHOPIFY_REDIRECT_URI = Deno.env.get("SHOPIFY_REDIRECT_URI") ?? "";
 const HENVALT_DASHBOARD_URL = Deno.env.get("HENVALT_DASHBOARD_URL") ?? "";
+const IS_STAGING_SUPABASE = (() => {
+  try {
+    return new URL(SUPABASE_URL).hostname === "xidhtmrfvsgfmyltjuja.supabase.co";
+  } catch {
+    return false;
+  }
+})();
 const IS_NON_PRODUCTION_SUPABASE = (() => {
   try {
     return new URL(SUPABASE_URL).hostname !== "ocyplckdojdubyrsxcxa.supabase.co";
@@ -351,30 +358,34 @@ Deno.serve(async (req: Request) => {
       pixelActivation = { activated: false, error: "REQUIRED_PIXEL_SCOPES_MISSING" };
     }
 
-    // Create a per-connection, high-entropy webhook capability. Only its
-    // SHA-256 digest is stored; the plaintext exists only to form Shopify's URL.
-    if (!tenantId || !connectionId) return json(503, { error: "shopify_connection_identity_missing" });
-    const ingressCapability = randomHex(32);
-    const ingressCapabilityHash = await sha256(ingressCapability);
-    const capabilityStored = await db(
-      `/rest/v1/shopify_connections?id=eq.${encodeURIComponent(connectionId)}&tenant_id=eq.${encodeURIComponent(tenantId)}&active=eq.true`,
-      {
-        method: "PATCH",
-        headers: { prefer: "return=representation" },
-        body: JSON.stringify({
-          webhook_ingress_token_hash: ingressCapabilityHash,
-          webhook_ingress_token_rotated_at: new Date().toISOString(),
-        }),
-      },
-    );
-    const capabilityRows = capabilityStored.ok ? await capabilityStored.json().catch(() => []) : [];
-    if (!Array.isArray(capabilityRows) || capabilityRows.length !== 1) {
-      console.error("Per-connection webhook capability persistence failed", capabilityStored.status);
-      return json(503, { error: "webhook_capability_persistence_failed" });
+    // This candidate capability route is staging-only. Production retains its
+    // existing ingress URI until the production Worker/Edge Function and full
+    // migration chain have their own reviewed release.
+    let webhookUri = OAUTH_INFRASTRUCTURE.webhookUri;
+    if (IS_STAGING_SUPABASE) {
+      if (!tenantId || !connectionId) return json(503, { error: "shopify_connection_identity_missing" });
+      const ingressCapability = randomHex(32);
+      const ingressCapabilityHash = await sha256(ingressCapability);
+      const capabilityStored = await db(
+        `/rest/v1/shopify_connections?id=eq.${encodeURIComponent(connectionId)}&tenant_id=eq.${encodeURIComponent(tenantId)}&active=eq.true`,
+        {
+          method: "PATCH",
+          headers: { prefer: "return=representation" },
+          body: JSON.stringify({
+            webhook_ingress_token_hash: ingressCapabilityHash,
+            webhook_ingress_token_rotated_at: new Date().toISOString(),
+          }),
+        },
+      );
+      const capabilityRows = capabilityStored.ok ? await capabilityStored.json().catch(() => []) : [];
+      if (!Array.isArray(capabilityRows) || capabilityRows.length !== 1) {
+        console.error("Per-connection webhook capability persistence failed", capabilityStored.status);
+        return json(503, { error: "webhook_capability_persistence_failed" });
+      }
+      webhookUri += "/" + ingressCapability;
     }
 
     // Registration is intentionally explicit and checked; never silently mark it successful.
-    const webhookUri = OAUTH_INFRASTRUCTURE.webhookUri + "/" + ingressCapability;
     const specs = SHOPIFY_WEBHOOK_SPECS;
     const results: Array<Record<string, unknown>> = [];
     async function gql(query:string,variables:Record<string,unknown>={}) {
