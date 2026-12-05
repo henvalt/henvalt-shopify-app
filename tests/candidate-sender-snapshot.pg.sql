@@ -11,8 +11,14 @@ UPDATE henvalt.provider_configs
        configuration='{"credential_validated":true,"verified_domain":"example.test"}'::jsonb,
        active=true, updated_at=now()
  WHERE id='14141414-1414-4414-8414-141414141414';
-INSERT INTO vault.decrypted_secrets(id,decrypted_secret)
-VALUES ('19191919-1919-4919-8919-191919191919','synthetic-mailersend-token');
+INSERT INTO vault.decrypted_secrets(id,name,decrypted_secret) VALUES
+ ('19191919-1919-4919-8919-191919191919','henvalt_mailersend_provider_token','synthetic-mailersend-token'),
+ ('29292929-2929-4929-8929-292929292929','henvalt_reply_routing_token_secret','synthetic-reply-routing-secret-with-at-least-32-characters'),
+ ('29292928-2929-4929-8929-292929292928','henvalt_mailersend_inbound_route_secret','synthetic-inbound-route-secret-with-at-least-32-characters');
+
+UPDATE henvalt.tenants
+   SET settings = settings || '{"reply_handling_enabled":true}'::jsonb
+ WHERE id='11111111-1111-4111-8111-111111111111';
 
 INSERT INTO henvalt.shopify_sender_profiles(
  id,tenant_id,shopify_connection_id,profile,complete,postal_address_present,confirmed_at
@@ -46,6 +52,7 @@ DECLARE
   auth_result jsonb;
   token_value text;
   assertion_ok boolean;
+  reply_to_value text;
   attempt_id uuid;
   req henvalt.delivery_requests%ROWTYPE;
 BEGIN
@@ -82,13 +89,21 @@ BEGIN
     RAISE EXCEPTION 'Unexpected provider token result';
   END IF;
 
+  reply_to_value := henvalt.get_mailersend_reply_to_for_delivery(
+    '11111111-1111-4111-8111-111111111111',
+    '16161616-1616-4616-8616-161616161616'
+  );
+  IF reply_to_value NOT LIKE 'reply+%@inbound.henvalt.com' THEN
+    RAISE EXCEPTION 'Reply routing token was not generated: %',reply_to_value;
+  END IF;
+
   assertion_ok := henvalt.assert_mailersend_delivery_envelope(
     '11111111-1111-4111-8111-111111111111',
     '16161616-1616-4616-8616-161616161616',
     auth_result->>'to',
     auth_result->>'from_email',
     auth_result->>'from_name',
-    auth_result->>'reply_to',
+    reply_to_value,
     auth_result->>'subject',
     auth_result->>'html_body',
     auth_result->>'text_body'
