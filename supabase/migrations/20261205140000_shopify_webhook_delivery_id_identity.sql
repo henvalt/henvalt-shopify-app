@@ -258,10 +258,7 @@ BEGIN
 
       v_effective_source_event_id := v_existing.source_event_id;
       v_effective_idempotency_key := v_existing.idempotency_key;
-      v_correlation_id := coalesce(
-        NULLIF(v_existing.metadata->>'correlation_id', '')::uuid,
-        gen_random_uuid()
-      );
+      v_correlation_id := gen_random_uuid();
     ELSE
       v_effective_source_event_id :=
         'shopify-connection:' || v_connection_id::text || ':delivery:' || p_delivery_id;
