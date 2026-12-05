@@ -631,6 +631,7 @@ BEGIN
   UPDATE henvalt.delivery_requests
      SET status = p_state,
          provider_message_id = p_provider_message_id,
+         current_attempt_id = v_attempt_id,
          provider_claimed_at = NULL,
          provider_claim_token_hash = NULL,
          provider_claim_expires_at = NULL,
