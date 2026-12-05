@@ -84,7 +84,7 @@ test("OAuth enumerates all webhook subscription pages and fails closed on pagina
   assert.match(oauth, /await listWebhookSubscriptions\(\)/);
 });
 
-test("replay identity binds the exact HMAC-authenticated body to connection, topic and OAuth capability epoch", () => {
+test("replay identity binds the exact HMAC-authenticated body to connection and topic across capability rotation", () => {
   assert.match(migration, /create table if not exists henvalt\.shopify_webhook_payload_fingerprints/);
   assert.match(migration, /payload_sha256 text not null/);
   assert.match(migration, /extensions\.digest\(v_raw_bytes, 'sha256'\)/);
