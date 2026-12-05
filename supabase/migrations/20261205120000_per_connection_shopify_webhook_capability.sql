@@ -149,7 +149,8 @@ begin
   v_shop_domain := lower(btrim(coalesce(p_shop_domain, '')));
 
   if p_ingress_token_hash is null
-     or p_ingress_token_hash !~ '^[0-9a-f]{64}     or v_shop_domain !~ '^[a-z0-9][a-z0-9-]*[.]myshopify[.]com$'
+     or p_ingress_token_hash !~ '^[0-9a-f]{64}$'
+     or v_shop_domain !~ '^[a-z0-9][a-z0-9-]*[.]myshopify[.]com$'
      or nullif(btrim(p_topic), '') is null
      or nullif(btrim(p_delivery_id), '') is null
      or nullif(btrim(p_raw_body_base64), '') is null
