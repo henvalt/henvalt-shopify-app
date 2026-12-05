@@ -121,12 +121,15 @@ BEGIN
          AND sender_profile_version IS NULL AND sender_envelope_sha256 IS NULL)
         OR
         (shopify_connection_id IS NOT NULL AND sender_identity_id IS NOT NULL
-         AND sender_profile_id IS NOT NULL AND sender_profile_version > 0
+          AND sender_profile_id IS NOT NULL
+          AND sender_profile_version IS NOT NULL AND sender_profile_version > 0
+          AND sender_envelope_sha256 IS NOT NULL
+          AND sender_envelope_sha256 ~ '^[0-9a-f]{64}$')
          AND sender_envelope_sha256 ~ '^[0-9a-f]{64}$')
       ) NOT VALID;
   END IF;
 END
-$;
+$$;
 
 ALTER TABLE henvalt.sending_identities
   VALIDATE CONSTRAINT sending_identities_shopify_connection_tenant_fkey;
