@@ -1,0 +1,19 @@
+name: Candidate Edge-only delivery workflow
+on:
+  pull_request:
+    paths:
+      - 'n8n/candidates/HENVALT_DELIVERY_edge_only_staging_candidate_2026-12-05.json'
+      - 'tests/candidate-delivery-edge-only-workflow.test.mjs'
+      - '.github/workflows/candidate-delivery-edge-only.yml'
+permissions:
+  contents: read
+jobs:
+  edge-only-workflow-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate candidate workflow contract
+        run: node --test tests/candidate-delivery-edge-only-workflow.test.mjs
