@@ -380,11 +380,11 @@ export function buildRecoveryCandidate(source, manifest, normalizerSource, optio
     const clean = { ...node };
     delete clean.credentials;
     delete clean.webhookId;
-    const sanitizedParameters = JSON.stringify(clean.parameters || {})
+    const sanitizedNode = JSON.stringify(clean)
       .replace(/https:\/\/ocyplckdojdubyrsxcxa\.supabase\.co/gi, "https://supabase-staging.invalid")
-      .replace(/https:\/\/henvalt-reply-ai\.chmuhammadrehan18\.workers\.dev/gi, "https://henvalt-reply-ai-staging.invalid");
-    clean.parameters = JSON.parse(sanitizedParameters);
-    return clean;
+      .replace(/https:\/\/henvalt-reply-ai\.chmuhammadrehan18\.workers\.dev/gi, "https://henvalt-reply-ai-staging.invalid")
+      .replace(/henvalt-reply-ai\.chmuhammadrehan18\.workers\.dev/gi, "henvalt-reply-ai-staging.invalid");
+    return JSON.parse(sanitizedNode);
   });
   const ids = workflow.nodes.map((node) => node.id);
   const names = workflow.nodes.map((node) => node.name);
