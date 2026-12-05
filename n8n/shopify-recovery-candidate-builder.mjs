@@ -294,7 +294,7 @@ export function buildRecoveryCandidate(source, manifest, normalizerSource, optio
     'const validUuid = (value) => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);',
     'const deliveryRequestId = body.delivery_request_id || null;',
     'const deliveryAttemptId = body.delivery_attempt_id || null;',
-    'const retryJobClaimLost = body.retry_job_claim_lost === true;',
+    'const retryJobClaimLost = body.retry_job_claim_lost === true || body.delivery_claim_lost === true;',
     'const preProviderFailure = !retryJobClaimLost && body.pre_provider_failure === true && state === "FAILED" && validUuid(deliveryRequestId) && validUuid(deliveryAttemptId);',
     'const retryable = preProviderFailure;',
     'const final_status = retryJobClaimLost ? "SENDING" : (state === "REJECTED" ? "SKIPPED" : "FAILED");',
