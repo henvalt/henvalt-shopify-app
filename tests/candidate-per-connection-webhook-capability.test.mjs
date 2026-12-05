@@ -52,7 +52,7 @@ test("Edge Function authenticates the worker, verifies raw Shopify HMAC and hash
 
 test("database resolves exactly one active connection by capability and validates shop domain", () => {
   assert.match(migration, /cap\.token_hash=p_ingress_token_hash/);
-  assert.match(migration, /cap\.topic = p_topic/);
+  assert.match(migration, /cap\.topic=p_topic/);
   assert.match(migration, /shopify_webhook_ingress_capabilities/);
   assert.match(migration, /where lower\(sc\.shop_domain\) = v_shop_domain/);
   assert.match(migration, /and sc\.active = true/);
@@ -90,7 +90,7 @@ test("replay identity binds the exact HMAC-authenticated body to connection and 
   assert.match(migration, /extensions\.digest\(v_raw_bytes,'sha256'\)/);
   assert.match(migration, /pg_advisory_xact_lock/);
   assert.match(migration, /v_connection_id::text\|\|':'\|\|p_topic\|\|':'\|\|v_payload_sha256/);
-  assert.match(migration, /shopify-connection:' \|\| v_connection_id::text \|\| ':' \|\| p_topic \|\| ':delivery:'/);
+  assert.match(migration, /shopify-connection:'\|\|v_connection_id::text\|\|':'\|\|p_topic\|\|':delivery:'/);
   assert.match(migration, /delivery_identity_conflict/);
   assert.match(migration, /revoke all on table henvalt\.shopify_webhook_payload_fingerprints/);
   assert.match(oauth, /henvalt:shopify-webhook-ingress:v2:\$\{connectionId\}:\$\{spec\.topic\}/);
