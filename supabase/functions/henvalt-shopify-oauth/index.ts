@@ -366,7 +366,7 @@ Deno.serve(async (req: Request) => {
     // This candidate capability route is staging-only. Production retains its
     // existing ingress URI until its own Worker/Edge Function and migration
     // chain have a separately reviewed release.
-    const webhookUri = OAUTH_INFRASTRUCTURE.webhookUri;
+    const webhookUri = OAUTH_INFRASTRUCTURE.webhookUri ?? "";
     const webhookUris = new Map<string, string>();
     if (IS_STAGING_SUPABASE) {
       if (!tenantId || !connectionId) return json(503, { error: "shopify_connection_identity_missing" });
