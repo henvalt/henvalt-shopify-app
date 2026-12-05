@@ -3,6 +3,7 @@
 \i supabase/migrations/20261204150000_authorize_delivery_on_exact_shopify_connection.sql
 \i supabase/migrations/20261205160000_connection_scoped_sender_envelope.sql
 \i supabase/migrations/20261205170000_bind_connection_scoped_sender_snapshot.sql
+\i supabase/migrations/20261205180000_mailersend_delivery_claim_leases.sql
 
 -- Give the tenant one verified provider account and two connection-specific
 -- sender identities. The old tenant-wide identity remains active as a decoy.
