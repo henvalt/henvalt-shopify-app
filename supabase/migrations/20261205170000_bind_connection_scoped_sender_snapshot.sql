@@ -1006,12 +1006,14 @@ BEGIN
     ON rs.id = dr.recovery_id AND rs.tenant_id = dr.tenant_id AND rs.shopify_connection_id = dr.shopify_connection_id
   JOIN henvalt.opportunities op
     ON op.id = dr.opportunity_id AND op.tenant_id = dr.tenant_id AND op.shopify_connection_id = dr.shopify_connection_id
+  JOIN henvalt.shopify_connections sc
+    ON sc.id = dr.shopify_connection_id AND sc.tenant_id = dr.tenant_id AND sc.active IS TRUE
   JOIN henvalt.customers c
     ON c.id = op.customer_id AND c.tenant_id = dr.tenant_id
   JOIN henvalt.tenants t ON t.id = dr.tenant_id
   WHERE dr.id = p_delivery_request_id
     AND dr.tenant_id = p_tenant_id
-    AND dr.status = 'PENDING' AND dr.provider_claimed_at IS NOT NULL
+    AND dr.status = 'PENDING' AND dr.provider_claimed_at IS NOT NULL AND dr.sender_envelope_sha256 IS NOT NULL AND dr.provider_egress_started_at IS NULL
     AND dr.channel = 'EMAIL'
     AND t.status = 'ACTIVE'
     AND COALESCE((henvalt.evaluate_opportunity_communication_eligibility(dr.tenant_id, op.id)->>'allowed')::boolean, false);
