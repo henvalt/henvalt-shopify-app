@@ -2,8 +2,8 @@
 -- until the complete migration chain is validated against a faithful schema.
 --
 -- Shopify's body HMAC authenticates the body, not X-Shopify-Shop-Domain.
--- Each webhook destination therefore carries an unguessable per-connection
--- capability. Only its SHA-256 digest is persisted.
+-- Each webhook destination carries a distinct unguessable capability per
+-- Shopify connection and exact topic. Only its SHA-256 digest is persisted.
 
 -- A capability is scoped to one connection AND one exact Shopify topic.
 -- The unique digest prevents accidental cross-connection/topic reuse.
@@ -219,8 +219,8 @@ begin
   end if;
 
   -- Hold a row lock through durable ingestion so disconnect/revocation cannot
-  -- race between identity resolution and event persistence. The token hash
-  -- has a unique index, so this resolves at most one connection.
+  -- race between identity resolution and event persistence. The topic-scoped
+  -- capability digest is globally unique, so this resolves at most one connection.
   select sc.id, sc.tenant_id
     into v_connection_id, v_tenant_id
     from henvalt.shopify_connections sc
