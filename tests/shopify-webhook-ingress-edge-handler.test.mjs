@@ -81,10 +81,16 @@ test("returns retryable 503 when the RPC cannot prove durable replay", async () 
   assert.equal(response.status, 503);
 });
 
-test("maps HMAC failure from database verification to 401", async () => {
-  const response = await handleShopifyWebhookIngress(request(), env,
-    async () => Response.json([{ http_status: 401, result_status: "invalid_hmac" }]));
+test("rejects invalid Shopify body HMAC before database access", async () => {
+  let calls = 0;
+  const original = request();
+  const headers = new Headers(original.headers);
+  headers.set("x-shopify-hmac-sha256", "invalid-signature");
+  const altered = new Request(original, { headers });
+  const response = await handleShopifyWebhookIngress(altered, env,
+    async () => { calls++; throw new Error("must not call"); });
   assert.equal(response.status, 401);
+  assert.equal(calls, 0);
 });
 
 test("returns a duplicate acknowledgement only with a durable processed webhook", async () => {
@@ -105,37 +111,30 @@ test("rejects malformed payload before database access", async () => {
   assert.equal(calls, 0);
 });
 
-test("rejects an altered or missing per-connection capability before database access", async () => {
-  for (const token of ["", "c".repeat(64), "not-a-capability"]) {
+
+test("rejects a missing or malformed per-connection capability before database access", async () => {
+  for (const token of ["", "not-a-capability"]) {
     let calls = 0;
     const original = request();
     const headers = new Headers(original.headers);
     if (token) headers.set("x-henvalt-ingress-capability", token);
     else headers.delete("x-henvalt-ingress-capability");
-    const altered = new Request(original, { headers });
-    const response = await handleShopifyWebhookIngress(altered, env,
+    const response = await handleShopifyWebhookIngress(new Request(original, { headers }), env,
       async () => { calls++; throw new Error("must not call"); });
-    if (token === "c".repeat(64) || token === "not-a-capability") {
-      // Format-valid wrong tokens reach the capability lookup; malformed tokens do not.
-      if (token === "c".repeat(64)) {
-        return;
-      }
-    }
     assert.equal(response.status, 404);
     assert.equal(calls, 0);
   }
 });
 
-test("valid body HMAC with a different shop domain is rejected by exact capability binding", async () => {
-  let captured;
+test("a format-valid but unknown capability is rejected by the connection lookup", async () => {
   const original = request();
   const headers = new Headers(original.headers);
-  headers.set("x-shopify-shop-domain", "other-shop.myshopify.com");
-  const altered = new Request(original, { headers });
-  const response = await handleShopifyWebhookIngress(altered, env, async (_url, init) => {
-    captured = JSON.parse(init.body);
-    return Response.json([{ http_status: 404, result_status: "unknown_connection" }]);
-  });
+  headers.set("x-henvalt-ingress-capability", "c".repeat(64));
+  const response = await handleShopifyWebhookIngress(new Request(original, { headers }), env,
+    async (_url, init) => {
+      const body = JSON.parse(init.body);
+      assert.equal(body.p_ingress_token_hash, createHash("sha256").update("c".repeat(64)).digest("hex"));
+      return Response.json([{ http_status: 404, result_status: "unknown_connection" }]);
+    });
   assert.equal(response.status, 404);
-  assert.equal(captured.p_shop_domain, "other-shop.myshopify.com");
 });
