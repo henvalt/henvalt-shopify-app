@@ -11,6 +11,7 @@ on:
       - "tests/candidate-per-connection-webhook-capability.test.mjs"
       - "tests/candidate-per-connection-webhook-capability-bootstrap.sql"
       - "tests/candidate-per-connection-webhook-capability.pg.sql"
+      - "tests/candidate-webhook-body-fingerprint-concurrency.sh"
       - ".github/workflows/candidate-per-connection-webhook-capability.yml"
   workflow_dispatch:
 permissions:
@@ -52,3 +53,10 @@ jobs:
           psql -h localhost -U postgres -d henvalt_capability_test -v ON_ERROR_STOP=1 -f tests/candidate-per-connection-webhook-capability-bootstrap.sql
           psql -h localhost -U postgres -d henvalt_capability_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261205120000_per_connection_shopify_webhook_capability.sql
           psql -h localhost -U postgres -d henvalt_capability_test -v ON_ERROR_STOP=1 -f tests/candidate-per-connection-webhook-capability.pg.sql
+      - name: Exercise concurrent exact-body replay deliveries
+        env:
+          PGPASSWORD: postgres
+          PGHOST: localhost
+          PGUSER: postgres
+          PGDATABASE: henvalt_capability_test
+        run: bash tests/candidate-webhook-body-fingerprint-concurrency.sh
