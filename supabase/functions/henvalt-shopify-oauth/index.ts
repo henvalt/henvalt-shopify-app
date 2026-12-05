@@ -457,6 +457,20 @@ Deno.serve(async (req: Request) => {
       if (!verification.verified && !result.error) result.error = verification.reason;
     }
     const allWebhooksRegistered=results.length===specs.length&&results.every(x=>x.ok===true&&x.verified===true);
+    // The staging URL contains a bearer capability. Never persist it in audit
+    // records, logs, or merchant-visible diagnostics; retain only a redacted
+    // destination for support.
+    const auditDestination = (() => {
+      try {
+        const parsed = new URL(webhookUri);
+        const safePath = IS_STAGING_SUPABASE
+          ? parsed.pathname.replace(/\/[0-9a-f]{64}$/, "/[CAPABILITY_REDACTED]")
+          : parsed.pathname;
+        return parsed.origin + safePath;
+      } catch {
+        return "[DESTINATION_UNAVAILABLE]";
+      }
+    })();
     // Store per-topic verification for support and dashboard diagnostics.
     const webhookAudit = await db("/rest/v1/audit_log", {
       method: "POST",
@@ -470,7 +484,7 @@ Deno.serve(async (req: Request) => {
         actor_reference: "henvalt-shopify-oauth",
         payload: {
           shop_domain: shop,
-          destination: webhookUri,
+          destination: auditDestination,
           all_registered: allWebhooksRegistered,
           verified_count: results.filter((item) => item.ok === true && item.verified === true).length,
           expected_count: specs.length,
