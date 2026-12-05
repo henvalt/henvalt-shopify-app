@@ -41,7 +41,14 @@ create table if not exists henvalt.shopify_webhook_ingress_capabilities (
     'checkouts/update','carts/create','carts/update',
     'customers_email_marketing_consent/update','app/uninstalled'
   )),
-  token_hash text not null check (token_hash ~ '^[0-9a-f]{64}
+  token_hash text not null check (token_hash ~ '^[0-9a-f]{64}$'),
+  created_at timestamptz not null default now(),
+  rotated_at timestamptz not null default now(),
+  primary key (shopify_connection_id, topic),
+  unique (token_hash)
+);
+
+revoke all on table henvalt.shopify_webhook_ingress_capabilities from public, anon, authenticated, service_role;
 
 -- Keep table UPDATE privileges unchanged; OAuth rotates the digest through
 -- this narrow service-role-only function instead of a direct PostgREST PATCH.
