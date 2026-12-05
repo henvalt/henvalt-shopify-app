@@ -401,7 +401,7 @@ Deno.serve(async (req: Request) => {
       for (const spec of specs) {
         const topicCapability = await hmacHex(
           SHOPIFY_API_SECRET,
-          `henvalt:shopify-webhook-ingress:v2:${connectionId}:${spec.topic}`,
+          `henvalt:shopify-webhook-ingress:v3:${connectionId}:${spec.topic}:${stateHash}`,
         );
         webhookUris.set(spec.topic, webhookUri + "/" + topicCapability);
       }
