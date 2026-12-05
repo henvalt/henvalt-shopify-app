@@ -200,7 +200,7 @@ function buildNodes(manifest, normalizerSource) {
   return n;
 }
 
-export function buildRecoveryCandidate(source, manifest, normalizerSource) {
+export function buildRecoveryCandidate(source, manifest, normalizerSource, options = {}) {
   if (!source || !Array.isArray(source.nodes) || !source.connections) throw new Error("Invalid source workflow");
   if (source.id !== manifest.target.workflow_id || source.nodes.length !== manifest.target.baseline_node_count) throw new Error("Source workflow does not match pinned recovery baseline");
   if (source.activeVersionId !== manifest.target.inspected_active_version) throw new Error("Active recovery version mismatch; re-audit before building");
@@ -218,7 +218,11 @@ export function buildRecoveryCandidate(source, manifest, normalizerSource) {
   workflow.settings = { ...(workflow.settings || {}), availableInMCP: false };
   const deliveryCall = workflow.nodes.find((node) => node.name === "Call HENVALT_DELIVERY");
   if (!deliveryCall || !deliveryCall.parameters?.workflowId) throw new Error("Existing delivery subworkflow call is missing");
-  deliveryCall.parameters.workflowId.value = "00000000-0000-4000-8000-999999999998";
+  const deliveryWorkflowId = options.deliveryWorkflowId || "00000000-0000-4000-8000-999999999996";
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(deliveryWorkflowId)) {
+    throw new Error("Delivery candidate workflow ID must be a UUID");
+  }
+  deliveryCall.parameters.workflowId.value = deliveryWorkflowId;
   workflow.nodes = workflow.nodes.map((node) => {
     const clean = { ...node };
     delete clean.credentials;
