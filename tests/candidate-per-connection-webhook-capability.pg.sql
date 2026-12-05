@@ -173,15 +173,15 @@ begin
     raise exception 'same body on a different connection was incorrectly suppressed';
   end if;
 
-  -- New OAuth capability is accepted alongside the previous one during
-  -- destination migration. Old is retired only after explicit verification.
+  -- New capability overlaps the previous one until destinations verify.
+  -- The same exact body remains deduped across both capability hashes.
   if henvalt.set_shopify_webhook_ingress_capability_v1(
     'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     '11111111-1111-4111-8111-111111111111',
     'orders/create',
     repeat('e',64)
   ) is not true then
-    raise exception 'capability epoch rotation failed';
+    raise exception 'capability rotation failed';
   end if;
   if (select count(*) from henvalt.shopify_webhook_ingress_capabilities
        where shopify_connection_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
@@ -211,11 +211,11 @@ begin
     raise exception 'retired old capability remained accepted';
   end if;
   select * into v_result from henvalt.receive_shopify_webhook_capability_v1(
-    repeat('e',64),'alpha.myshopify.com','orders/create','delivery-new-epoch',
+    repeat('e',64),'alpha.myshopify.com','orders/create','delivery-new-capability-same-body',
     'eyJpZCI6MX0=','{"id":1}'::jsonb,'{}'::jsonb
   );
-  if v_result.http_status <> 200 or v_result.result_status <> 'accepted' then
-    raise exception 'new OAuth capability epoch did not reset replay namespace';
+  if v_result.http_status <> 200 or v_result.result_status <> 'duplicate' then
+    raise exception 'capability rotation bypassed connection/topic body fingerprint';
   end if;
 
   begin
