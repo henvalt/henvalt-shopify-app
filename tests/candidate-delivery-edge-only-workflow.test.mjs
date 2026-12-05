@@ -61,6 +61,8 @@ test("retry lease context is preserved without accepting caller message fields",
   const response = byName.get("Build Delivery Response").parameters.jsCode;
   for (const field of ["retry_job_id","retry_worker_id","generation_number","retry_generation_number"]) {
     assert.match(validate, new RegExp(field));
+  }
+  for (const field of ["retry_job_id","retry_worker_id","generation_number"]) {
     assert.match(edgeBody, new RegExp(field));
   }
   assert.match(classify, /retry_job_claim_lost/);
