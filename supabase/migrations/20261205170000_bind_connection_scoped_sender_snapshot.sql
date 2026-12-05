@@ -628,18 +628,26 @@ BEGIN
          JOIN henvalt.customers c
            ON c.id = o.customer_id
           AND c.tenant_id = o.tenant_id
+          AND c.shopify_connection_id = dr.shopify_connection_id
          JOIN henvalt.recovery_interventions ri
            ON ri.id = dr.intervention_id
           AND ri.tenant_id = dr.tenant_id
+          AND ri.shopify_connection_id = dr.shopify_connection_id
           AND ri.opportunity_id = o.id
          JOIN henvalt.recovery_sequences rs
            ON rs.id = dr.recovery_id
           AND rs.tenant_id = dr.tenant_id
+          AND rs.shopify_connection_id = dr.shopify_connection_id
           AND rs.opportunity_id = o.id
          JOIN henvalt.tenants t
            ON t.id = dr.tenant_id
+          JOIN henvalt.shopify_connections active_sc
+            ON active_sc.id = dr.shopify_connection_id
+           AND active_sc.tenant_id = dr.tenant_id
+           AND active_sc.active IS TRUE
         WHERE o.id = dr.opportunity_id
           AND o.tenant_id = dr.tenant_id
+           AND o.shopify_connection_id = dr.shopify_connection_id
           AND o.status = 'ELIGIBLE'
           AND COALESCE((henvalt.evaluate_opportunity_communication_eligibility(dr.tenant_id, o.id)->>'allowed')::boolean, false)
           AND lower(COALESCE(c.email, '')) = lower(dr.recipient_reference)
@@ -688,7 +696,8 @@ AND (
                 AND EXISTS (
                   SELECT 1
                     FROM henvalt.shopify_connections sc
-                   WHERE sc.tenant_id = o.tenant_id
+                   WHERE sc.id = dr.shopify_connection_id
+                      AND sc.tenant_id = o.tenant_id
                      AND lower(sc.shop_domain) = lower(o.metadata->>'shop_domain')
                      AND sc.active IS TRUE
                 )
@@ -705,7 +714,8 @@ AND (
                 AND EXISTS (
                   SELECT 1
                     FROM henvalt.shopify_connections sc
-                   WHERE sc.tenant_id = o.tenant_id
+                   WHERE sc.id = dr.shopify_connection_id
+                      AND sc.tenant_id = o.tenant_id
                      AND lower(sc.shop_domain) = lower(o.metadata->>'shop_domain')
                      AND sc.active IS TRUE
                 )
@@ -740,7 +750,8 @@ AND (
                   SELECT 1
                     FROM henvalt.checkouts ck
                     JOIN henvalt.shopify_connections sc
-                      ON sc.tenant_id = ck.tenant_id
+                      ON sc.id = dr.shopify_connection_id
+                      AND sc.tenant_id = ck.tenant_id
                      AND lower(sc.shop_domain) = lower(COALESCE(ck.metadata->>'shop_domain', ''))
                      AND sc.active IS TRUE
                    WHERE ck.id = o.checkout_id
