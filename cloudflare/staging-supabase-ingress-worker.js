@@ -48,9 +48,11 @@ export async function handleStagingSupabaseIngress(request, env, fetchImpl = fet
     }, { headers: { "cache-control": "no-store" } });
   }
   if (request.method === "OPTIONS") return new Response(null, { status: 204 });
-  if (request.method !== "POST" || url.pathname !== "/shopify/webhooks") {
+  const capabilityMatch = url.pathname.match(/^\/shopify\/webhooks\/([0-9a-f]{64})$/);
+  if (request.method !== "POST" || !capabilityMatch) {
     return Response.json({ error: "not_found" }, { status: 404 });
   }
+  const ingressCapability = capabilityMatch[1];
   if (!isConfigured) return Response.json({ error: "staging_ingress_configuration_missing" }, { status: 503 });
 
   const shop = (request.headers.get("x-shopify-shop-domain") || "").toLowerCase();
@@ -76,6 +78,7 @@ export async function handleStagingSupabaseIngress(request, env, fetchImpl = fet
 
   const headers = new Headers({
     authorization: `Bearer ${env.HENVALT_INGRESS_SHARED_SECRET}`,
+    "x-henvalt-ingress-capability": ingressCapability,
     "content-type": request.headers.get("content-type") || "application/json",
   });
   for (const name of [
@@ -106,8 +109,8 @@ export async function handleStagingSupabaseIngress(request, env, fetchImpl = fet
     if (upstream.status === 401 && upstreamError === "invalid_hmac") {
       return Response.json({ error: "invalid_hmac" }, { status: 401 });
     }
-    if (upstream.status === 404 && upstreamError === "unknown_tenant") {
-      return Response.json({ error: "unknown_tenant" }, { status: 404 });
+    if (upstream.status === 404 && upstreamError === "unknown_connection") {
+      return Response.json({ error: "unknown_connection" }, { status: 404 });
     }
     if (upstream.status === 422 && upstreamError === "malformed_event") {
       return Response.json({ error: "malformed_event" }, { status: 422 });

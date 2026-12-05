@@ -8,6 +8,13 @@ const SHOPIFY_API_KEY = Deno.env.get("SHOPIFY_API_KEY") ?? "";
 const SHOPIFY_API_SECRET = Deno.env.get("SHOPIFY_API_SECRET") ?? "";
 const SHOPIFY_REDIRECT_URI = Deno.env.get("SHOPIFY_REDIRECT_URI") ?? "";
 const HENVALT_DASHBOARD_URL = Deno.env.get("HENVALT_DASHBOARD_URL") ?? "";
+const IS_STAGING_SUPABASE = (() => {
+  try {
+    return new URL(SUPABASE_URL).hostname === "xidhtmrfvsgfmyltjuja.supabase.co";
+  } catch {
+    return false;
+  }
+})();
 const IS_NON_PRODUCTION_SUPABASE = (() => {
   try {
     return new URL(SUPABASE_URL).hostname !== "ocyplckdojdubyrsxcxa.supabase.co";
@@ -49,6 +56,7 @@ async function sha256(value: string): Promise<string> {
   const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
   return [...bytes].map(v => v.toString(16).padStart(2, "0")).join("");
 }
+
 async function db(path: string, init: RequestInit = {}, schema = "henvalt"): Promise<Response> {
   return fetch(SUPABASE_URL + path, {
     ...init,
@@ -346,16 +354,80 @@ Deno.serve(async (req: Request) => {
       pixelActivation = { activated: false, error: "REQUIRED_PIXEL_SCOPES_MISSING" };
     }
 
-    // Registration is intentionally explicit and checked; never silently mark it successful.
-    const webhookUri = OAUTH_INFRASTRUCTURE.webhookUri;
+    // Registration is explicit and checked; never silently mark it successful.
     const specs = SHOPIFY_WEBHOOK_SPECS;
-    const results: Array<Record<string, unknown>> = [];
     async function gql(query:string,variables:Record<string,unknown>={}) {
       const res=await fetch(`https://${shop}/admin/api/2026-10/graphql.json`,{method:"POST",headers:{"x-shopify-access-token":accessToken,"content-type":"application/json",accept:"application/json"},body:JSON.stringify({query,variables})});
       const d=await res.json().catch(()=>({}));
       if(!res.ok||d.errors?.length) throw new Error("graphql_failed");
       return d.data;
     }
+
+    // This candidate capability route is staging-only. Production retains its
+    // existing ingress URI until its own Worker/Edge Function and migration
+    // chain have a separately reviewed release.
+    const webhookUri = OAUTH_INFRASTRUCTURE.webhookUri ?? "";
+    const webhookUris = new Map<string, string>();
+    if (IS_STAGING_SUPABASE) {
+      if (!tenantId || !connectionId) return json(503, { error: "shopify_connection_identity_missing" });
+
+      // Every topic receives a distinct capability. The topic is part of the
+      // HMAC derivation, so a valid capability for one topic cannot authorize
+      // a request whose X-Shopify-Topic header has been changed.
+      for (const spec of specs) {
+        const topicCapability = await hmacHex(
+          SHOPIFY_API_SECRET,
+          `henvalt:shopify-webhook-ingress:v2:${connectionId}:${spec.topic}`,
+        );
+        webhookUris.set(spec.topic, webhookUri + "/" + topicCapability);
+      }
+
+      // Preflight ALL existing subscriptions before changing any stored hash.
+      // Do not rotate capabilities while Shopify still points to old URLs.
+      let existingNodes: any[] = [];
+      try {
+        existingNodes = (await gql("query { webhookSubscriptions(first:100) { nodes { id topic uri } }")).webhookSubscriptions?.nodes ?? [];
+      } catch {
+        return json(503, { error: "existing_webhook_subscriptions_unavailable" });
+      }
+      for (const spec of specs) {
+        const sameTopic = existingNodes.filter((item: any) => item.topic === spec.gql);
+        const expectedUri = webhookUris.get(spec.topic)!;
+        if (sameTopic.length > 1 ||
+            (sameTopic.length === 1 && sameTopic[0].uri !== expectedUri)) {
+          return json(409, { error: "existing_webhook_destination_requires_safe_rotation" });
+        }
+      }
+
+      // Persist each topic digest only after the entire subscription preflight.
+      for (const spec of specs) {
+        const topicCapability = webhookUris.get(spec.topic)!.split("/").pop()!;
+        const topicCapabilityHash = await sha256(topicCapability);
+        const capabilityStored = await db(
+          "/rest/v1/rpc/set_shopify_webhook_ingress_capability_v1",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              p_connection_id: connectionId,
+              p_tenant_id: tenantId,
+              p_topic: spec.topic,
+              p_token_hash: topicCapabilityHash,
+            }),
+          },
+        );
+        const capabilityPersisted = capabilityStored.ok
+          ? await capabilityStored.json().catch(() => false)
+          : false;
+        if (capabilityPersisted !== true) {
+          console.error("Per-topic webhook capability persistence failed", capabilityStored.status, spec.topic);
+          return json(503, { error: "webhook_capability_persistence_failed" });
+        }
+      }
+    } else {
+      for (const spec of specs) webhookUris.set(spec.topic, webhookUri);
+    }
+
+    const results: Array<Record<string, unknown>> = [];
     for (const spec of specs) {
       try {
         const nodes = (await gql("query { webhookSubscriptions(first:100) { nodes { id topic uri } }")).webhookSubscriptions?.nodes ?? [];
@@ -364,14 +436,15 @@ Deno.serve(async (req: Request) => {
           results.push({ topic: spec.topic, ok: false, error: "duplicate_topic_subscriptions" });
           continue;
         }
-        if (sameTopic.length === 1 && sameTopic[0].uri !== webhookUri) {
+        const expectedUri = webhookUris.get(spec.topic) ?? webhookUri;
+        if (sameTopic.length === 1 && sameTopic[0].uri !== expectedUri) {
           // Do not silently create a second destination while the old subscription
           // may still deliver to production or another ingress.
           results.push({ topic: spec.topic, ok: false, error: "existing_subscription_destination_mismatch" });
           continue;
         }
         if (sameTopic.length === 0) {
-          const d = await gql("mutation CreateWebhook($topic: WebhookSubscriptionTopic!, $input: WebhookSubscriptionInput!) { webhookSubscriptionCreate(topic:$topic,webhookSubscription:$input) { userErrors { message } webhookSubscription { id topic uri } } }", { topic: spec.gql, input: { uri: webhookUri, format: "JSON" } });
+          const d = await gql("mutation CreateWebhook($topic: WebhookSubscriptionTopic!, $input: WebhookSubscriptionInput!) { webhookSubscriptionCreate(topic:$topic,webhookSubscription:$input) { userErrors { message } webhookSubscription { id topic uri } } }", { topic: spec.gql, input: { uri: expectedUri, format: "JSON" } });
           const p = d.webhookSubscriptionCreate;
           if (p?.userErrors?.length || !p?.webhookSubscription?.id) {
             results.push({ topic: spec.topic, ok: false, error: (p?.userErrors ?? []).map((e: any) => e.message).join("; ") || "not_created" });
@@ -390,7 +463,7 @@ Deno.serve(async (req: Request) => {
     for (const result of results) {
       const webhookSpec = specs.find((item) => item.topic === result.topic);
       const verification = webhookSpec
-        ? verifyWebhookDestination(finalNodes, webhookSpec.gql, webhookUri)
+        ? verifyWebhookDestination(finalNodes, webhookSpec.gql, webhookUris.get(webhookSpec.topic) ?? webhookUri)
         : { verified: false, reason: "WEBHOOK_SPEC_MISSING", id: null };
       result.verified = verification.verified;
       result.ok = result.ok === true && verification.verified;
@@ -398,6 +471,20 @@ Deno.serve(async (req: Request) => {
       if (!verification.verified && !result.error) result.error = verification.reason;
     }
     const allWebhooksRegistered=results.length===specs.length&&results.every(x=>x.ok===true&&x.verified===true);
+    // The staging URL contains a bearer capability. Never persist it in audit
+    // records, logs, or merchant-visible diagnostics; retain only a redacted
+    // destination for support.
+    const auditDestination = (() => {
+      try {
+        const parsed = new URL(webhookUri);
+        const safePath = IS_STAGING_SUPABASE
+          ? parsed.pathname.replace(/\/[0-9a-f]{64}$/, "/[CAPABILITY_REDACTED]")
+          : parsed.pathname;
+        return parsed.origin + safePath;
+      } catch {
+        return "[DESTINATION_UNAVAILABLE]";
+      }
+    })();
     // Store per-topic verification for support and dashboard diagnostics.
     const webhookAudit = await db("/rest/v1/audit_log", {
       method: "POST",
@@ -411,7 +498,7 @@ Deno.serve(async (req: Request) => {
         actor_reference: "henvalt-shopify-oauth",
         payload: {
           shop_domain: shop,
-          destination: webhookUri,
+          destination: auditDestination,
           all_registered: allWebhooksRegistered,
           verified_count: results.filter((item) => item.ok === true && item.verified === true).length,
           expected_count: specs.length,

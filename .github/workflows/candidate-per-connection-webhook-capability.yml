@@ -1,0 +1,54 @@
+name: Candidate per-connection Shopify webhook capability
+on:
+  pull_request:
+    paths:
+      - "supabase/migrations/20261205120000_per_connection_shopify_webhook_capability.sql"
+      - "supabase/functions/henvalt-shopify-webhook-ingress/**"
+      - "supabase/functions/henvalt-shopify-oauth/**"
+      - "cloudflare/staging-supabase-ingress-worker.js"
+      - "tests/shopify-webhook-ingress-edge-handler.test.mjs"
+      - "tests/staging-supabase-ingress-worker.test.mjs"
+      - "tests/candidate-per-connection-webhook-capability.test.mjs"
+      - "tests/candidate-per-connection-webhook-capability-bootstrap.sql"
+      - "tests/candidate-per-connection-webhook-capability.pg.sql"
+      - ".github/workflows/candidate-per-connection-webhook-capability.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  capability-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Static capability contract
+        run: node --test tests/candidate-per-connection-webhook-capability.test.mjs
+      - name: Edge and Worker adversarial handler tests
+        run: node --test tests/shopify-webhook-ingress-edge-handler.test.mjs tests/staging-supabase-ingress-worker.test.mjs
+
+  postgres-17-capability-acceptance:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: henvalt_capability_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d henvalt_capability_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply isolated schema and candidate migration
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d henvalt_capability_test -v ON_ERROR_STOP=1 -f tests/candidate-per-connection-webhook-capability-bootstrap.sql
+          psql -h localhost -U postgres -d henvalt_capability_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261205120000_per_connection_shopify_webhook_capability.sql
+          psql -h localhost -U postgres -d henvalt_capability_test -v ON_ERROR_STOP=1 -f tests/candidate-per-connection-webhook-capability.pg.sql

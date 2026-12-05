@@ -18,7 +18,9 @@ function configured(env) {
       typeof env.SUPABASE_SERVICE_ROLE_KEY === "string" &&
       env.SUPABASE_SERVICE_ROLE_KEY.length > 40 &&
       typeof env.HENVALT_INGRESS_SHARED_SECRET === "string" &&
-      env.HENVALT_INGRESS_SHARED_SECRET.length >= 32;
+      env.HENVALT_INGRESS_SHARED_SECRET.length >= 32 &&
+      typeof env.SHOPIFY_API_SECRET === "string" &&
+      env.SHOPIFY_API_SECRET.length >= 16;
   } catch {
     return false;
   }
@@ -31,6 +33,17 @@ function constantTimeEqual(a, b) {
   let diff = 0;
   for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
   return diff === 0;
+}
+
+async function verifyShopifyHmac(raw, supplied, secret) {
+  if (!/^[A-Za-z0-9+/]{43}=$/.test(supplied)) return false;
+  const key = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
+  );
+  const digest = new Uint8Array(await crypto.subtle.sign("HMAC", key, raw));
+  let binary = "";
+  for (const byte of digest) binary += String.fromCharCode(byte);
+  return constantTimeEqual(btoa(binary), supplied);
 }
 
 async function readLimited(request, limit) {
@@ -81,6 +94,10 @@ export async function handleShopifyWebhookIngress(request, env, fetchImpl = fetc
     return json(401, { error: "unauthorized_ingress_worker" });
   }
 
+  const ingressCapability = request.headers.get("x-henvalt-ingress-capability") || "";
+  if (!/^[0-9a-f]{64}$/.test(ingressCapability)) {
+    return json(404, { error: "unknown_connection" });
+  }
   const shop = (request.headers.get("x-shopify-shop-domain") || "").toLowerCase();
   const topic = (request.headers.get("x-shopify-topic") || "").toLowerCase();
   const hmac = request.headers.get("x-shopify-hmac-sha256") || "";
@@ -94,6 +111,9 @@ export async function handleShopifyWebhookIngress(request, env, fetchImpl = fetc
   if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) return json(413, { error: "body_too_large" });
   const raw = await readLimited(request, MAX_BODY_BYTES);
   if (raw === null) return json(413, { error: "body_too_large" });
+  if (!await verifyShopifyHmac(raw, hmac, env.SHOPIFY_API_SECRET)) {
+    return json(401, { error: "invalid_hmac" });
+  }
 
   let payload;
   try {
@@ -103,6 +123,10 @@ export async function handleShopifyWebhookIngress(request, env, fetchImpl = fetc
   }
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return json(422, { error: "malformed_event" });
 
+  const capabilityBytes = new Uint8Array(await crypto.subtle.digest(
+    "SHA-256", new TextEncoder().encode(ingressCapability),
+  ));
+  const ingressTokenHash = [...capabilityBytes].map((value) => value.toString(16).padStart(2, "0")).join("");
   const metadata = {};
   for (const [header, key] of [
     ["x-shopify-event-id", "shopify_event_id"],
@@ -115,7 +139,7 @@ export async function handleShopifyWebhookIngress(request, env, fetchImpl = fetc
 
   let upstream;
   try {
-    upstream = await fetchImpl(`${env.SUPABASE_URL}/rest/v1/rpc/receive_shopify_webhook_v1`, {
+    upstream = await fetchImpl(`${env.SUPABASE_URL}/rest/v1/rpc/receive_shopify_webhook_capability_v1`, {
       method: "POST",
       headers: {
         apikey: env.SUPABASE_SERVICE_ROLE_KEY,
@@ -125,10 +149,10 @@ export async function handleShopifyWebhookIngress(request, env, fetchImpl = fetc
         "content-profile": "henvalt",
       },
       body: JSON.stringify({
+        p_ingress_token_hash: ingressTokenHash,
         p_shop_domain: shop,
         p_topic: topic,
         p_delivery_id: deliveryId,
-        p_hmac: hmac,
         p_raw_body_base64: base64(raw),
         p_payload: payload,
         p_metadata: metadata,
@@ -146,7 +170,7 @@ export async function handleShopifyWebhookIngress(request, env, fetchImpl = fetc
   const row = Array.isArray(rows) ? rows[0] : null;
   if (!row || !Number.isInteger(row.http_status)) return json(503, { error: "durable_ingest_ack_invalid" });
   if (row.http_status === 401) return json(401, { error: "invalid_hmac" });
-  if (row.http_status === 404) return json(404, { error: "unknown_tenant" });
+  if (row.http_status === 404) return json(404, { error: "unknown_connection" });
   if (row.http_status === 422) return json(422, { error: "malformed_event" });
   if (row.http_status !== 200 || !UUID_RE.test(String(row.webhook_id || ""))) {
     return json(503, { error: "durable_ingest_not_confirmed" });
