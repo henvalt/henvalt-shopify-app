@@ -125,7 +125,6 @@ BEGIN
           AND sender_profile_version IS NOT NULL AND sender_profile_version > 0
           AND sender_envelope_sha256 IS NOT NULL
           AND sender_envelope_sha256 ~ '^[0-9a-f]{64}$')
-         AND sender_envelope_sha256 ~ '^[0-9a-f]{64}$')
       ) NOT VALID;
   END IF;
 END
