@@ -8,11 +8,11 @@ const edge = readFileSync(new URL("../supabase/functions/henvalt-shopify-webhook
 const worker = readFileSync(new URL("../cloudflare/staging-supabase-ingress-worker.js", import.meta.url), "utf8");
 
 test("connection capability hashes are unique, format constrained and never stored as plaintext", () => {
-  assert.match(migration, /webhook_ingress_token_hash text/);
-  assert.ok(migration.includes("webhook_ingress_token_hash ~ '^[0-9a-f]{64}$'"));
-  assert.match(migration, /unique index[\s\S]*?webhook_ingress_token_hash_uidx/i);
+  assert.match(migration, /token_hash text not null check/);
+  assert.match(migration, /unique \\(token_hash\\)/);
+  assert.match(migration, /shopify_webhook_ingress_capabilities/);
   assert.match(oauth, /henvalt:shopify-webhook-ingress:v2:/);
-  assert.match(oauth, /await sha256\(ingressCapability\)/);
+  assert.match(oauth, /await sha256\(topicCapability\)/);
   assert.match(oauth, /set_shopify_webhook_ingress_capability_v1/);
   assert.match(oauth, /p_token_hash: topicCapabilityHash/);
   assert.ok(migration.includes("revoke all on function henvalt.set_shopify_webhook_ingress_capability_v1"));
