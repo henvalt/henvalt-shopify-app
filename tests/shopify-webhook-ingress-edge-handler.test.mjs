@@ -1,13 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 import { handleShopifyWebhookIngress } from "../supabase/functions/henvalt-shopify-webhook-ingress/handler.mjs";
 
 const shared = "staging-ingress-shared-secret-".padEnd(48, "x");
 const service = "staging-service-role-key-".padEnd(60, "y");
+const shopifySecret = "staging-shopify-app-secret"; 
+const capability = "a".repeat(64);
 const env = {
   SUPABASE_URL: "https://xidhtmrfvsgfmyltjuja.supabase.co",
   SUPABASE_SERVICE_ROLE_KEY: service,
   HENVALT_INGRESS_SHARED_SECRET: shared,
+  SHOPIFY_API_SECRET: shopifySecret,
   HENVALT_STAGE_NO_SEND: "true",
 };
 const webhookId = "123e4567-e89b-42d3-a456-426614174000";
@@ -20,7 +24,8 @@ function request(body = '{"id":42}', authorization = "Bearer " + shared) {
       "content-type": "application/json",
       "x-shopify-shop-domain": "fixture-shop.myshopify.com",
       "x-shopify-topic": "checkouts/update",
-      "x-shopify-hmac-sha256": "shopify-hmac",
+      "x-shopify-hmac-sha256": createHmac("sha256", shopifySecret).update(body).digest("base64"),
+      "x-henvalt-ingress-capability": capability,
       "x-shopify-webhook-id": "fixture-delivery",
       "x-shopify-event-id": "fixture-event",
     },
@@ -55,12 +60,13 @@ test("calls only the service-role-only durable ingress RPC and maps confirmed ac
     }]);
   });
   assert.equal(response.status, 200);
-  assert.equal(captured.url, env.SUPABASE_URL + "/rest/v1/rpc/receive_shopify_webhook_v1");
+  assert.equal(captured.url, env.SUPABASE_URL + "/rest/v1/rpc/receive_shopify_webhook_capability_v1");
   assert.equal(captured.init.headers.authorization, "Bearer " + service);
   assert.equal(captured.init.headers["content-profile"], "henvalt");
   assert.equal(atob(captured.body.p_raw_body_base64), raw);
   assert.deepEqual(captured.body.p_payload, { id: 42 });
-  assert.equal(captured.body.p_hmac, "shopify-hmac");
+  assert.equal(captured.body.p_ingress_token_hash.length, 64);
+  assert.notEqual(captured.body.p_ingress_token_hash, capability);
   assert.equal(captured.body.p_metadata.shopify_event_id, "fixture-event");
   const ack = await response.json();
   assert.equal(ack.replay_job_id, replayId);
