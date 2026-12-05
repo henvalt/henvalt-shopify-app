@@ -53,7 +53,8 @@ CREATE TABLE henvalt.delivery_requests(
   intervention_id uuid NOT NULL, opportunity_id uuid NOT NULL, recovery_id uuid NOT NULL,
   message_reference uuid NOT NULL, recipient_reference text NOT NULL,
   channel text NOT NULL, delivery_mode text NOT NULL, provider text NOT NULL,
-  status text NOT NULL, provider_claimed_at timestamptz
+  status text NOT NULL, provider_claimed_at timestamptz,
+  generation_number integer NOT NULL DEFAULT 1, provider_egress_started_at timestamptz
 );
 
 CREATE OR REPLACE FUNCTION henvalt.render_shopify_sender_identity_footer(uuid,text)
