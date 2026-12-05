@@ -135,7 +135,7 @@ INSERT INTO henvalt.customers(id,tenant_id,shopify_connection_id,email) VALUES
 INSERT INTO henvalt.customers(id,tenant_id,shopify_connection_id,email) VALUES
  ('22222222-2222-4222-8222-222222222222','11111111-1111-4111-8111-111111111111','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','different-buyer@example.test');
 INSERT INTO henvalt.checkouts(id,tenant_id,shopify_connection_id,customer_id,metadata) VALUES
- ('dddddddd-dddd-4ddd-8ddd-dddddddddddd','11111111-1111-4111-8111-111111111111','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','cccccccc-cccc-4ccc-8ccc-cccccccccccc','{}');
+ ('dddddddd-dddd-4ddd-8ddd-dddddddddddd','11111111-1111-4111-8111-111111111111','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','cccccccc-cccc-4ccc-8ccc-cccccccccccc','{"shop_domain":"shop-a.myshopify.com"}');
 INSERT INTO henvalt.opportunities(id,tenant_id,status,shopify_connection_id,metadata,opportunity_type,customer_id,checkout_id,created_at) VALUES
  ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee','11111111-1111-4111-8111-111111111111','ELIGIBLE','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','{"shop_domain":"shop-a.myshopify.com"}','ABANDONED_CHECKOUT','cccccccc-cccc-4ccc-8ccc-cccccccccccc','dddddddd-dddd-4ddd-8ddd-dddddddddddd',now()-interval '10 minutes');
 INSERT INTO henvalt.recovery_sequences(id,tenant_id,status,shopify_connection_id,opportunity_id) VALUES
