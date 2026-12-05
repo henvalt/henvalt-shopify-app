@@ -25,7 +25,7 @@ test("email footer rendering requires connection lineage and a complete connecti
   assert.ok(sql.includes("sp.postal_address_present IS TRUE"));
   assert.ok(sql.includes("sp.confirmed_at IS NOT NULL"));
   assert.ok(sql.includes("regexp_replace("));
-  assert.ok(!sql.includes("IF position('data-henvalt-sender-footer=\\"v1\\"' in v_html)>0 THEN"));
+  assert.ok(!sql.includes("RETURN v_html;"));
   assert.ok(sql.includes("NEW.intervention_id"));
 });
 
