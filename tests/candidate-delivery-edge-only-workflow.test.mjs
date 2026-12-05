@@ -51,3 +51,17 @@ test("classifier records pre-provider failures separately from provider outcomes
   assert.match(code, /should_record_result/);
   assert.match(code, /EDGE_TRANSPORT_AMBIGUOUS/);
 });
+
+test("retry lease context is preserved without accepting caller message fields", () => {
+  const validate = byName.get("Validate & Normalize").parameters.jsCode;
+  const edgeBody = byName.get("HENVALT Delivery Edge Function").parameters.jsonBody;
+  const classify = byName.get("Classify Result").parameters.jsCode;
+  const response = byName.get("Build Delivery Response").parameters.jsCode;
+  for (const field of ["retry_job_id","retry_worker_id","generation_number"]) {
+    assert.match(validate, new RegExp(field));
+    assert.match(edgeBody, new RegExp(field));
+  }
+  assert.match(classify, /retry_job_claim_lost/);
+  assert.match(classify, /should_record_result = false/);
+  assert.match(response, /retry_job_claim_lost/);
+});
