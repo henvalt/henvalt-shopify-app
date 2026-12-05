@@ -5,8 +5,16 @@ DO $assert$
 DECLARE d text;
 BEGIN
   d := pg_get_functiondef('henvalt.process_mailersend_inbound_reply(jsonb,text)'::regprocedure);
-  IF position('lock_recovery_graph_for_mutation(v_tenant, v_opportunity)' IN d) = 0 THEN
+  IF position('lock_recovery_graph_for_mutation(v_locked_tenant, v_locked_opportunity)' IN d) = 0 THEN
     RAISE EXCEPTION 'inbound reply graph lock call missing';
+  END IF;
+  IF position('v_locked_tenant uuid' IN d) = 0
+     OR position('v_locked_opportunity uuid' IN d) = 0 THEN
+    RAISE EXCEPTION 'captured graph lock identity declarations missing';
+  END IF;
+  IF position('v_tenant IS DISTINCT FROM v_locked_tenant' IN d) = 0
+     OR position('v_opportunity IS DISTINCT FROM v_locked_opportunity' IN d) = 0 THEN
+    RAISE EXCEPTION 'graph lock identity revalidation missing';
   END IF;
   IF position('FOR UPDATE OF cc' IN d) = 0 THEN
     RAISE EXCEPTION 'conversation revalidation row lock missing';
@@ -16,4 +24,4 @@ BEGIN
   END IF;
 END
 $assert$;
-\echo 'PASS: inbound reply migration patch applied to synthetic PostgreSQL routine fixture'
+\echo 'PASS: inbound reply migration patch and lock identity revalidation applied to synthetic PostgreSQL routine fixture'
