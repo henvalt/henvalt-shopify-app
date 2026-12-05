@@ -980,6 +980,106 @@ REVOKE ALL ON FUNCTION henvalt.mark_mailersend_provider_egress_started(uuid,uuid
 
 GRANT EXECUTE ON FUNCTION henvalt.mark_mailersend_provider_egress_started(uuid,uuid) TO service_role;
 
+CREATE OR REPLACE FUNCTION henvalt.get_mailersend_reply_to_for_delivery(p_tenant_id uuid, p_delivery_request_id uuid)
+ RETURNS text
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'henvalt', 'vault', 'extensions', 'pg_temp'
+AS $function$
+DECLARE
+  v_customer uuid;
+  v_opportunity uuid;
+  v_recovery uuid;
+  v_intervention uuid;
+  v_enabled boolean := false;
+  v_secret text;
+  v_inbound_secret text;
+  v_token text;
+  v_status text;
+BEGIN
+  SELECT c.id, op.id, rs.id, ri.id, COALESCE((t.settings->>'reply_handling_enabled')::boolean, false)
+    INTO v_customer, v_opportunity, v_recovery, v_intervention, v_enabled
+  FROM henvalt.delivery_requests dr
+  JOIN henvalt.recovery_interventions ri
+    ON ri.id = dr.intervention_id AND ri.tenant_id = dr.tenant_id AND ri.shopify_connection_id = dr.shopify_connection_id
+  JOIN henvalt.recovery_sequences rs
+    ON rs.id = dr.recovery_id AND rs.tenant_id = dr.tenant_id AND rs.shopify_connection_id = dr.shopify_connection_id
+  JOIN henvalt.opportunities op
+    ON op.id = dr.opportunity_id AND op.tenant_id = dr.tenant_id AND op.shopify_connection_id = dr.shopify_connection_id
+  JOIN henvalt.customers c
+    ON c.id = op.customer_id AND c.tenant_id = dr.tenant_id
+  JOIN henvalt.tenants t ON t.id = dr.tenant_id
+  WHERE dr.id = p_delivery_request_id
+    AND dr.tenant_id = p_tenant_id
+    AND dr.status = 'PENDING' AND dr.provider_claimed_at IS NOT NULL
+    AND dr.channel = 'EMAIL'
+    AND t.status = 'ACTIVE'
+    AND COALESCE((henvalt.evaluate_opportunity_communication_eligibility(dr.tenant_id, op.id)->>'allowed')::boolean, false);
+
+  IF NOT FOUND OR NOT v_enabled THEN
+    RETURN NULL;
+  END IF;
+
+  SELECT decrypted_secret INTO v_secret
+  FROM vault.decrypted_secrets
+  WHERE name = 'henvalt_reply_routing_token_secret'
+  LIMIT 1;
+
+  IF v_secret IS NULL OR length(v_secret) < 32 THEN
+    RAISE EXCEPTION 'HENVALT reply routing token secret is not configured';
+  END IF;
+
+  SELECT decrypted_secret INTO v_inbound_secret
+  FROM vault.decrypted_secrets
+  WHERE name = 'henvalt_mailersend_inbound_route_secret'
+  LIMIT 1;
+
+  IF v_inbound_secret IS NULL OR length(v_inbound_secret) < 32 THEN
+    RETURN NULL;
+  END IF;
+
+  v_token := encode(
+    extensions.hmac(
+      convert_to(p_tenant_id::text || ':' || p_delivery_request_id::text, 'UTF8'),
+      convert_to(v_secret, 'UTF8'),
+      'sha256'
+    ),
+    'hex'
+  );
+
+  INSERT INTO henvalt.customer_conversations (
+    tenant_id, delivery_request_id, customer_id, opportunity_id,
+    recovery_id, intervention_id, reply_token_hash
+  ) VALUES (
+    p_tenant_id, p_delivery_request_id, v_customer, v_opportunity,
+    v_recovery, v_intervention,
+    encode(extensions.digest(convert_to(v_token,'UTF8'),'sha256'),'hex')
+  )
+  ON CONFLICT (tenant_id, delivery_request_id)
+  DO UPDATE SET
+    customer_id = EXCLUDED.customer_id,
+    opportunity_id = EXCLUDED.opportunity_id,
+    recovery_id = EXCLUDED.recovery_id,
+    intervention_id = EXCLUDED.intervention_id,
+    reply_token_hash = EXCLUDED.reply_token_hash,
+    updated_at = now()
+  WHERE henvalt.customer_conversations.status NOT IN ('OPTED_OUT','CLOSED');
+
+  SELECT status INTO v_status
+  FROM henvalt.customer_conversations
+  WHERE tenant_id = p_tenant_id AND delivery_request_id = p_delivery_request_id;
+
+  IF v_status IN ('OPTED_OUT','CLOSED') THEN
+    RETURN NULL;
+  END IF;
+
+  RETURN 'reply+' || v_token || '@inbound.henvalt.com';
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION henvalt.get_mailersend_reply_to_for_delivery(uuid,uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION henvalt.get_mailersend_reply_to_for_delivery(uuid,uuid) TO service_role;
+
 CREATE OR REPLACE FUNCTION henvalt.configure_mailersend_provider(p_tenant_id uuid, p_api_token text, p_sender_email text, p_from_name text, p_reply_to text, p_domain_name text)
  RETURNS jsonb
  LANGUAGE plpgsql
