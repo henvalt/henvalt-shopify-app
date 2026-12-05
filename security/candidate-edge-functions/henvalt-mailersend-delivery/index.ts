@@ -119,7 +119,7 @@ Deno.serve(async (req: Request) => {
     const subject = authorized.subject;
     const html = authorized.html_body;
     const textBody = authorized.text_body;
-    const replyTo = authorized.reply_to;
+    let replyTo = authorized.reply_to;
     if (!validEmail(recipient) || !validEmail(sender) ||
         (replyTo != null && replyTo !== "" && !validEmail(replyTo)) ||
         typeof fromName !== "string" || fromName.trim().length < 1 || fromName.length > 120 ||
@@ -140,6 +140,18 @@ Deno.serve(async (req: Request) => {
       return json(409, { error: "tenant_provider_credential_unavailable", henvalt_delivery_stage: "pre_provider" });
     }
     apiToken = tokenValue;
+
+    // Create a per-delivery inbound reply token only after the request has
+    // passed authorization and the provider credential has been released.
+    // If reply routing is disabled, fall back to the connection sender profile.
+    const replyToResponse = await db("/rest/v1/rpc/get_mailersend_reply_to_for_delivery", {
+      method: "POST",
+      body: JSON.stringify({ p_tenant_id: tenantId, p_delivery_request_id: deliveryRequestId }),
+    });
+    if (replyToResponse.ok) {
+      const replyToValue = await replyToResponse.json().catch(() => null);
+      if (validEmail(replyToValue)) replyTo = replyToValue;
+    }
 
     const message: Record<string, unknown> = {
       from: { email: sender, name: fromName },
