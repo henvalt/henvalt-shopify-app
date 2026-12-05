@@ -31,7 +31,7 @@ CREATE TABLE henvalt.delivery_requests(
 CREATE TABLE henvalt.recovery_interventions(
  id uuid primary key, tenant_id uuid not null, status henvalt.intervention_status, channel text, scheduled_at timestamptz,
  shopify_connection_id uuid, opportunity_id uuid, sequence_id uuid, correlation_id uuid,
- sent_at timestamptz, delivered_at timestamptz, step_number integer, delivery_frozen_at timestamptz
+ sent_at timestamptz, delivered_at timestamptz, step_number integer, delivery_frozen_at timestamptz, updated_at timestamptz default now()
 );
 CREATE TABLE henvalt.recovery_sequences(
  id uuid primary key, tenant_id uuid not null, status text, shopify_connection_id uuid, opportunity_id uuid
