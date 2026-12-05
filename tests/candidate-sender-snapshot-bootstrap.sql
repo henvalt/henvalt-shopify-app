@@ -26,7 +26,7 @@ CREATE TABLE henvalt.delivery_requests(
  provider text, delivery_mode text, message_reference uuid, tracking_token text,
  shopify_connection_id uuid, updated_at timestamptz default now(),
  provider_claimed_at timestamptz, generation_number integer NOT NULL DEFAULT 1,
- provider_egress_started_at timestamptz
+ provider_egress_started_at timestamptz, provider_message_id text
 );
 CREATE TABLE henvalt.recovery_interventions(
  id uuid primary key, tenant_id uuid not null, status henvalt.intervention_status, channel text, scheduled_at timestamptz,
