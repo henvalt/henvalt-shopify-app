@@ -81,6 +81,36 @@ BEGIN
     RAISE EXCEPTION 'Authorization did not persist a PENDING immutable sender snapshot: %',row_to_json(req);
   END IF;
 
+  RAISE NOTICE 'pre-token debug: request=%, lineage=%, flow=%, checkout=%, no_order=%, no_suppression=%',
+    (SELECT status::text || '/' || channel || '/' || provider || '/' || COALESCE(provider_claimed_at::text,'null') || '/' || COALESCE(provider_egress_started_at::text,'null') FROM henvalt.delivery_requests WHERE id='16161616-1616-4616-8616-161616161616'),
+    EXISTS (
+      SELECT 1 FROM henvalt.opportunities o
+      JOIN henvalt.customers c ON c.id=o.customer_id AND c.tenant_id=o.tenant_id AND c.shopify_connection_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+      JOIN henvalt.recovery_interventions ri ON ri.id='99999999-9999-4999-8999-999999999999' AND ri.tenant_id=o.tenant_id AND ri.shopify_connection_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND ri.opportunity_id=o.id
+      JOIN henvalt.recovery_sequences rs ON rs.id='ffffffff-ffff-4fff-8fff-ffffffffffff' AND rs.tenant_id=o.tenant_id AND rs.shopify_connection_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND rs.opportunity_id=o.id
+      JOIN henvalt.tenants t ON t.id=o.tenant_id AND t.status='ACTIVE'
+      JOIN henvalt.shopify_connections sc ON sc.id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND sc.tenant_id=o.tenant_id AND sc.active IS TRUE
+      WHERE o.id='eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee' AND o.status='ELIGIBLE'
+        AND lower(c.email)='buyer@example.test' AND ri.status='SENDING' AND rs.status='ACTIVE'
+    ),
+    EXISTS (
+      SELECT 1 FROM henvalt.tenants t
+      WHERE t.id='11111111-1111-4111-8111-111111111111'
+        AND COALESCE((t.settings #>> '{henvalt_app,recoveryEnabled}')::boolean,false)
+        AND EXISTS (
+          SELECT 1 FROM jsonb_array_elements(t.settings #> '{henvalt_app,recovery,flows}') flow
+          WHERE flow->>'eventType'='abandoned_checkout' AND COALESCE((flow->>'enabled')::boolean,false)
+        )
+    ),
+    EXISTS (
+      SELECT 1 FROM henvalt.checkouts ck JOIN henvalt.shopify_connections sc
+       ON sc.id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' AND sc.tenant_id=ck.tenant_id
+      WHERE ck.id='dddddddd-dddd-4ddd-8ddd-dddddddddddd'
+        AND lower(sc.shop_domain)=lower(ck.metadata->>'shop_domain') AND sc.active IS TRUE
+    ),
+    NOT EXISTS (SELECT 1 FROM henvalt.orders WHERE tenant_id='11111111-1111-4111-8111-111111111111' AND checkout_id='dddddddd-dddd-4ddd-8ddd-dddddddddddd'),
+    NOT EXISTS (SELECT 1 FROM henvalt.email_suppressions WHERE tenant_id='11111111-1111-4111-8111-111111111111' AND active IS TRUE);
+  
   token_value := henvalt.get_mailersend_token_for_delivery_legacy_v1(
     '11111111-1111-4111-8111-111111111111',
     '16161616-1616-4616-8616-161616161616'
