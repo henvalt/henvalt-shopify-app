@@ -25,6 +25,13 @@ test("OAuth registers a connection-specific webhook destination", () => {
   assert.ok(oauth.includes('webhookUri += "/" + ingressCapability'));
 });
 
+test("OAuth audit records never persist the bearer capability path", () => {
+  assert.match(oauth, /const auditDestination = \(\(\) =>/);
+  assert.match(oauth, /CAPABILITY_REDACTED/);
+  assert.match(oauth, /destination: auditDestination/);
+  assert.doesNotMatch(oauth, /destination:\s*webhookUri/);
+});
+
 test("Worker accepts only the high-entropy path capability and forwards it privately", () => {
   assert.ok(worker.includes("capabilityMatch = url.pathname.match"));
   assert.ok(worker.includes("[0-9a-f]{64}"));
