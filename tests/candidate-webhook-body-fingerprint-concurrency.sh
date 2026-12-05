@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-: "\${PGPASSWORD:?PGPASSWORD is required}"
-PGHOST="\${PGHOST:-localhost}"
-PGPORT="\${PGPORT:-5432}"
-PGUSER="\${PGUSER:-postgres}"
-PGDATABASE="\${PGDATABASE:-henvalt_capability_test}"
+: "${PGPASSWORD:?PGPASSWORD is required}"
+PGHOST="${PGHOST:-localhost}"
+PGPORT="${PGPORT:-5432}"
+PGUSER="${PGUSER:-postgres}"
+PGDATABASE="${PGDATABASE:-henvalt_capability_test}"
 export PGHOST PGPORT PGUSER PGDATABASE PGPASSWORD
 
 tmpdir="$(mktemp -d)"
