@@ -1,0 +1,41 @@
+name: Candidate inbound reply graph lock
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/20261205100000_inbound_reply_graph_lock.sql'
+      - 'tests/candidate-inbound-reply-graph-lock.test.mjs'
+      - 'tests/inbound-reply-graph-lock-bootstrap.sql'
+      - 'tests/inbound-reply-graph-lock.pg.sql'
+      - '.github/workflows/candidate-inbound-reply-graph-lock.yml'
+permissions:
+  contents: read
+jobs:
+  static-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test tests/candidate-inbound-reply-graph-lock.test.mjs
+  postgres-migration-application:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: henvalt_inbound_lock_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d henvalt_inbound_lock_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply guarded inbound reply source patch to synthetic PostgreSQL fixture
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d henvalt_inbound_lock_test -v ON_ERROR_STOP=1 -f tests/inbound-reply-graph-lock.pg.sql
