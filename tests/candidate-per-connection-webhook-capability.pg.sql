@@ -55,17 +55,18 @@ begin
     raise exception 'service_role unexpectedly has direct table UPDATE privilege';
   end if;
   if has_function_privilege('authenticated',
-       'henvalt.set_shopify_webhook_ingress_capability_v1(uuid,uuid,text)', 'EXECUTE') then
+       'henvalt.set_shopify_webhook_ingress_capability_v1(uuid,uuid,text,text)', 'EXECUTE') then
     raise exception 'authenticated unexpectedly can execute capability persistence RPC';
   end if;
   if not has_function_privilege('service_role',
-       'henvalt.set_shopify_webhook_ingress_capability_v1(uuid,uuid,text)', 'EXECUTE') then
+       'henvalt.set_shopify_webhook_ingress_capability_v1(uuid,uuid,text,text)', 'EXECUTE') then
     raise exception 'service_role cannot execute capability persistence RPC';
   end if;
 
   if henvalt.set_shopify_webhook_ingress_capability_v1(
     'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     '11111111-1111-4111-8111-111111111111',
+    'orders/create',
     repeat('a',64)
   ) is not true then
     raise exception 'service-role capability persistence RPC rejected valid connection';
@@ -74,10 +75,20 @@ begin
   if henvalt.set_shopify_webhook_ingress_capability_v1(
     'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     '22222222-2222-4222-8222-222222222222',
+    'orders/create',
     repeat('c',64)
   ) is not false then
     raise exception 'capability persistence RPC accepted mismatched tenant';
   end if;
+  if henvalt.set_shopify_webhook_ingress_capability_v1(
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    '11111111-1111-4111-8111-111111111111',
+    'orders/paid',
+    repeat('c',64)
+  ) is not true then
+    raise exception 'second topic capability could not be provisioned';
+  end if;
+
   select * into v_result from henvalt.receive_shopify_webhook_capability_v1(
     repeat('a',64),'alpha.myshopify.com','orders/create','delivery-alpha',
     'eyJpZCI6MX0=','{"id":1}'::jsonb,'{}'::jsonb
@@ -104,6 +115,22 @@ begin
   exception when check_violation then
     null;
   end;
+
+  select * into v_result from henvalt.receive_shopify_webhook_capability_v1(
+    repeat('a',64),'alpha.myshopify.com','orders/paid','delivery-topic-tamper',
+    'eyJpZCI6NX0=','{"id":5}'::jsonb,'{}'::jsonb
+  );
+  if v_result.http_status <> 404 then
+    raise exception 'capability for orders/create authorized orders/paid topic';
+  end if;
+
+  select * into v_result from henvalt.receive_shopify_webhook_capability_v1(
+    repeat('c',64),'alpha.myshopify.com','orders/paid','delivery-paid',
+    'eyJpZCI6Nn0=','{"id":6}'::jsonb,'{}'::jsonb
+  );
+  if v_result.http_status <> 200 or v_result.result_status <> 'accepted' then
+    raise exception 'topic-matched orders/paid capability was not accepted';
+  end if;
 
   select * into v_result from henvalt.receive_shopify_webhook_capability_v1(
     repeat('a',64),'bravo.myshopify.com','orders/create','delivery-cross-store',
