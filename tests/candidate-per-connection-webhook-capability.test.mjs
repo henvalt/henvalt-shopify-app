@@ -11,18 +11,18 @@ test("connection capability hashes are unique, format constrained and never stor
   assert.match(migration, /webhook_ingress_token_hash text/);
   assert.ok(migration.includes("webhook_ingress_token_hash ~ '^[0-9a-f]{64}$'"));
   assert.match(migration, /unique index[\s\S]*?webhook_ingress_token_hash_uidx/i);
-  assert.match(oauth, /hmacHex\([\s\S]*?henvalt:shopify-webhook-ingress:v1:/);
+  assert.match(oauth, /henvalt:shopify-webhook-ingress:v2:/);
   assert.match(oauth, /await sha256\(ingressCapability\)/);
   assert.match(oauth, /set_shopify_webhook_ingress_capability_v1/);
   assert.match(oauth, /p_token_hash: ingressCapabilityHash/);
   assert.ok(migration.includes("revoke all on function henvalt.set_shopify_webhook_ingress_capability_v1"));
-  assert.ok(migration.includes("grant execute on function henvalt.set_shopify_webhook_ingress_capability_v1"));
+  assert.ok(migration.includes("grant execute on function henvalt.set_shopify_webhook_ingress_capability_v1(uuid,uuid,text,text)"));
   assert.match(oauth, /if \(IS_STAGING_SUPABASE\)/);
   assert.doesNotMatch(oauth, /webhook_ingress_token:\s*ingressCapability/);
 });
 
 test("OAuth registers a connection-specific webhook destination", () => {
-  assert.ok(oauth.includes('webhookUri += "/" + ingressCapability'));
+  assert.match(oauth, /v2:\\$\\{connectionId\\}:\\$\\{spec\.topic\\}/);\n  assert.match(oauth, /p_topic: spec\.topic/);\n  assert.match(oauth, /webhookUris\.get\(spec\.topic\)/);
 });
 
 test("OAuth audit records never persist the bearer capability path", () => {
@@ -48,7 +48,7 @@ test("Edge Function authenticates the worker, verifies raw Shopify HMAC and hash
 });
 
 test("database resolves exactly one active connection by capability and validates shop domain", () => {
-  assert.match(migration, /where sc\.webhook_ingress_token_hash = p_ingress_token_hash/);
+  assert.match(migration, /cap\.token_hash = p_ingress_token_hash/);\n  assert.match(migration, /cap\.topic = p_topic/);\n  assert.match(migration, /shopify_webhook_ingress_capabilities/);
   assert.match(migration, /and lower\(sc\.shop_domain\) = v_shop_domain/);
   assert.match(migration, /and sc\.active = true/);
   assert.match(migration, /for share of sc, t/);
