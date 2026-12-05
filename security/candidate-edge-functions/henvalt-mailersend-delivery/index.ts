@@ -144,13 +144,18 @@ Deno.serve(async (req: Request) => {
     // Create a per-delivery inbound reply token only after the request has
     // passed authorization and the provider credential has been released.
     // If reply routing is disabled, fall back to the connection sender profile.
-    const replyToResponse = await db("/rest/v1/rpc/get_mailersend_reply_to_for_delivery", {
-      method: "POST",
-      body: JSON.stringify({ p_tenant_id: tenantId, p_delivery_request_id: deliveryRequestId }),
-    });
-    if (replyToResponse.ok) {
-      const replyToValue = await replyToResponse.json().catch(() => null);
-      if (validEmail(replyToValue)) replyTo = replyToValue;
+    try {
+      const replyToResponse = await db("/rest/v1/rpc/get_mailersend_reply_to_for_delivery", {
+        method: "POST",
+        body: JSON.stringify({ p_tenant_id: tenantId, p_delivery_request_id: deliveryRequestId }),
+      });
+      if (replyToResponse.ok) {
+        const replyToValue = await replyToResponse.json().catch(() => null);
+        if (validEmail(replyToValue)) replyTo = replyToValue;
+      }
+    } catch {
+      // Reply correlation is optional; retain the validated profile address.
+      replyTo = authorized.reply_to;
     }
 
     const message: Record<string, unknown> = {
