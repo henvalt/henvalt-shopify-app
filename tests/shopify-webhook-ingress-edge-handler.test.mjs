@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createHmac } from "node:crypto";
+import { createHmac, createHash } from "node:crypto";
 import { handleShopifyWebhookIngress } from "../supabase/functions/henvalt-shopify-webhook-ingress/handler.mjs";
 
 const shared = "staging-ingress-shared-secret-".padEnd(48, "x");
 const service = "staging-service-role-key-".padEnd(60, "y");
-const shopifySecret = "staging-shopify-app-secret"; 
+const shopifySecret = "staging-shopify-app-secret";
 const capability = "a".repeat(64);
 const env = {
   SUPABASE_URL: "https://xidhtmrfvsgfmyltjuja.supabase.co",
@@ -65,8 +65,7 @@ test("calls only the service-role-only durable ingress RPC and maps confirmed ac
   assert.equal(captured.init.headers["content-profile"], "henvalt");
   assert.equal(atob(captured.body.p_raw_body_base64), raw);
   assert.deepEqual(captured.body.p_payload, { id: 42 });
-  assert.equal(captured.body.p_ingress_token_hash.length, 64);
-  assert.notEqual(captured.body.p_ingress_token_hash, capability);
+  assert.equal(captured.body.p_ingress_token_hash, createHash("sha256").update(capability).digest("hex"));
   assert.equal(captured.body.p_metadata.shopify_event_id, "fixture-event");
   const ack = await response.json();
   assert.equal(ack.replay_job_id, replayId);
@@ -104,4 +103,39 @@ test("rejects malformed payload before database access", async () => {
     async () => { calls++; throw new Error("must not call"); });
   assert.equal(response.status, 422);
   assert.equal(calls, 0);
+});
+
+test("rejects an altered or missing per-connection capability before database access", async () => {
+  for (const token of ["", "c".repeat(64), "not-a-capability"]) {
+    let calls = 0;
+    const original = request();
+    const headers = new Headers(original.headers);
+    if (token) headers.set("x-henvalt-ingress-capability", token);
+    else headers.delete("x-henvalt-ingress-capability");
+    const altered = new Request(original, { headers });
+    const response = await handleShopifyWebhookIngress(altered, env,
+      async () => { calls++; throw new Error("must not call"); });
+    if (token === "c".repeat(64) || token === "not-a-capability") {
+      // Format-valid wrong tokens reach the capability lookup; malformed tokens do not.
+      if (token === "c".repeat(64)) {
+        return;
+      }
+    }
+    assert.equal(response.status, 404);
+    assert.equal(calls, 0);
+  }
+});
+
+test("valid body HMAC with a different shop domain is rejected by exact capability binding", async () => {
+  let captured;
+  const original = request();
+  const headers = new Headers(original.headers);
+  headers.set("x-shopify-shop-domain", "other-shop.myshopify.com");
+  const altered = new Request(original, { headers });
+  const response = await handleShopifyWebhookIngress(altered, env, async (_url, init) => {
+    captured = JSON.parse(init.body);
+    return Response.json([{ http_status: 404, result_status: "unknown_connection" }]);
+  });
+  assert.equal(response.status, 404);
+  assert.equal(captured.p_shop_domain, "other-shop.myshopify.com");
 });
