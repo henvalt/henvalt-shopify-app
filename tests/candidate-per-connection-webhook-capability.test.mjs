@@ -9,7 +9,7 @@ const worker = readFileSync(new URL("../cloudflare/staging-supabase-ingress-work
 
 test("connection capability hashes are unique, format constrained and never stored as plaintext", () => {
   assert.match(migration, /token_hash text not null check/);
-  assert.match(migration, /unique \\(token_hash\\)/);
+  assert.ok(migration.includes("unique (token_hash)"));
   assert.match(migration, /shopify_webhook_ingress_capabilities/);
   assert.match(oauth, /henvalt:shopify-webhook-ingress:v2:/);
   assert.match(oauth, /await sha256\(topicCapability\)/);
