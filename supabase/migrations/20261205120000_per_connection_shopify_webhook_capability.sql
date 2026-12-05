@@ -207,13 +207,20 @@ begin
  end if;
  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
   v_connection_id::text||':'||p_topic||':'||v_payload_sha256,0));
- select fp.webhook_event_id,w.source_event_id,w.idempotency_key
-  into v_fingerprint_event_id,v_existing_source_event_id,v_existing_idempotency_key
+ select fp.webhook_event_id
+  into v_fingerprint_event_id
   from henvalt.shopify_webhook_payload_fingerprints fp
-  join henvalt.webhook_events w on w.id=fp.webhook_event_id
   where fp.shopify_connection_id=v_connection_id and fp.topic=p_topic and fp.payload_sha256=v_payload_sha256
-  for update of fp,w;
+  for update;
  if found then
+  select w.source_event_id,w.idempotency_key
+   into v_existing_source_event_id,v_existing_idempotency_key
+   from henvalt.webhook_events w where w.id=v_fingerprint_event_id
+   for update;
+  if not found then
+   return query select 503,'fingerprint_target_missing',v_tenant_id,null::uuid,null::uuid,
+    null::henvalt.job_status,true,false,null::text,null::uuid; return;
+  end if;
   v_effective_source_event_id:=v_existing_source_event_id;
   v_effective_idempotency_key:=v_existing_idempotency_key;
  else
@@ -304,7 +311,7 @@ create table if not exists henvalt.shopify_webhook_payload_fingerprints(
   'refunds/create','order_transactions/create','checkouts/create','checkouts/update','carts/create','carts/update',
   'customers_email_marketing_consent/update','app/uninstalled')),
  payload_sha256 text not null check(payload_sha256 ~ '^[0-9a-f]{64}$'),
- webhook_event_id uuid not null references henvalt.webhook_events(id) on delete cascade,
+ webhook_event_id uuid not null,
  created_at timestamptz not null default now(),
  primary key(shopify_connection_id,topic,payload_sha256)
 );
