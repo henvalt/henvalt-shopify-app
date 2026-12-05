@@ -51,12 +51,12 @@ async function db(path: string, init: RequestInit = {}) {
  * This source is intentionally not wired to production deployment by this PR.
  */
 Deno.serve(async (req: Request) => {
-  if (req.method !== "POST") return json(405, { error: "method_not_allowed" });
-  if (!SUPABASE_URL || !SERVICE_ROLE_KEY) return json(503, { error: "delivery_service_not_configured" });
+  if (req.method !== "POST") return json(405, { error: "method_not_allowed", henvalt_delivery_stage: "pre_provider" });
+  if (!SUPABASE_URL || !SERVICE_ROLE_KEY) return json(503, { error: "delivery_service_not_configured", henvalt_delivery_stage: "pre_provider" });
 
   const authorization = req.headers.get("authorization") ?? "";
   const bearer = authorization.match(/^Bearer\s+(.+)$/i)?.[1] ?? "";
-  if (!constantTimeEqual(bearer, SERVICE_ROLE_KEY)) return json(401, { error: "service_role_required" });
+  if (!constantTimeEqual(bearer, SERVICE_ROLE_KEY)) return json(401, { error: "service_role_required", henvalt_delivery_stage: "pre_provider" });
 
   let tenantId: unknown;
   let deliveryRequestId: unknown;
@@ -65,10 +65,10 @@ Deno.serve(async (req: Request) => {
     tenantId = body?.tenant_id;
     deliveryRequestId = body?.delivery_request_id;
   } catch {
-    return json(400, { error: "invalid_json" });
+    return json(400, { error: "invalid_json", henvalt_delivery_stage: "pre_provider" });
   }
   if (!isUuid(tenantId) || !isUuid(deliveryRequestId)) {
-    return json(400, { error: "invalid_delivery_identity" });
+    return json(400, { error: "invalid_delivery_identity", henvalt_delivery_stage: "pre_provider" });
   }
 
   let apiToken = "";
@@ -81,7 +81,7 @@ Deno.serve(async (req: Request) => {
       "&id=eq." + encodeURIComponent(deliveryRequestId) +
       "&tenant_id=eq." + encodeURIComponent(tenantId) + "&limit=1",
     );
-    if (!requestResponse.ok) return json(503, { error: "delivery_request_lookup_failed" });
+    if (!requestResponse.ok) return json(503, { error: "delivery_request_lookup_failed", henvalt_delivery_stage: "pre_provider" });
     const rows = await requestResponse.json().catch(() => []);
     const stored = Array.isArray(rows) ? rows[0] : null;
     if (!stored?.id || !isUuid(stored.intervention_id) || !isUuid(stored.recovery_id) ||
