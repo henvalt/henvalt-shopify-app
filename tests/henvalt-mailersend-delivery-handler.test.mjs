@@ -265,7 +265,7 @@ test("final attempt-bound egress fence is required before MailerSend", async (t)
   await t.test("fence unavailable", async () => {
     const h = harness({ beginResponse: new Response("{}", { status: 503 }) });
     const res = await h.handler(request(body()));
-    assert.equal(res.status, 409);
+    assert.equal(res.status, 503);
     assert.ok(!h.calls.some(c => c.url === "https://api.mailersend.com/v1/email"));
   });
 });
