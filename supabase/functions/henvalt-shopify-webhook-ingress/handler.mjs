@@ -81,6 +81,10 @@ export async function handleShopifyWebhookIngress(request, env, fetchImpl = fetc
     return json(401, { error: "unauthorized_ingress_worker" });
   }
 
+  const ingressCapability = request.headers.get("x-henvalt-ingress-capability") || "";
+  if (!/^[0-9a-f]{64}$/.test(ingressCapability)) {
+    return json(404, { error: "unknown_connection" });
+  }
   const shop = (request.headers.get("x-shopify-shop-domain") || "").toLowerCase();
   const topic = (request.headers.get("x-shopify-topic") || "").toLowerCase();
   const hmac = request.headers.get("x-shopify-hmac-sha256") || "";
@@ -125,6 +129,7 @@ export async function handleShopifyWebhookIngress(request, env, fetchImpl = fetc
         "content-profile": "henvalt",
       },
       body: JSON.stringify({
+        p_ingress_token_hash: ingressTokenHash,
         p_shop_domain: shop,
         p_topic: topic,
         p_delivery_id: deliveryId,
@@ -146,7 +151,7 @@ export async function handleShopifyWebhookIngress(request, env, fetchImpl = fetc
   const row = Array.isArray(rows) ? rows[0] : null;
   if (!row || !Number.isInteger(row.http_status)) return json(503, { error: "durable_ingest_ack_invalid" });
   if (row.http_status === 401) return json(401, { error: "invalid_hmac" });
-  if (row.http_status === 404) return json(404, { error: "unknown_tenant" });
+  if (row.http_status === 404) return json(404, { error: "unknown_connection" });
   if (row.http_status === 422) return json(422, { error: "malformed_event" });
   if (row.http_status !== 200 || !UUID_RE.test(String(row.webhook_id || ""))) {
     return json(503, { error: "durable_ingest_not_confirmed" });
