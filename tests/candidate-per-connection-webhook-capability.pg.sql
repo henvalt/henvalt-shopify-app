@@ -173,8 +173,8 @@ begin
     raise exception 'same body on a different connection was incorrectly suppressed';
   end if;
 
-  -- A new OAuth state creates a new capability epoch. Old capability is
-  -- rejected; the same signed body may be processed in the new install epoch.
+  -- New OAuth capability is accepted alongside the previous one during
+  -- destination migration. Old is retired only after explicit verification.
   if henvalt.set_shopify_webhook_ingress_capability_v1(
     'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     '11111111-1111-4111-8111-111111111111',
@@ -183,12 +183,32 @@ begin
   ) is not true then
     raise exception 'capability epoch rotation failed';
   end if;
+  if (select count(*) from henvalt.shopify_webhook_ingress_capabilities
+       where shopify_connection_id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+         and topic='orders/create') <> 2 then
+    raise exception 'new capability did not overlap with previous capability';
+  end if;
   select * into v_result from henvalt.receive_shopify_webhook_capability_v1(
-    repeat('a',64),'alpha.myshopify.com','orders/create','delivery-old-epoch',
-    'eyJpZCI6MX0=','{"id":1}'::jsonb,'{}'::jsonb
+    repeat('a',64),'alpha.myshopify.com','orders/create','delivery-old-overlap',
+    'eyJpZCI6Nzd9','{"id":77}'::jsonb,'{}'::jsonb
+  );
+  if v_result.http_status <> 200 or v_result.result_status <> 'accepted' then
+    raise exception 'old capability stopped working before destination verification';
+  end if;
+  if henvalt.retire_shopify_webhook_ingress_capabilities_v1(
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    '11111111-1111-4111-8111-111111111111',
+    'orders/create',
+    repeat('e',64)
+  ) is not true then
+    raise exception 'verified old capability retirement failed';
+  end if;
+  select * into v_result from henvalt.receive_shopify_webhook_capability_v1(
+    repeat('a',64),'alpha.myshopify.com','orders/create','delivery-old-retired',
+    'eyJpZCI6ODh9','{"id":88}'::jsonb,'{}'::jsonb
   );
   if v_result.http_status <> 404 then
-    raise exception 'old capability epoch remained accepted';
+    raise exception 'retired old capability remained accepted';
   end if;
   select * into v_result from henvalt.receive_shopify_webhook_capability_v1(
     repeat('e',64),'alpha.myshopify.com','orders/create','delivery-new-epoch',
