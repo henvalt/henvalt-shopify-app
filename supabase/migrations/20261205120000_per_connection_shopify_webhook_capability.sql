@@ -65,7 +65,7 @@ begin
    where sc.id = p_connection_id
      and sc.tenant_id = p_tenant_id
      and sc.active = true
-  on conflict (shopify_connection_id, topic, token_hash) do nothing;
+  on conflict do nothing;
 
   get diagnostics v_rows = row_count;
   if v_rows = 1 then return true; end if;
