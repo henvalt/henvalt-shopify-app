@@ -77,6 +77,37 @@ Migration `20261204180000_connection_scoped_sender_profiles.sql` introduces `sho
 ### Per-connection Shopify webhook capability (PR52)
 Migration `20261205120000_per_connection_shopify_webhook_capability.sql` scopes ingress capabilities by connection and topic. It also maintains a payload fingerprint keyed by connection, topic and payload hash. The corresponding acceptance test explicitly treats an identical body with a changed delivery ID as a duplicate. This suppresses distinct Shopify deliveries that happen to have identical bytes. Delivery identity must instead be based on Shopify's per-delivery `X-Shopify-Webhook-Id`; payload hash should be a conflict check for reuse of that same delivery ID, not a cross-delivery deduplication key. Important nuance: Shopify's body HMAC authenticates the raw body, not these headers. The per-connection/topic ingress capability and trusted Worker boundary remain separate controls; do not describe the delivery-ID header itself as HMAC-authenticated. `X-Shopify-Event-Id` is correlation metadata, not a delivery deduplication key.
 
+
+## Read-only Supabase environment snapshot — 2026-12-05
+
+The connected Supabase catalogs were inspected read-only. No SQL writes, migrations, function changes, or data reads were performed.
+
+### Production project
+
+- Migration history: 178 recorded migrations; latest recorded version is `20261114174204` (`fix_mailersend_token_browse_case_expression`).
+- `henvalt.delivery_requests` does not have `generation_number`, `provider_egress_started_at`, or `shopify_connection_id`.
+- `henvalt.recovery_interventions` does not have `shopify_connection_id`.
+- `henvalt.delivery_attempts` does not have `shopify_connection_id`.
+- `henvalt.sending_identities` and `henvalt.provider_configs` have no Shopify connection column.
+- `henvalt.shopify_sender_profiles` is absent.
+
+### Staging project
+
+- Migration history: 63 recorded migrations; latest recorded version is `20261129045513` (`delivery_retry_credential_lease`).
+- `henvalt.delivery_requests` has `generation_number`, `provider_egress_started_at`, and nullable `shopify_connection_id`.
+- `henvalt.recovery_interventions` and `henvalt.delivery_attempts` have nullable `shopify_connection_id`.
+- `henvalt.sending_identities` and `henvalt.provider_configs` still have no Shopify connection column.
+- `henvalt.shopify_sender_profiles` is absent.
+- The repository tree at the inspected integration baseline does not contain a migration file matching the staging history entry `20261129045513_delivery_retry_credential_lease`. This is a migration-source reproducibility gap to reconcile.
+
+### Consequence
+
+Production and staging are not a simple promotion pair. Their recorded migration histories and live catalog shapes differ materially. The staging history is also not fully reproducible from the checked-in migration directory. Do not apply the candidate PR42/45/52/53 migrations directly to production. First establish a source-controlled production baseline, reconcile the missing staging migration, and produce a reviewed schema diff with explicit backfill/quarantine rules.
+
+### Additional sender-path verification
+
+The checked staging definition of `henvalt.assert_mailersend_delivery_envelope` selects active `sending_identities` by tenant, channel, delivery mode and active status, then joins `provider_configs` by tenant. It does not constrain the sender identity to the request's Shopify connection. PR42's candidate authorization migration independently retains the same tenant-wide identity selection. Therefore fixing only `authorize_delivery_request` is insufficient: the envelope-verification RPC must resolve the same exact connection-scoped route, or it can reintroduce cross-store sender selection after authorization.
+
 ## Next implementation sequence
 
 1. Finish the source map for the exact active delivery workflow and all callers of authorization, token claim, egress fencing, result recording, and provider webhook settlement.
