@@ -55,3 +55,13 @@ test("candidate pair contains no production endpoints or direct provider send pa
   assert.doesNotMatch(serialized,/henvalt-reply-ai\.chmuhammadrehan18\.workers\.dev/);
   assert.match(serialized,/supabase-staging\.invalid/);
 });
+
+test("delivery candidate graph has no dangling node or connection references", () => {
+  const names = new Set(delivery.nodes.map(node => node.name));
+  for (const [source, outputs] of Object.entries(delivery.connections)) {
+    assert.ok(names.has(source), "missing connection source: " + source);
+    for (const output of outputs.main || []) {
+      for (const target of output || []) assert.ok(names.has(target.node), "missing connection target: " + target.node);
+    }
+  }
+});
