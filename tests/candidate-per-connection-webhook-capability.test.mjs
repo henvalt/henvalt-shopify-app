@@ -51,7 +51,7 @@ test("Edge Function authenticates the worker, verifies raw Shopify HMAC and hash
 });
 
 test("database resolves exactly one active connection by capability and validates shop domain", () => {
-  assert.match(migration, /cap\.token_hash = p_ingress_token_hash/);
+  assert.match(migration, /cap\.token_hash=p_ingress_token_hash/);
   assert.match(migration, /cap\.topic = p_topic/);
   assert.match(migration, /shopify_webhook_ingress_capabilities/);
   assert.match(migration, /where lower\(sc\.shop_domain\) = v_shop_domain/);
@@ -87,7 +87,7 @@ test("OAuth enumerates all webhook subscription pages and fails closed on pagina
 test("replay identity binds the exact HMAC-authenticated body to connection and topic across capability rotation", () => {
   assert.match(migration, /create table if not exists henvalt\.shopify_webhook_payload_fingerprints/);
   assert.match(migration, /payload_sha256 text not null/);
-  assert.match(migration, /extensions\.digest\(v_raw_bytes, 'sha256'\)/);
+  assert.match(migration, /extensions\.digest\(v_raw_bytes,'sha256'\)/);
   assert.match(migration, /pg_advisory_xact_lock/);
   assert.match(migration, /v_connection_id::text\|\|':'\|\|p_topic\|\|':'\|\|v_payload_sha256/);
   assert.match(migration, /shopify-connection:' \|\| v_connection_id::text \|\| ':' \|\| p_topic \|\| ':delivery:'/);
@@ -117,5 +117,5 @@ test("payload fingerprint rows contain hashes and are bound to one connection an
   assert.match(migration, /webhook_event_id uuid not null,/);
   assert.match(migration, /fingerprint_target_missing/);
   assert.match(migration, /pg_advisory_xact_lock/);
-  assert.match(migration, /extensions\.digest\(v_raw_bytes, 'sha256'\)/);
+  assert.match(migration, /extensions\.digest\(v_raw_bytes,'sha256'\)/);
 });
