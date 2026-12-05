@@ -617,7 +617,7 @@ BEGIN
 
   UPDATE henvalt.delivery_requests dr SET provider_claimed_at = clock_timestamp(), updated_at = now() WHERE dr.id = p_delivery_request_id
      AND dr.tenant_id = p_tenant_id
-     AND dr.status = 'PENDING'
+     AND dr.status = 'UNKNOWN'
      AND dr.channel = 'EMAIL'
      AND lower(COALESCE(dr.provider, '')) = 'mailersend'
      AND dr.provider_claimed_at IS NULL
@@ -800,26 +800,7 @@ AND (
      AND lower(si.provider) = 'mailersend'
      AND pc.configuration->>'credential_validated' = 'true'
      AND NULLIF(btrim(pc.configuration->>'verified_domain'), '') IS NOT NULL
-     AND pc.credentials_secret_ref ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
-
-  IF v_secret_ref IS NULL OR v_verified_domain IS NULL OR v_sender_domain IS NULL
-     OR NOT (v_sender_domain = v_verified_domain OR v_sender_domain LIKE '%.' || v_verified_domain) THEN
-    RAISE EXCEPTION 'MAILERSEND_PROVIDER_CREDENTIAL_OR_SENDER_DOMAIN_UNVERIFIED'
-      USING ERRCODE = '42501';
-  END IF;
-
-  SELECT ds.decrypted_secret
-    INTO v_token
-    FROM vault.decrypted_secrets ds
-   WHERE ds.id = v_secret_ref::uuid;
-
-  IF v_token IS NULL OR length(v_token) < 20 THEN
-    RAISE EXCEPTION 'MAILERSEND_PROVIDER_CREDENTIAL_UNAVAILABLE' USING ERRCODE = '42501';
-  END IF;
-
-  RETURN v_token;
-END;
-$function$;
+     AND pc.credentials_secret_ref ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
      AND dr.sender_envelope_sha256 = encode(
        extensions.digest(
          convert_to(henvalt.build_mailersend_delivery_envelope(p_tenant_id, dr.id)::text, 'UTF8'),
