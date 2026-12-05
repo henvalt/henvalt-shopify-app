@@ -1,14 +1,14 @@
 -- Isolated PostgreSQL 17 behavioral fixture for the integrated sender snapshot.
 -- This is a focused synthetic fixture, NOT a production schema clone.
-DO $
+DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon NOLOGIN; END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role NOLOGIN; END IF;
-END $;
+END $$;
 CREATE SCHEMA henvalt;
 CREATE SCHEMA auth;
-CREATE OR REPLACE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $ SELECT 'service_role'::text $;
+CREATE OR REPLACE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT 'service_role'::text $$;
 CREATE SCHEMA vault;
 CREATE TABLE vault.decrypted_secrets(id uuid PRIMARY KEY, decrypted_secret text NOT NULL);
 CREATE SCHEMA extensions;
@@ -110,15 +110,15 @@ RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$ SELECT '{"allowed":true}'::jsonb $$;
 CREATE OR REPLACE FUNCTION henvalt.render_sender_identity_footer(uuid,text)
 RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT $2 $$;
 CREATE OR REPLACE FUNCTION henvalt.render_email_plain_text(text)
-RETURNS text LANGUAGE sql IMMUTABLE AS $ SELECT $1 $;
+RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT $1 $$;
 CREATE OR REPLACE FUNCTION henvalt.render_shopify_sender_identity_footer(uuid,text)
 RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path=henvalt,pg_temp
-AS $
+AS $$
  SELECT $2 || '<footer>' || (SELECT profile->>'legal_business_name'
    FROM henvalt.shopify_sender_profiles WHERE shopify_connection_id=$1) || '</footer>'
-$;
+$$;
 CREATE OR REPLACE FUNCTION henvalt.assert_provider_sending_enabled()
-RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS $ BEGIN RETURN; END $;
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN RETURN; END $$;
 
 INSERT INTO henvalt.tenants(id,status,settings) VALUES
  ('11111111-1111-4111-8111-111111111111','ACTIVE',
