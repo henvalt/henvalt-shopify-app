@@ -125,11 +125,11 @@ RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, henvalt, pg_temp
-AS $
+AS $$
 BEGIN
   RAISE EXCEPTION 'DELIVERY_ATTEMPTS_APPEND_ONLY';
 END;
-$;
+$$;
 
 DROP TRIGGER IF EXISTS delivery_attempts_no_delete ON henvalt.delivery_attempts;
 CREATE TRIGGER delivery_attempts_no_delete
