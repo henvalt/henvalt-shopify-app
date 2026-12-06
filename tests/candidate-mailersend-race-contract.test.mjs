@@ -41,7 +41,7 @@ test("two-session race invokes real RPCs and verifies the committed terminal sta
   assert.match(race, /henvalt\.record_mailersend_delivery_result_v2/);
   assert.match(race, /henvalt\.reap_stale_mailersend_delivery_claims/);
   assert.match(race, /pg_stat_activity/);
-  assert.match(race, /\$\{DATABASE_URL:\?DATABASE_URL is required\\}/);
+  assert.match(race, /\$\{DATABASE_URL:\?DATABASE_URL is required\}/);
   assert.match(race, /FOR UPDATE/);
   assert.match(race, /v_request\.status <> 'FAILED'/);
   assert.match(race, /two-session result-versus-expired-claim-reaper race passed/);
