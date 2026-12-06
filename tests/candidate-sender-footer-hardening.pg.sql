@@ -1,4 +1,4 @@
-\\set ON_ERROR_STOP on
+\set ON_ERROR_STOP on
 CREATE SCHEMA henvalt;
 CREATE TABLE henvalt.messages (
   id integer PRIMARY KEY,
@@ -59,7 +59,7 @@ INSERT INTO henvalt.messages(id,delivery_request_id,body) VALUES
 INSERT INTO henvalt.delivery_requests(id,status,provider_claimed_at) VALUES
   (10,'PENDING',NULL),(11,'PENDING',NULL);
 
-\\ir supabase/migrations/20261206120000_harden_sender_footer_marker_handling.sql
+\ir supabase/migrations/20261206120000_harden_sender_footer_marker_handling.sql
 
 DO $assert$
 DECLARE
