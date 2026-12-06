@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - "tests/integrated-staging-readiness.test.mjs"
+      - "tests/shopify-canonical-event-lineage-postgres-acceptance.sql"
+      - ".github/workflows/shopify-canonical-event-lineage.yml"
       - "tests/staging-identity-preflight.test.mjs"
       - "tests/staging-pixel-collector.test.mjs"
       - "tests/shopify-staging-config.test.mjs"
