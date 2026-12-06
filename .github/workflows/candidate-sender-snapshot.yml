@@ -10,6 +10,8 @@ on:
       - 'tests/candidate-sender-snapshot-bootstrap.sql'
       - 'tests/candidate-sender-snapshot.pg.sql'
       - 'tests/candidate-delivery-claim-lease.pg.sql'
+      - 'tests/candidate-mailersend-result-reaper-race-setup.sql'
+      - 'tests/candidate-mailersend-result-reaper-race-postgres.sh'
       - 'tests/candidate-legacy-mailersend-rpc-retirement.pg.sql'
       - 'tests/candidate-sender-snapshot.test.mjs'
       - '.github/workflows/candidate-sender-snapshot.yml'
@@ -46,6 +48,15 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d henvalt_sender_snapshot_test -v ON_ERROR_STOP=1 -f tests/candidate-delivery-claim-lease.pg.sql
+      - name: Prepare synthetic result versus claim-reaper race
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d henvalt_sender_snapshot_test -X -v ON_ERROR_STOP=1 -f tests/candidate-mailersend-result-reaper-race-setup.sql
+      - name: Run two-session result versus claim-reaper race
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/henvalt_sender_snapshot_test
+          PGPASSWORD: postgres
+        run: bash tests/candidate-mailersend-result-reaper-race-postgres.sh
       - name: Retire direct legacy MailerSend RPC access
         env:
           PGPASSWORD: postgres
