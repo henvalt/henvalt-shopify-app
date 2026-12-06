@@ -24,7 +24,12 @@ BEGIN
     END IF;
     IF has_function_privilege('anon', v_oid, 'EXECUTE')
        OR has_function_privilege('authenticated', v_oid, 'EXECUTE')
-       OR has_function_privilege('PUBLIC', v_oid, 'EXECUTE') THEN
+       OR EXISTS (
+         SELECT 1
+           FROM pg_proc p,
+                LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a
+          WHERE p.oid = v_oid AND a.grantee = 0 AND a.privilege_type = 'EXECUTE'
+       ) THEN
       RAISE EXCEPTION 'CLIENT_ROLE_HAS_LEGACY_RPC: %', v_name;
     END IF;
     IF NOT has_function_privilege('postgres', v_oid, 'EXECUTE') THEN
@@ -40,7 +45,12 @@ BEGIN
     END IF;
     IF has_function_privilege('anon', v_oid, 'EXECUTE')
        OR has_function_privilege('authenticated', v_oid, 'EXECUTE')
-       OR has_function_privilege('PUBLIC', v_oid, 'EXECUTE') THEN
+       OR EXISTS (
+         SELECT 1
+           FROM pg_proc p,
+                LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a
+          WHERE p.oid = v_oid AND a.grantee = 0 AND a.privilege_type = 'EXECUTE'
+       ) THEN
       RAISE EXCEPTION 'CLIENT_ROLE_HAS_V2_RPC: %', v_name;
     END IF;
   END LOOP;
