@@ -20,6 +20,7 @@ on:
       - 'tests/candidate-sender-snapshot.test.mjs'
       - 'supabase/migrations/20261206120000_harden_sender_footer_marker_handling.sql'
       - 'tests/candidate-sender-footer-hardening.test.mjs'
+      - 'tests/candidate-sender-footer-hardening.pg.sql'
       - '.github/workflows/candidate-sender-snapshot.yml'
 permissions:
   contents: read
@@ -48,6 +49,12 @@ jobs:
         run: |
           node --test tests/candidate-sender-snapshot.test.mjs
           node --test tests/candidate-sender-footer-hardening.test.mjs
+      - name: PostgreSQL 17 sender footer hardening acceptance
+        env:
+          PGPASSWORD: postgres
+        run: |
+          createdb -h localhost -U postgres henvalt_sender_footer_test
+          psql -h localhost -U postgres -d henvalt_sender_footer_test -v ON_ERROR_STOP=1 -f tests/candidate-sender-footer-hardening.pg.sql
       - name: Validate MailerSend race contract and shell syntax
         run: |
           node --test tests/candidate-mailersend-race-contract.test.mjs
