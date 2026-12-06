@@ -17,11 +17,13 @@ const body = (name) => {
 test("claim result and lease reaper serialize through the same parent-first lock order", () => {
   for (const name of ["record_mailersend_delivery_result_v2", "reap_stale_mailersend_delivery_claims"]) {
     const fn = body(name);
-    const parent = fn.indexOf("FROM henvalt.recovery_interventions");
-    const request = fn.indexOf("FROM henvalt.delivery_requests");
-    const attempt = fn.indexOf("FROM henvalt.delivery_attempts");
+    const parent = fn.indexOf("PERFORM 1\n    FROM henvalt.recovery_interventions");
+    const request = fn.indexOf("SELECT *\n      INTO v_request\n      FROM henvalt.delivery_requests");
+    const attempt = fn.indexOf("SELECT *\n      INTO v_attempt\n      FROM henvalt.delivery_attempts");
     assert.ok(parent >= 0 && request > parent && attempt > request, \`\${name} must lock intervention -> request -> attempt\`);
-    assert.match(fn.slice(parent), /FOR UPDATE/);
+    assert.match(fn.slice(parent, request), /FOR UPDATE/);
+    assert.match(fn.slice(request, attempt), /FOR UPDATE/);
+    assert.match(fn.slice(attempt), /FOR UPDATE/);
   }
 });
 
