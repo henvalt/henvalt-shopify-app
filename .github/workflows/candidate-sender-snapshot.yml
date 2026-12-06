@@ -15,6 +15,8 @@ on:
       - 'tests/candidate-mailersend-race-contract.test.mjs'
       - 'tests/candidate-legacy-mailersend-rpc-retirement.pg.sql'
       - 'tests/candidate-sender-snapshot.test.mjs'
+      - 'supabase/migrations/20261206120000_harden_sender_footer_marker_handling.sql'
+      - 'tests/candidate-sender-footer-hardening.test.mjs'
       - '.github/workflows/candidate-sender-snapshot.yml'
 permissions:
   contents: read
@@ -40,7 +42,9 @@ jobs:
         with:
           node-version: 22
       - name: Static state and routing contract
-        run: node --test tests/candidate-sender-snapshot.test.mjs
+        run: |
+          node --test tests/candidate-sender-snapshot.test.mjs
+          node --test tests/candidate-sender-footer-hardening.test.mjs
       - name: Validate MailerSend race contract and shell syntax
         run: |
           node --test tests/candidate-mailersend-race-contract.test.mjs
