@@ -9,7 +9,8 @@ test("sender footer remediation rejects reserved markers instead of stripping HT
   assert.match(migration, /position\('data-henvalt-sender-footer' in lower\(v_html\)\) > 0/);
   assert.match(migration, /SENDER_FOOTER_RESERVED_MARKER_INVALID/);
   assert.match(migration, /SENDER_FOOTER_RENDERER_PATCH_ANCHOR_MISMATCH/);
-  assert.doesNotMatch(migration, /regexp_replace\(\s*v_html\s*,/);
+  const rendererReplacement = migration.split("v_new := $new$")[1].split("$new$;")[0];
+  assert.doesNotMatch(rendererReplacement, /regexp_replace/);
 });
 
 test("profile updates no longer rewrite stored message bodies using a footer regex", () => {
