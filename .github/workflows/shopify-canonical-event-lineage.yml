@@ -1,0 +1,32 @@
+name: Shopify canonical event lineage acceptance
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/202611260005_capture_shopify_connection_at_ingress.sql'
+      - 'supabase/migrations/202611260006_propagate_connection_scope_metadata.sql'
+      - 'tests/shopify-canonical-event-lineage-postgres-acceptance.sql'
+      - '.github/workflows/shopify-canonical-event-lineage.yml'
+permissions:
+  contents: read
+jobs:
+  pg17-canonical-lineage:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: henvalt_canonical_lineage_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d henvalt_canonical_lineage_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: PostgreSQL 17 canonical event lineage acceptance
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d henvalt_canonical_lineage_test -X -v ON_ERROR_STOP=1 -f tests/shopify-canonical-event-lineage-postgres-acceptance.sql
