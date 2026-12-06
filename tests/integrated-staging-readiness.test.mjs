@@ -149,13 +149,13 @@ test("staging is not inferred from CI and network denial remains mandatory", () 
 
 
 test("integrated readiness includes isolated PostgreSQL 17 Shopify canonical-event lineage acceptance", () => {
-  assert.match(canonicalLineageAcceptance, /\\ir \.\.\/supabase\\/migrations\\/202611260005_capture_shopify_connection_at_ingress\\.sql/);
-  assert.match(canonicalLineageAcceptance, /\\ir \.\.\/supabase\\/migrations\\/202611260006_propagate_connection_scope_metadata\\.sql/);
+  assert.ok(canonicalLineageAcceptance.includes("\\ir ../supabase/migrations/202611260005_capture_shopify_connection_at_ingress.sql"));
+  assert.ok(canonicalLineageAcceptance.includes("\\ir ../supabase/migrations/202611260006_propagate_connection_scope_metadata.sql"));
   assert.match(canonicalLineageAcceptance, /webhook_event_id uuid/);
   assert.match(canonicalLineageAcceptance, /create table henvalt\.webhook_events/);
   assert.match(canonicalLineageAcceptance, /cross-tenant webhook parent was unexpectedly accepted/);
   assert.match(canonicalLineageAcceptance, /Shopify canonical event without webhook parent was accepted/);
   assert.match(canonicalLineageWorkflow, /image: postgres:17/);
-  assert.match(canonicalLineageWorkflow, /tests\\/shopify-canonical-event-lineage-postgres-acceptance\.sql/);
+  assert.ok(canonicalLineageWorkflow.includes("tests/shopify-canonical-event-lineage-postgres-acceptance.sql"));
   assert.match(canonicalLineageWorkflow, /ON_ERROR_STOP=1/);
 });
