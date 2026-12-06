@@ -7,10 +7,10 @@ const setup = readFileSync("tests/candidate-mailersend-result-reaper-race-setup.
 const race = readFileSync("tests/candidate-mailersend-result-reaper-race-postgres.sh", "utf8");
 
 const body = (name) => {
-  const start = migration.indexOf(\`CREATE OR REPLACE FUNCTION henvalt.\${name}\`);
-  assert.notEqual(start, -1, \`missing function \${name}\`);
-  const end = migration.indexOf("\\n$$;", start);
-  assert.notEqual(end, -1, \`unterminated function \${name}\`);
+  const start = migration.indexOf("CREATE OR REPLACE FUNCTION henvalt." + name);
+  assert.notEqual(start, -1, "missing function " + name);
+  const end = migration.indexOf("\n$$;", start);
+  assert.notEqual(end, -1, "unterminated function " + name);
   return migration.slice(start, end);
 };
 
@@ -20,7 +20,7 @@ test("claim result and lease reaper serialize through the same parent-first lock
     const parent = fn.indexOf("PERFORM 1\n    FROM henvalt.recovery_interventions");
     const request = fn.indexOf("SELECT *\n      INTO v_request\n      FROM henvalt.delivery_requests");
     const attempt = fn.indexOf("SELECT *\n      INTO v_attempt\n      FROM henvalt.delivery_attempts");
-    assert.ok(parent >= 0 && request > parent && attempt > request, \`\${name} must lock intervention -> request -> attempt\`);
+    assert.ok(parent >= 0 && request > parent && attempt > request, name + " must lock intervention -> request -> attempt");
     assert.match(fn.slice(parent, request), /FOR UPDATE/);
     assert.match(fn.slice(request, attempt), /FOR UPDATE/);
     assert.match(fn.slice(attempt), /FOR UPDATE/);
@@ -30,19 +30,19 @@ test("claim result and lease reaper serialize through the same parent-first lock
 test("real reaper uses SKIP LOCKED and rechecks request state after acquiring locks", () => {
   const fn = body("reap_stale_mailersend_delivery_claims");
   assert.match(fn, /FOR UPDATE SKIP LOCKED/);
-  assert.match(fn, /v_request\.status <> 'PENDING'/);
-  assert.match(fn, /v_request\.provider_egress_started_at IS NOT NULL/);
-  assert.match(fn, /v_attempt\.egress_started_at IS NOT NULL/);
+  assert.match(fn, /v_request\\.status <> 'PENDING'/);
+  assert.match(fn, /v_request\\.provider_egress_started_at IS NOT NULL/);
+  assert.match(fn, /v_attempt\\.egress_started_at IS NOT NULL/);
 });
 
 test("two-session race invokes real RPCs and verifies the committed terminal state", () => {
   assert.match(setup, /claim_mailersend_delivery_v2/);
-  assert.match(setup, /provider_claim_expires_at=clock_timestamp\(\)-interval '1 second'/);
-  assert.match(race, /henvalt\.record_mailersend_delivery_result_v2/);
-  assert.match(race, /henvalt\.reap_stale_mailersend_delivery_claims/);
+  assert.match(setup, /provider_claim_expires_at=clock_timestamp\\(\\)-interval '1 second'/);
+  assert.match(race, /henvalt\\.record_mailersend_delivery_result_v2/);
+  assert.match(race, /henvalt\\.reap_stale_mailersend_delivery_claims/);
   assert.match(race, /pg_stat_activity/);
-  assert.match(race, /\$\{DATABASE_URL:\?DATABASE_URL is required\}/);
+  assert.match(race, /\\$\\{DATABASE_URL:\\?DATABASE_URL is required\\}/);
   assert.match(race, /FOR UPDATE/);
-  assert.match(race, /v_request\.status <> 'FAILED'/);
+  assert.match(race, /v_request\\.status <> 'FAILED'/);
   assert.match(race, /two-session result-versus-expired-claim-reaper race passed/);
 });
