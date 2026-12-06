@@ -1,5 +1,6 @@
 -- HENVALT MailerSend delivery claim leases and attempt fencing.
 -- Candidate migration only. No production deployment is performed by this file.
+-- SQL delimiter correction reviewed 2026-12-06.
 
 ALTER TABLE henvalt.delivery_requests
   ADD COLUMN IF NOT EXISTS provider_claim_token_hash text,
