@@ -1,5 +1,8 @@
 name: Candidate sender snapshot and egress fence
 on:
+  push:
+    branches:
+      - 'safety/**'
   pull_request:
     paths:
       - 'supabase/migrations/20261204150000_authorize_delivery_on_exact_shopify_connection.sql'
