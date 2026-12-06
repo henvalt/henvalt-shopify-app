@@ -14,7 +14,7 @@ test("sender footer remediation rejects reserved markers instead of stripping HT
 });
 
 test("profile updates no longer rewrite stored message bodies using a footer regex", () => {
-  assert.match(migration, /UPDATE henvalt\\\.messages m/);
+  assert.ok(migration.includes(String.raw`UPDATE henvalt\.messages m`));
   assert.match(migration, /SET body=regexp_replace/);
   assert.match(migration, /SENDER_PROFILE_MESSAGE_CLEANUP_PATCH_ANCHOR_MISMATCH/);
   assert.match(migration, /Stored message bodies are immutable here/);
