@@ -12,6 +12,7 @@ on:
       - 'tests/candidate-delivery-claim-lease.pg.sql'
       - 'tests/candidate-mailersend-result-reaper-race-setup.sql'
       - 'tests/candidate-mailersend-result-reaper-race-postgres.sh'
+      - 'tests/candidate-mailersend-race-contract.test.mjs'
       - 'tests/candidate-legacy-mailersend-rpc-retirement.pg.sql'
       - 'tests/candidate-sender-snapshot.test.mjs'
       - '.github/workflows/candidate-sender-snapshot.yml'
@@ -40,6 +41,10 @@ jobs:
           node-version: 22
       - name: Static state and routing contract
         run: node --test tests/candidate-sender-snapshot.test.mjs
+      - name: Validate MailerSend race contract and shell syntax
+        run: |
+          node --test tests/candidate-mailersend-race-contract.test.mjs
+          bash -n tests/candidate-mailersend-result-reaper-race-postgres.sh
       - name: PostgreSQL 17 sender snapshot acceptance
         env:
           PGPASSWORD: postgres
