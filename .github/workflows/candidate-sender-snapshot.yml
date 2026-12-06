@@ -6,9 +6,11 @@ on:
       - 'supabase/migrations/20261205160000_connection_scoped_sender_envelope.sql'
       - 'supabase/migrations/20261205170000_bind_connection_scoped_sender_snapshot.sql'
       - 'supabase/migrations/20261205180000_mailersend_delivery_claim_leases.sql'
+      - 'supabase/migrations/20261206100000_retire_legacy_mailersend_rpcs.sql'
       - 'tests/candidate-sender-snapshot-bootstrap.sql'
       - 'tests/candidate-sender-snapshot.pg.sql'
       - 'tests/candidate-delivery-claim-lease.pg.sql'
+      - 'tests/candidate-legacy-mailersend-rpc-retirement.pg.sql'
       - 'tests/candidate-sender-snapshot.test.mjs'
       - '.github/workflows/candidate-sender-snapshot.yml'
 permissions:
@@ -44,3 +46,11 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d henvalt_sender_snapshot_test -v ON_ERROR_STOP=1 -f tests/candidate-delivery-claim-lease.pg.sql
+      - name: Retire direct legacy MailerSend RPC access
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d henvalt_sender_snapshot_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261206100000_retire_legacy_mailersend_rpcs.sql
+      - name: Verify legacy RPC ACL retirement and v2 access
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d henvalt_sender_snapshot_test -v ON_ERROR_STOP=1 -f tests/candidate-legacy-mailersend-rpc-retirement.pg.sql
