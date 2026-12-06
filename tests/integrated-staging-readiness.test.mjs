@@ -17,6 +17,8 @@ const reservationAcceptance = read("tests/email-usage-reservation-postgres-accep
 const reservationConcurrency = read("tests/email-usage-reservation-concurrency-postgres.sh");
 const reservationSettlementConcurrency = read("tests/email-usage-reservation-settlement-concurrency-postgres.sh");
 const lifecycleAcceptance = read("tests/delivery-generation-parent-first-lock-order-acceptance.sql");
+const canonicalLineageAcceptance = read("tests/shopify-canonical-event-lineage-postgres-acceptance.sql");
+const canonicalLineageWorkflow = read(".github/workflows/shopify-canonical-event-lineage.yml");
 
 test("staging contract is pinned to the inspected three-workflow baseline", () => {
   assert.equal(contract.workflow_count, 3);
@@ -143,4 +145,17 @@ test("staging is not inferred from CI and network denial remains mandatory", () 
   assert.match(matrix, /Shopify Admin GraphQL/);
   assert.match(billingWorker, /HENVALT_SHOPIFY_BILLING_EGRESS_ENABLED !== "true"/);
   assert.match(billingWorker, /billing_egress_disabled/);
+});
+
+
+test("integrated readiness includes isolated PostgreSQL 17 Shopify canonical-event lineage acceptance", () => {
+  assert.match(canonicalLineageAcceptance, /\\ir \.\.\/supabase\\/migrations\\/202611260005_capture_shopify_connection_at_ingress\\.sql/);
+  assert.match(canonicalLineageAcceptance, /\\ir \.\.\/supabase\\/migrations\\/202611260006_propagate_connection_scope_metadata\\.sql/);
+  assert.match(canonicalLineageAcceptance, /webhook_event_id uuid/);
+  assert.match(canonicalLineageAcceptance, /create table henvalt\.webhook_events/);
+  assert.match(canonicalLineageAcceptance, /cross-tenant webhook parent was unexpectedly accepted/);
+  assert.match(canonicalLineageAcceptance, /Shopify canonical event without webhook parent was accepted/);
+  assert.match(canonicalLineageWorkflow, /image: postgres:17/);
+  assert.match(canonicalLineageWorkflow, /tests\\/shopify-canonical-event-lineage-postgres-acceptance\.sql/);
+  assert.match(canonicalLineageWorkflow, /ON_ERROR_STOP=1/);
 });
