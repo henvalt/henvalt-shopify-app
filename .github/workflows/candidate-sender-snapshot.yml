@@ -1,4 +1,4 @@
-name: Candidate sender snapshot and egress fence
+name: Candidate sender snapshot, footer hardening and egress fence
 on:
   push:
     branches:
