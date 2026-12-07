@@ -246,3 +246,22 @@ test("production DB connection enforces TLS even when the supplied URL includes 
   assert.equal(connectionUrl.searchParams.get("application_name"), "henvalt");
   assert.deepEqual(options.ssl, { rejectUnauthorized: true });
 });
+
+test("optional Supabase root CA is passed to node-postgres without disabling verification", async () => {
+  const db = makeClientHarness();
+  const handler = createMailerSendEgressHandler({
+    ClientImpl: db.Client,
+    now: () => NOW,
+    fetchImpl: async () => new Response(JSON.stringify({ message: "accepted" }), { status: 202 }),
+  });
+  const res = await handler(await makeRequest(legacyBody()), {
+    DATABASE_URL: "postgresql://egress:pw@aws-0-example.pooler.supabase.com:5432/postgres",
+    DATABASE_CA_CERT: "-----BEGIN CERTIFICATE-----\\nsynthetic-root-ca\\n-----END CERTIFICATE-----",
+    EGRESS_PROXY_SECRET: SECRET,
+    RUNTIME_ENV: "production",
+  });
+  assert.equal(res.status, 202);
+  const options = db.calls.find((call) => call.kind === "construct").options;
+  assert.equal(options.ssl.rejectUnauthorized, true);
+  assert.equal(options.ssl.ca, "-----BEGIN CERTIFICATE-----\\nsynthetic-root-ca\\n-----END CERTIFICATE-----");
+});
