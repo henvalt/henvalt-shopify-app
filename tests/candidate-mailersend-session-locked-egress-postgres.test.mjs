@@ -176,6 +176,19 @@ before(async () => {
   );
   await admin.query(migrationSql);
   await admin.query("ALTER ROLE henvalt_mailersend_egress PASSWORD 'egress-test'");
+  const acl = await admin.query(`
+    SELECT
+      has_schema_privilege('henvalt_mailersend_egress', 'henvalt', 'USAGE') AS app_schema_usage,
+      has_table_privilege('henvalt_mailersend_egress', 'henvalt.delivery_requests', 'SELECT') AS request_table_select,
+      has_function_privilege('henvalt_mailersend_egress', 'henvalt.get_mailersend_token_for_delivery(uuid,uuid)', 'EXECUTE') AS direct_legacy_rpc,
+      has_function_privilege('henvalt_mailersend_egress', 'henvalt.begin_mailersend_delivery_egress_v2(uuid,uuid,uuid,text,bigint,uuid,text,integer)', 'EXECUTE') AS direct_v2_rpc,
+      has_function_privilege('henvalt_mailersend_egress', 'henvalt_egress.begin_mailersend_delivery_egress_v2(uuid,uuid,uuid,text,bigint,uuid,text,integer)', 'EXECUTE') AS wrapped_v2_rpc
+  `);
+  assert.equal(acl.rows[0].app_schema_usage, false);
+  assert.equal(acl.rows[0].request_table_select, false);
+  assert.equal(acl.rows[0].direct_legacy_rpc, false);
+  assert.equal(acl.rows[0].direct_v2_rpc, false);
+  assert.equal(acl.rows[0].wrapped_v2_rpc, true);
 });
 
 after(async () => {
