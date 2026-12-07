@@ -689,16 +689,21 @@ BEGIN
   IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_FAILURE_RESOLUTION_LOCK_PATCH_FAILED'; END IF;
   EXECUTE v_patched;
 
-  -- Deferred payment reconciliation may project an order without a reliable
-  -- customer email. Serialize its entire batch at global eligibility scope
-  -- before it locks webhook rows or mutates order checkout linkage.
+  -- Deferred payment reconciliation may project orders for multiple tenants.
+  -- Pre-lock only the tenants in its bounded batch, in deterministic order,
+  -- before taking webhook row locks; this avoids recipient/tenant lock inversion.
   v_oid := to_regprocedure('henvalt.reconcile_deferred_payment_webhooks(integer)');
-  IF v_oid IS NULL THEN RAISE EXCEPTION 'MAILERSEND_GLOBAL_LOCK_DEFERRED_RECONCILIATION_MISSING'; END IF;
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_DEFERRED_RECONCILIATION_MISSING'; END IF;
   v_definition := pg_get_functiondef(v_oid);
   v_patched := replace(v_definition,
+    '  v_error text;',
+    '  v_error text;' || E'\n' || '  v_tenant_id uuid;');
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_DEFERRED_RECONCILIATION_DECLARE_FAILED'; END IF;
+  v_definition := v_patched;
+  v_patched := replace(v_definition,
     E'BEGIN\n  FOR v_event IN',
-    E'BEGIN\n  PERFORM pg_advisory_xact_lock(hashtextextended(''henvalt:mailer-send-global-eligibility'', 0));\n\n  FOR v_event IN');
-  IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_GLOBAL_LOCK_DEFERRED_RECONCILIATION_PATCH_FAILED'; END IF;
+    E'BEGIN\n  FOR v_tenant_id IN\n    SELECT DISTINCT pending.tenant_id\n      FROM (\n        SELECT w.tenant_id\n          FROM henvalt.webhook_events w\n         WHERE w.topic = ''order_transactions/create''\n           AND w.processing_status = ''FAILED''\n           AND COALESCE((w.metadata->>''payment_reconciliation_pending'')::boolean, false) IS TRUE\n           AND COALESCE(NULLIF(w.metadata->>''payment_reconciliation_next_at'','''')::timestamptz, now()) <= now()\n         ORDER BY w.received_at ASC\n         LIMIT GREATEST(1, LEAST(COALESCE(p_limit,10),100))\n      ) pending\n     ORDER BY pending.tenant_id\n  LOOP\n    PERFORM henvalt.lock_tenant_mailersend_egress(v_tenant_id);\n  END LOOP;\n\n  FOR v_event IN');
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_DEFERRED_RECONCILIATION_PATCH_FAILED'; END IF;
   EXECUTE v_patched;
 END;
 $patch$;
