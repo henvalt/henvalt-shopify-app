@@ -156,7 +156,11 @@ BEGIN
     v_old_tenant_id := OLD.tenant_id;
     v_new_tenant_id := NEW.tenant_id;
     IF v_old_tenant_id IS DISTINCT FROM v_new_tenant_id THEN
-      IF v_old_tenant_id < v_new_tenant_id THEN
+      IF v_old_tenant_id IS NULL THEN
+        PERFORM henvalt.lock_tenant_mailersend_egress(v_new_tenant_id);
+      ELSIF v_new_tenant_id IS NULL THEN
+        PERFORM henvalt.lock_tenant_mailersend_egress(v_old_tenant_id);
+      ELSIF v_old_tenant_id < v_new_tenant_id THEN
         PERFORM henvalt.lock_tenant_mailersend_egress(v_old_tenant_id);
         PERFORM henvalt.lock_tenant_mailersend_egress(v_new_tenant_id);
       ELSE
