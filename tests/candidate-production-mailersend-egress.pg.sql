@@ -227,6 +227,38 @@ BEGIN
 END;
 $function$;
 
+
+CREATE OR REPLACE FUNCTION henvalt.prepare_one_off_test_delivery(
+  p_opportunity_id uuid, p_recipient text
+) RETURNS jsonb LANGUAGE plpgsql AS $function$
+DECLARE
+  v_tenant_id constant uuid := '00000000-0000-0000-0000-000000000001';
+  v_allowed_opportunity_id constant uuid := '00000000-0000-0000-0000-000000000003';
+  v_allowed_recipient constant text := 'production-egress-race@example.test';
+BEGIN
+  IF p_opportunity_id IS DISTINCT FROM v_allowed_opportunity_id
+     OR lower(btrim(COALESCE(p_recipient,''))) <> v_allowed_recipient THEN
+    RETURN jsonb_build_object('can_send',false);
+  END IF;
+  RETURN '{}'::jsonb;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION henvalt.reauthorize_one_off_test_delivery(
+  p_delivery_request_id uuid, p_recipient text
+) RETURNS jsonb LANGUAGE plpgsql AS $function$
+DECLARE
+  v_tenant_id constant uuid := '00000000-0000-0000-0000-000000000001';
+  v_allowed_recipient constant text := 'production-egress-race@example.test';
+BEGIN
+  IF lower(btrim(COALESCE(p_recipient,''))) <> v_allowed_recipient
+     OR p_delivery_request_id IS NULL THEN
+    RETURN jsonb_build_object('can_send',false);
+  END IF;
+  RETURN '{}'::jsonb;
+END;
+$function$;
+
 \ir ../supabase/migrations/20261207140000_production_mailersend_token_egress_lock.sql
 
 DO $assert$
