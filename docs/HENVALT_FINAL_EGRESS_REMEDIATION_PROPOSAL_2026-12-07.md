@@ -70,3 +70,13 @@ These are source corrections only until GitHub Actions reruns and passes.
 ## Explicit non-actions
 
 No SQL migration implementing this proposal was added. No production or staging database was accessed or modified. No live n8n workflow was exported or changed. No Shopify configuration, deployment, MailerSend request, email, charge, merge, or release was performed.
+
+## Additional writer-inventory findings (2026-12-07)
+
+The checked-in HENVALT_INGEST route snapshot records an active mutation node named `Upsert Customer` calling `upsert_customer`, in addition to the explicit `Upsert Customer Consent` node calling `apply_shopify_email_consent_update`. The former is a required writer to inspect because it may change the customer email or consent used by delivery authorization. The snapshot is dated 2026-11-24 and is a historical read-only workflow snapshot, not proof of the currently active n8n version.
+
+The repository migration tree at this candidate SHA does not contain the definition of `henvalt.upsert_customer` (nor a complete current database schema dump). Consequently, the exact columns changed, row-lock behavior, and all external callers of that RPC cannot be verified from this repository alone. Do not implement a guard migration until the deployed function definition and current workflow export are obtained and reconciled. The same limitation applies to any operator-side suppression or customer-edit path not represented in the checked-in migration history.
+
+The checked-in webhook ingress Edge Function only forwards authenticated webhook payloads to the durable ingress RPC; the workflow snapshot separately lists customer and consent mutation RPCs in its processing route. The browse candidate query is read-only and filters on existing consent; it is not itself a consent writer.
+
+This narrows the known writer inventory but does not close it. Required next evidence: current deployed definitions for `upsert_customer`, `apply_shopify_email_consent_update`, `suppress_customer_recovery`, and `process_mailersend_webhook_event`; current HENVALT_INGEST export/version; and any dashboard/operator RPC that changes customer email or suppression state.
