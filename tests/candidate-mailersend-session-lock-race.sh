@@ -78,12 +78,12 @@ sleep 0.25
 started_ns=$(date +%s%N)
 observed=$(psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -Atc "
   SELECT pg_advisory_lock(hashtextextended('$KEY', 0));
-  SELECT EXISTS(SELECT 1 FROM egress_lock_suppression WHERE recipient_key='$KEY');
+  SELECT CASE WHEN EXISTS(SELECT 1 FROM egress_lock_suppression WHERE recipient_key='$KEY') THEN 'SUPPRESSED' ELSE 'CLEAR' END;
   SELECT pg_advisory_unlock(hashtextextended('$KEY', 0));
 ")
 elapsed_ms=$(( ($(date +%s%N) - started_ns) / 1000000 ))
 wait "$revocation_pid"
-if [[ "$observed" != *t* ]] || (( elapsed_ms < 1200 )); then
+if [[ "$observed" != *SUPPRESSED* ]] || (( elapsed_ms < 1200 )); then
   echo "FAIL: worker did not wait for and observe the committed suppression (elapsed ${elapsed_ms}ms, result=$observed)"
   exit 1
 fi
