@@ -27,9 +27,9 @@ PostgreSQL's `hashtextextended(key, 0)` yields the bigint used by both the sessi
 
 1. Verify method, body size, HMAC signature, and timestamp.
 2. Open one PostgreSQL session-pooler connection.
-3. Read only `delivery_requests.recipient_reference` for the exact tenant/request.
-4. Acquire `pg_advisory_lock(hashtextextended(lock_key, 0))` on that session.
-5. For the deployed legacy path, call `henvalt.get_mailersend_token_for_delivery` on the same session. For the v2 path, call `henvalt.begin_mailersend_delivery_egress_v2` on that same session.
+3. Call `henvalt_egress.get_mailersend_delivery_recipient_for_egress` to read only the normalized recipient for the exact tenant/request.
+4. Begin a short authorization transaction and acquire `pg_advisory_lock(hashtextextended(lock_key, 0))` on that session.
+5. For the legacy path, call `henvalt_egress.get_mailersend_token_for_delivery`; for v2, call `henvalt_egress.begin_mailersend_delivery_egress_v2` on the same session. The v2 SECURITY DEFINER wrapper sets the service-role claim transaction-locally after checking `session_user`.
 6. Send to MailerSend only if the authorization function succeeds.
 7. Commit the authorization transaction before network I/O; the session-level lock survives that COMMIT. Keep it until the provider responds or the bounded transport attempt fails.
 8. Explicitly unlock and close the session in `finally`. Closing the database session also releases any remaining session locks.
@@ -53,8 +53,8 @@ The nested transaction-level advisory lock inside the existing SECURITY DEFINER 
 
 ## Required integration before blocker 1 can pass
 
-1. Update the production v1 Edge Function caller to delegate the legacy token lookup and provider POST to this worker. It must no longer call the legacy token RPC over PostgREST and then POST directly.
-2. Update the v2 Edge Function caller to delegate the final fence and provider POST to this worker. It must no longer call the final fence over PostgREST and then POST directly.
+1. The candidate v2 handler now delegates its final fence and provider POST to the Worker; the isolated v2 staging entrypoint is present. Verify this path in staging.
+2. A deployable legacy-v1 staging entrypoint now replaces the old PostgREST-token-then-direct-POST sequence with the Worker. It is not yet deployed, and the currently deployed production v1 function remains unchanged.
 3. Verify no other code path can POST to `https://api.mailersend.com/v1/email`.
 4. Apply the role migration only after production schema/ledger lineage is reconciled; set a fresh role password outside Git and store only the session-pooler URL and HMAC secret in Cloudflare/Edge secrets.
 5. Deploy a separate staging Worker and Edge Function version, then run the two-session PostgreSQL race tests plus no-send/denied-fence HTTP tests.
@@ -62,7 +62,7 @@ The nested transaction-level advisory lock inside the existing SECURITY DEFINER 
 
 ## Important limits
 
-- This candidate is not yet wired into either Edge Function caller. The old deployed v1 baseline still sends directly to MailerSend.
+- The candidate v2 handler is wired to the Worker, and isolated v1/v2 staging Edge Function entrypoints are present. The production v1 function is not yet replaced; its frozen deployed baseline still shows the old direct MailerSend POST.
 - The role migration preflights the legacy token RPC, v2 final fence, and provider-egress marker as SECURITY DEFINER functions. It creates an isolated schema with three narrow wrappers and no direct access to the application schema. Verify exact production function ownership, EXECUTE checks, and body behavior before applying.
-- The worker requires a Supabase session-pooler URL on port 5432. The URL and role password are operator-provisioned secrets; this PR contains neither.
+- The worker requires a Supabase session-pooler URL on port 5432. The URL and role password are operator-provisioned secrets; this PR contains neither. The dedicated login can call only the three wrappers in `henvalt_egress` and has no `USAGE` on `henvalt`.
 - No live database, Cloudflare Worker, Edge Function, provider, or email operation was performed.
