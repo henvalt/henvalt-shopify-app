@@ -183,6 +183,9 @@ after(async () => {
     await admin.query("DROP SCHEMA IF EXISTS henvalt CASCADE");
     await admin.query("DROP SCHEMA IF EXISTS auth CASCADE");
     await admin.query("DROP ROLE IF EXISTS henvalt_mailersend_egress");
+    await admin.query("DROP ROLE IF EXISTS anon");
+    await admin.query("DROP ROLE IF EXISTS authenticated");
+    await admin.query("DROP ROLE IF EXISTS service_role");
     await admin.end();
   }
 });
