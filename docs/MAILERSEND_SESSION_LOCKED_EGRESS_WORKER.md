@@ -43,6 +43,14 @@ The nested transaction-level advisory lock inside the existing SECURITY DEFINER 
 - This establishes a single serialized order between communication-identity writes and the provider handoff. It is stronger than the old “database marker committed, then HTTP later” ordering.
 - A transport timeout remains ambiguous. The worker returns an ambiguous outcome and never retries the same attempt. A provider may have accepted a request even when the client did not receive its response; reconciliation remains mandatory.
 
+## Live Supabase read-only audit (2026-12-07)
+
+- The production `henvalt-mailersend-delivery` Edge Function is active at version 1. Its deployed source obtains the provider token through the legacy PostgREST RPC and then POSTs directly to MailerSend.
+- The integrated staging `henvalt-mailersend-delivery` Edge Function is active at version 3. It calls the database egress marker but still POSTs directly to MailerSend from the Edge Function.
+- Neither deployed function uses the session-held Worker. No Edge Function deployment or database migration was performed during this audit.
+- Production migration history is behind the candidate branch (latest recorded migration in the read-only query: 2026-11-14); staging is further ahead (latest recorded migration: 2026-11-29). Both databases lack `henvalt.lock_customer_communication_identity` and `henvalt.begin_mailersend_delivery_egress_v2`; staging has the older provider-marker and retry-credential functions.
+- The 2026-12-07 identity-lock migration now prefers `get_mailersend_token_for_delivery_legacy_v1` when the provider-interlock migration has renamed the original function, and falls back to the pre-rename two-argument function for isolated backfill fixtures. This matches both the migration lineage and the currently deployed staging schema.
+
 ## Caller inventory (candidate source scan, 2026-12-07)
 
 - A source scan across the candidate branch's Cloudflare workers, Supabase Edge Functions, n8n workflow fixtures/builders, and SQL migrations found the only `POST https://api.mailersend.com/v1/email` implementation in this new egress Worker.
