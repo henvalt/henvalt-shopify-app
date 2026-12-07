@@ -698,5 +698,21 @@ BEGIN
         > position('FOR UPDATE OF t' IN v_definition) THEN
     RAISE EXCEPTION 'ASSERT_IDENTITY_SUGGESTION_TENANT_LOCK_MISSING_OR_LATE';
   END IF;
+
+  SELECT pg_get_functiondef('henvalt.authorize_delivery_request(uuid,uuid,uuid,uuid,uuid,text,text)'::regprocedure)
+    INTO v_definition;
+  IF position('lock_customer_communication_identity' IN v_definition) = 0
+     OR position('lock_customer_communication_identity' IN v_definition)
+        > position('FOR UPDATE' IN v_definition) THEN
+    RAISE EXCEPTION 'ASSERT_AUTHORIZE_DELIVERY_RECIPIENT_LOCK_MISSING_OR_LATE';
+  END IF;
+
+  SELECT pg_get_functiondef('henvalt.redact_shopify_shop_data(uuid)'::regprocedure)
+    INTO v_definition;
+  IF position('lock_tenant_mailersend_egress' IN v_definition) = 0
+     OR position('lock_tenant_mailersend_egress' IN v_definition)
+        > position('delete from henvalt.tenants' IN v_definition) THEN
+    RAISE EXCEPTION 'ASSERT_SHOP_REDACTION_TENANT_LOCK_MISSING_OR_LATE';
+  END IF;
 END;
 $assert$;
