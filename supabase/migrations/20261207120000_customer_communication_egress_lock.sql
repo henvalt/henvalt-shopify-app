@@ -162,7 +162,7 @@ BEGIN
   v_patched := replace(
     v_definition,
     '  v_request henvalt.delivery_requests%ROWTYPE;',
-    '  v_request henvalt.delivery_requests%ROWTYPE;\n  v_recipient_email text;'
+    '  v_request henvalt.delivery_requests%ROWTYPE;\n  v_recipient_email text;\n  v_opportunity_id uuid;\n  v_customer_id uuid;'
   );
   IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_EGRESS_DECLARE_PATCH_FAILED'; END IF;
   v_definition := v_patched;
@@ -175,13 +175,15 @@ BEGIN
   v_definition := v_patched;
   v_patched := replace(
     v_definition,
+    $anchor$IF NOT FOUND THEN RAISE EXCEPTION 'DELIVERY_REQUEST_NOT_FOUND'; END IF;
+
+  SELECT * INTO v_intervention$anchor$,
     $replacement$IF NOT FOUND THEN RAISE EXCEPTION 'DELIVERY_REQUEST_NOT_FOUND'; END IF;
 
   PERFORM henvalt.lock_customer_communication_identity(p_tenant_id, v_recipient_email);
 
-  -- Serialize against customer email/consent updates even if an update raced
-  -- the initial non-locking identity lookup. Take this row lock before lifecycle
-  -- rows to preserve the writer lock order (identity -> customer -> lifecycle).
+  -- Lock the customer row before lifecycle rows. This also closes the race where
+  -- a concurrent email update read its previous address before obtaining locks.
   SELECT c.id INTO v_customer_id
     FROM henvalt.opportunities o
     JOIN henvalt.customers c ON c.id = o.customer_id AND c.tenant_id = o.tenant_id
@@ -189,11 +191,6 @@ BEGIN
      AND o.tenant_id = p_tenant_id
    FOR SHARE OF c;
   IF NOT FOUND THEN RAISE EXCEPTION 'DELIVERY_CUSTOMER_NOT_FOUND'; END IF;
-
-  SELECT * INTO v_intervention$replacement$,
-    $replacement$IF NOT FOUND THEN RAISE EXCEPTION 'DELIVERY_REQUEST_NOT_FOUND'; END IF;
-
-  PERFORM henvalt.lock_customer_communication_identity(p_tenant_id, v_recipient_email);
 
   SELECT * INTO v_intervention$replacement$
   );
