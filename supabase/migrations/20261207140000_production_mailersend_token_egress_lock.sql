@@ -521,6 +521,22 @@ BEGIN
     '  delete from henvalt.tenants where id=v_tenant_id;');
   IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_SHOP_REDACTION_PATCH_FAILED'; END IF;
   EXECUTE v_patched;
+
+  -- The stale-intervention reaper can reopen a request for retry. Lock every
+  -- affected recipient in deterministic tenant/email order before its UPDATE.
+  v_oid := to_regprocedure('henvalt.recover_stale_interventions(integer)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_STALE_INTERVENTION_RPC_MISSING'; END IF;
+  v_definition := pg_get_functiondef(v_oid);
+  v_patched := replace(v_definition,
+    '  v_count integer;',
+    '  v_count integer;\n  v_tenant_id uuid;');
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_STALE_INTERVENTION_DECLARE_PATCH_FAILED'; END IF;
+  v_definition := v_patched;
+  v_patched := replace(v_definition,
+    '  UPDATE henvalt.recovery_interventions ri',
+    E'  FOR v_tenant_id IN\n    SELECT DISTINCT ri.tenant_id\n      FROM henvalt.recovery_interventions ri\n      JOIN henvalt.opportunities o ON o.id = ri.opportunity_id AND o.tenant_id = ri.tenant_id\n      JOIN henvalt.customers c ON c.id = o.customer_id AND c.tenant_id = o.tenant_id\n     WHERE ri.status = ''SENDING''\n       AND ri.updated_at < now() - make_interval(secs => p_stale_after_seconds)\n       AND NOT EXISTS (\n         SELECT 1 FROM henvalt.delivery_requests dr\n          WHERE dr.tenant_id = ri.tenant_id AND dr.intervention_id = ri.id AND dr.status <> ''PENDING''\n       )\n     ORDER BY ri.tenant_id\n  LOOP\n    PERFORM henvalt.lock_customer_communication_identity_set(\n      v_tenant_id,\n      ARRAY(\n        SELECT DISTINCT lower(c.email)\n          FROM henvalt.recovery_interventions ri\n          JOIN henvalt.opportunities o ON o.id = ri.opportunity_id AND o.tenant_id = ri.tenant_id\n          JOIN henvalt.customers c ON c.id = o.customer_id AND c.tenant_id = o.tenant_id\n         WHERE ri.tenant_id = v_tenant_id\n           AND ri.status = ''SENDING''\n           AND ri.updated_at < now() - make_interval(secs => p_stale_after_seconds)\n           AND NOT EXISTS (\n             SELECT 1 FROM henvalt.delivery_requests dr\n              WHERE dr.tenant_id = ri.tenant_id AND dr.intervention_id = ri.id AND dr.status <> ''PENDING''\n           )\n      )\n    );\n  END LOOP;\n\n  UPDATE henvalt.recovery_interventions ri');
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_STALE_INTERVENTION_LOCK_PATCH_FAILED'; END IF;
+  EXECUTE v_patched;
 END;
 $patch$;
 
