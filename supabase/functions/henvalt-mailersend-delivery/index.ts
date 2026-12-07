@@ -2,15 +2,31 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { Pool } from "jsr:@db/postgres@0.19.5";
 import { createStrictDeliveryHandler } from "./strict-handler.mjs";
 
-const DATABASE_URL = Deno.env.get("SUPABASE_DB_URL") ?? "";
+const IS_HOSTED = Boolean(Deno.env.get("DENO_DEPLOYMENT_ID"));
+const SESSION_POOLER_URL = Deno.env.get("HENVALT_EGRESS_DB_URL") ?? "";
+const LOCAL_DATABASE_URL = IS_HOSTED ? "" : (Deno.env.get("SUPABASE_DB_URL") ?? "");
+const DATABASE_URL = SESSION_POOLER_URL || LOCAL_DATABASE_URL;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 
-// One pinned PostgreSQL session per isolate. Session advisory locks must never
-// pass through a transaction-mode pooler or hop between backend sessions.
-const pool = DATABASE_URL ? new Pool(DATABASE_URL, 1, true) : null;
+const isSessionPoolerUrl = (() => {
+  if (!IS_HOSTED) return true;
+  try {
+    const parsed = new URL(SESSION_POOLER_URL);
+    return parsed.hostname.endsWith(".pooler.supabase.com") && parsed.port === "5432";
+  } catch {
+    return false;
+  }
+})();
+
+// Hosted sends require the Supabase Session Pooler (port 5432). Transaction
+// mode drops session advisory locks; direct connections reserve one database
+// connection per Edge isolate and can exhaust small project connection limits.
+const pool = DATABASE_URL && isSessionPoolerUrl
+  ? new Pool(DATABASE_URL, 1, true)
+  : null;
 
 const acquireDbSession = async () => {
-  if (!pool) throw new Error("SUPABASE_DB_URL is unavailable");
+  if (!pool) throw new Error("HENVALT_EGRESS_DB_URL session pooler is required");
   const connection = await pool.connect();
   return {
     queryObject: (query: string, args: unknown[] = []) => connection.queryObject(query, args),
