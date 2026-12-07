@@ -263,7 +263,7 @@ BEGIN
        AND NOT EXISTS (
          SELECT 1 FROM henvalt.email_suppressions es
           WHERE es.tenant_id = p_tenant_id AND es.active IS TRUE
-            AND (es.customer_id = c.id OR lower(es.email_normalized) = lower(v_request.recipient_reference))
+            AND (es.customer_id = c.id OR lower(btrim(es.email_normalized)) = lower(btrim(v_request.recipient_reference)))
        )
   ) OR COALESCE((henvalt.evaluate_opportunity_communication_eligibility(
     p_tenant_id, v_request.opportunity_id
