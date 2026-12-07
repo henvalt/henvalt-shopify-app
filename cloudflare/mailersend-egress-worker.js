@@ -165,8 +165,12 @@ export function createMailerSendEgressHandler({ ClientImpl = Client, fetchImpl =
         ...(messageId ? { provider_message_id: messageId } : {}),
         stage: "provider_egress",
       });
-    } catch {
-      return response(503, { error: "egress_database_or_authorization_failed", stage: "pre_provider" });
+    } catch (error) {
+      return response(503, {
+        error: "egress_database_or_authorization_failed",
+        stage: "pre_provider",
+        ...(env.RUNTIME_ENV === "test" ? { diagnostic: String(error?.message || error).slice(0, 200) } : {}),
+      });
     } finally {
       providerToken = "";
       if (locked) {
