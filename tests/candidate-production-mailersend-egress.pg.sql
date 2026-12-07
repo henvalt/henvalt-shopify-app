@@ -7,6 +7,7 @@ CREATE SCHEMA henvalt;
 CREATE SCHEMA auth;
 CREATE SCHEMA extensions;
 CREATE TYPE henvalt.opportunity_status AS ENUM ('DETECTED','ELIGIBLE','INELIGIBLE','SUPPRESSED','EXPIRED','CLOSED');
+CREATE TYPE henvalt.event_class AS ENUM ('ABANDONMENT','BROWSE','CHECKOUT','ORDER','PAYMENT');
 CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
 CREATE OR REPLACE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT 'service_role'::text $$;
 
@@ -50,6 +51,43 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON henvalt.billing_accounts TO service_role
 GRANT SELECT, INSERT, UPDATE, DELETE ON henvalt.email_usage_measurements TO service_role;
 GRANT SELECT, INSERT, UPDATE, DELETE ON henvalt.communication_jurisdiction_policies TO service_role;
 
+CREATE TABLE henvalt.canonical_events (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid,
+  idempotency_key text,
+  event_type text,
+  source text,
+  session_reference text
+);
+CREATE TABLE henvalt.checkouts (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid,
+  shopify_checkout_id text,
+  customer_id uuid,
+  checkout_token text,
+  session_reference text,
+  email text,
+  total_value numeric,
+  currency character(3),
+  status text,
+  metadata jsonb,
+  created_at timestamptz DEFAULT now(),
+  updated_at timestamptz DEFAULT now()
+);
+CREATE TABLE henvalt.sessions (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid,
+  customer_id uuid,
+  session_reference text,
+  first_seen_at timestamptz,
+  last_seen_at timestamptz
+);
+CREATE TABLE henvalt.session_aliases (
+  tenant_id uuid,
+  alias_reference text,
+  session_reference text,
+  PRIMARY KEY(tenant_id,alias_reference)
+);
 CREATE TABLE henvalt.orders (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid,
@@ -537,6 +575,67 @@ BEGIN
    WHERE ri.status='SENDING';
   GET DIAGNOSTICS v_count = ROW_COUNT;
   RETURN v_count;
+END;
+$function$;
+
+
+CREATE OR REPLACE FUNCTION henvalt.upsert_checkout(
+  p_tenant_id uuid, p_shopify_checkout_id text, p_customer_id uuid,
+  p_checkout_token text, p_session_reference text, p_email text,
+  p_total_value numeric, p_currency character, p_status text, p_metadata jsonb DEFAULT '{}'::jsonb
+) RETURNS uuid LANGUAGE plpgsql AS $function$
+DECLARE v_checkout_id uuid;
+BEGIN
+  INSERT INTO henvalt.checkouts (
+    tenant_id, shopify_checkout_id, customer_id, checkout_token,
+    session_reference, email, total_value, currency, status, metadata
+  ) VALUES (
+    p_tenant_id, p_shopify_checkout_id, p_customer_id, p_checkout_token,
+    p_session_reference, p_email, p_total_value, p_currency, p_status, p_metadata
+  ) RETURNING id INTO v_checkout_id;
+  RETURN v_checkout_id;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION henvalt.bind_session_alias(
+  p_tenant_id uuid, p_alias_reference text, p_session_reference text
+) RETURNS uuid LANGUAGE plpgsql AS $function$
+DECLARE v_session_id uuid;
+BEGIN
+  insert into henvalt.sessions (
+    tenant_id, customer_id, session_reference, first_seen_at, last_seen_at
+  ) values (p_tenant_id, null, p_session_reference, now(), now())
+  returning id into v_session_id;
+  RETURN v_session_id;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION henvalt.upsert_canonical_event(
+  p_tenant_id uuid, p_webhook_event_id uuid, p_event_type text,
+  p_event_class henvalt.event_class, p_source text, p_source_event_id text,
+  p_customer_reference text, p_email text, p_anonymous_reference text,
+  p_session_reference text, p_occurred_at timestamptz, p_value_at_risk numeric,
+  p_currency character, p_payload jsonb, p_metadata jsonb, p_idempotency_key text,
+  p_correlation_id uuid DEFAULT NULL
+) RETURNS TABLE(event_id uuid,is_duplicate boolean) LANGUAGE plpgsql AS $function$
+DECLARE
+  v_existing uuid;
+  v_correlation uuid;
+BEGIN
+  SELECT id INTO v_existing FROM henvalt.canonical_events
+   WHERE tenant_id=p_tenant_id AND idempotency_key=p_idempotency_key;
+  IF v_existing IS NOT NULL THEN
+    event_id := v_existing;
+    is_duplicate := true;
+    RETURN NEXT;
+    RETURN;
+  END IF;
+  v_correlation := COALESCE(p_correlation_id, gen_random_uuid());
+  INSERT INTO henvalt.canonical_events(tenant_id,idempotency_key,event_type,source,session_reference)
+  VALUES(p_tenant_id,p_idempotency_key,p_event_type,p_source,p_session_reference)
+  RETURNING id INTO event_id;
+  is_duplicate := false;
+  RETURN NEXT;
 END;
 $function$;
 
