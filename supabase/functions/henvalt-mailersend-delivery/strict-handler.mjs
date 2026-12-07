@@ -296,10 +296,9 @@ export function createStrictDeliveryHandler({
       if (messageId) responseHeaders["x-message-id"] = messageId;
       const normalizedBody = providerBody && typeof providerBody === "object"
         ? providerBody : { result: providerBody };
-      return json(providerResponse.status, {
-        ...normalizedBody,
-        henvalt_delivery_stage: "provider_egress",
-      }, responseHeaders);
+      // Preserve the deployed v1 response contract: provider status, provider
+      // response body at the top level, and x-message-id passthrough.
+      return json(providerResponse.status, normalizedBody, responseHeaders);
     } catch {
       if (transactionOpen && db) {
         await db.queryObject("ROLLBACK").catch(() => {});
