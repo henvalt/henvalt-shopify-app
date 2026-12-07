@@ -218,6 +218,9 @@ BEGIN
   IF v_claimed_id IS NULL THEN
     RAISE EXCEPTION 'DELIVERY_PROVIDER_ATTEMPT_ALREADY_CLAIMED_OR_UNAUTHORIZED';
   END IF;
+  v_token := 'synthetic-token-never-sent';
+  RAISE NOTICE 'PRODUCTION_EGRESS_LOCK_HELD';
+  PERFORM pg_sleep(1.5);
   RETURN v_token;
 END;
 $function$;
