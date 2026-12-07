@@ -6,6 +6,7 @@ on:
       - 'supabase/migrations/20261207150000_v2_mailersend_final_egress_identity_lock.sql'
       - 'tests/candidate-production-mailersend-egress.pg.sql'
       - 'tests/candidate-v2-final-egress-lock.pg.sql'
+      - 'tests/candidate-v2-final-egress-lock-race.sh'
       - 'tests/candidate-production-mailersend-egress-race.sh'
       - 'tests/candidate-production-token-egress-lock.test.mjs'
       - '.github/workflows/production-mailersend-token-egress-candidate.yml'
@@ -51,3 +52,10 @@ jobs:
         run: |
           bash -n tests/candidate-production-mailersend-egress-race.sh
           bash tests/candidate-production-mailersend-egress-race.sh
+      - name: Run two-session v2 final-egress suppression race
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/henvalt_production_egress_test
+          PGPASSWORD: postgres
+        run: |
+          bash -n tests/candidate-v2-final-egress-lock-race.sh
+          bash tests/candidate-v2-final-egress-lock-race.sh
