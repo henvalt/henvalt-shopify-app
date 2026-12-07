@@ -19,6 +19,8 @@ on:
       - 'tests/candidate-legacy-mailersend-rpc-retirement.pg.sql'
       - 'tests/candidate-sender-snapshot.test.mjs'
       - 'supabase/migrations/20261206120000_harden_sender_footer_marker_handling.sql'
+      - 'supabase/migrations/20261207120000_customer_communication_egress_lock.sql'
+      - 'tests/candidate-customer-communication-guard.test.mjs'
       - 'tests/candidate-sender-footer-hardening.test.mjs'
       - 'tests/candidate-sender-footer-hardening.pg.sql'
       - '.github/workflows/candidate-sender-snapshot.yml'
@@ -48,6 +50,7 @@ jobs:
       - name: Static state and routing contract
         run: |
           node --test tests/candidate-sender-snapshot.test.mjs
+          node --test tests/candidate-customer-communication-guard.test.mjs
           node --test tests/candidate-sender-footer-hardening.test.mjs
       - name: PostgreSQL 17 sender footer hardening acceptance
         env:
