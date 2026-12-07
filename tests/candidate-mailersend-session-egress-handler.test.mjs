@@ -20,7 +20,7 @@ function createDb({ token = 'x'.repeat(40) } = {}) {
   const events = [];
   const db = {
     async queryObject(query, args = []) {
-      const normalized = query.replace(/\\s+/g, ' ').trim();
+      const normalized = query.replace(/\s+/g, ' ').trim();
       events.push({ kind: 'sql', query: normalized, args });
       if (normalized.includes('FROM henvalt.delivery_requests')) {
         return { rows: [{ recipient }] };
