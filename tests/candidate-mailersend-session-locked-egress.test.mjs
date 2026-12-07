@@ -256,12 +256,12 @@ test("optional Supabase root CA is passed to node-postgres without disabling ver
   });
   const res = await handler(await makeRequest(legacyBody()), {
     DATABASE_URL: "postgresql://egress:pw@aws-0-example.pooler.supabase.com:5432/postgres",
-    DATABASE_CA_CERT: "-----BEGIN CERTIFICATE-----\\nsynthetic-root-ca\\n-----END CERTIFICATE-----",
+    DATABASE_CA_CERT: "-----BEGIN CERTIFICATE-----\nsynthetic-root-ca\n-----END CERTIFICATE-----",
     EGRESS_PROXY_SECRET: SECRET,
     RUNTIME_ENV: "production",
   });
   assert.equal(res.status, 202);
   const options = db.calls.find((call) => call.kind === "construct").options;
   assert.equal(options.ssl.rejectUnauthorized, true);
-  assert.equal(options.ssl.ca, "-----BEGIN CERTIFICATE-----\\nsynthetic-root-ca\\n-----END CERTIFICATE-----");
+  assert.equal(options.ssl.ca, "-----BEGIN CERTIFICATE-----\nsynthetic-root-ca\n-----END CERTIFICATE-----");
 });
