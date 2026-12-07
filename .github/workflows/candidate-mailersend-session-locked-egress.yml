@@ -5,6 +5,9 @@ concurrency:
   cancel-in-progress: true
 
 on:
+  push:
+    branches:
+      - candidate/mailersend-session-locked-egress-2026-12-07
   pull_request:
     branches:
       - safety/shopify-canonical-lineage-fixture-2026-12-06
