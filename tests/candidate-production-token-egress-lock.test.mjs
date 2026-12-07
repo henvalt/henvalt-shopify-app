@@ -124,5 +124,5 @@ test('existing direct service-role writers participate in tenant/global egress l
   assert.ok(migration.includes('guard_communication_jurisdiction_policy_egress'));
   assert.ok(migration.includes('communication_jurisdiction_policy_egress_lock'));
   assert.ok(migration.includes('country_code_registry_mailersend_egress_lock'));
-  assert.ok(migration.includes('henvalt:communication-jurisdiction-policy'));
+  assert.ok(migration.includes('henvalt:mailer-send-global-eligibility'));
 });
