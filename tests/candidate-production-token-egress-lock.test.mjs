@@ -98,6 +98,9 @@ test('all identified order, suppression, eligibility and tenant control writers 
     "to_regprocedure('henvalt.deactivate_shopify_connection_on_uninstall(uuid,text,uuid,uuid)')",
     "to_regprocedure('henvalt.control_plane_update_app_preferences(text,text,jsonb)')",
     "to_regprocedure('henvalt.control_plane_update_sender_profile(text,jsonb)')",
+    "to_regprocedure('henvalt.configure_mailersend_provider(uuid,text,text,text,text,text)')",
+    "to_regprocedure('henvalt.configure_mailersend_global_provider(uuid,text,text,text,text)')",
+    "to_regprocedure('henvalt.control_plane_set_billing_status(text,text,text)')",
   ]) assert.ok(migration.includes(signature), signature);
   assert.ok(migration.includes("henvalt:mailer-send-tenant:"));
   assert.ok(migration.includes("lock_tenant_mailersend_egress"));
