@@ -153,8 +153,8 @@ BEGIN
   v_definition := pg_get_functiondef(v_oid);
   v_patched := replace(
     v_definition,
-    E'\\nbegin\\n',
-    E'\\nbegin\\n  PERFORM henvalt.lock_customer_communication_identity_set(\\n    p_tenant_id,\\n    ARRAY[v_email] || COALESCE((\\n      SELECT array_agg(c.email) FROM henvalt.customers c\\n       WHERE c.tenant_id = p_tenant_id\\n         AND c.shopify_customer_id = NULLIF(btrim(p_shopify_customer_id), '''')\\n    ), ARRAY[]::text[])\\n  );\\n'
+    E'\nbegin\n',
+    E'\nbegin\n  PERFORM henvalt.lock_customer_communication_identity_set(\n    p_tenant_id,\n    ARRAY[v_email] || COALESCE((\n      SELECT array_agg(c.email) FROM henvalt.customers c\n       WHERE c.tenant_id = p_tenant_id\n         AND c.shopify_customer_id = NULLIF(btrim(p_shopify_customer_id), '''')\n    ), ARRAY[]::text[])\n  );\n'
   );
   IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_REDACTION_PATCH_FAILED'; END IF;
   EXECUTE v_patched;
