@@ -84,26 +84,33 @@ CREATE OR REPLACE FUNCTION henvalt_egress.get_mailersend_delivery_recipient_for_
   p_tenant_id uuid,
   p_delivery_request_id uuid
 )
-RETURNS text
+RETURNS TABLE(recipient text, customer_id uuid, customer_email text)
 LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
 SET search_path = pg_catalog, henvalt, pg_temp
 AS $identity$
-DECLARE
-  v_recipient text;
 BEGIN
   IF session_user <> 'henvalt_mailersend_egress' THEN
     RAISE EXCEPTION 'MAILERSEND_EGRESS_LOGIN_REQUIRED' USING ERRCODE = '42501';
   END IF;
 
-  SELECT lower(btrim(dr.recipient_reference))
-    INTO v_recipient
+  SELECT lower(btrim(dr.recipient_reference)), c.id, lower(btrim(c.email))
+    INTO recipient, customer_id, customer_email
     FROM henvalt.delivery_requests dr
+    JOIN henvalt.opportunities o
+      ON o.id = dr.opportunity_id
+     AND o.tenant_id = dr.tenant_id
+    JOIN henvalt.customers c
+      ON c.id = o.customer_id
+     AND c.tenant_id = o.tenant_id
    WHERE dr.tenant_id = p_tenant_id
      AND dr.id = p_delivery_request_id;
 
-  RETURN v_recipient;
+  IF recipient IS NULL OR customer_id IS NULL OR customer_email IS NULL THEN
+    RETURN;
+  END IF;
+  RETURN NEXT;
 END;
 $identity$;
 
