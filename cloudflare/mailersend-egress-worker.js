@@ -93,7 +93,7 @@ export function createMailerSendEgressHandler({ ClientImpl = Client, fetchImpl =
       await client.connect();
       const identityResult = await client.query(
         "SELECT henvalt_egress.get_mailersend_delivery_recipient_for_egress($1::uuid, $2::uuid) AS recipient",
-        [body.delivery_request_id, body.tenant_id],
+        [body.tenant_id, body.delivery_request_id],
       );
       const recipient = identityResult.rows?.[0]?.recipient;
       if (typeof recipient !== "string" || !EMAIL_RE.test(recipient) || !validMessage(body.message, recipient)) {
@@ -111,7 +111,7 @@ export function createMailerSendEgressHandler({ ClientImpl = Client, fetchImpl =
       // an address that is no longer the delivery request's current recipient.
       const lockedIdentityResult = await client.query(
         "SELECT henvalt_egress.get_mailersend_delivery_recipient_for_egress($1::uuid, $2::uuid) AS recipient",
-        [body.delivery_request_id, body.tenant_id],
+        [body.tenant_id, body.delivery_request_id],
       );
       if (lockedIdentityResult.rows?.[0]?.recipient !== recipient) {
         return response(409, { error: "delivery_recipient_changed_before_egress", stage: "pre_provider" });
