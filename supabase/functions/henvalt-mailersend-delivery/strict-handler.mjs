@@ -24,7 +24,7 @@ function isUuid(value) {
 function validEmail(value) {
   return typeof value === "string" &&
     value.length <= 254 &&
-    /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(value);
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 
 const normalizeEmail = (value) => typeof value === "string" ? value.trim().toLowerCase() : "";
@@ -82,7 +82,7 @@ export function createStrictDeliveryHandler({
     }
 
     const authorization = req.headers.get("authorization") ?? "";
-    const bearer = authorization.match(/^Bearer\\s+(.+)$/i)?.[1] ?? "";
+    const bearer = authorization.match(/^Bearer\s+(.+)$/i)?.[1] ?? "";
     if (!constantTimeEqual(bearer, serviceRoleKey)) {
       return json(401, { error: "service_role_required" });
     }
@@ -249,7 +249,7 @@ export function createStrictDeliveryHandler({
       if (lockHeld && db) {
         await db.queryObject(UNLOCK_SQL, [tenantId, recipientKey]).catch(() => {});
       }
-      if (db) await db.release().catch(() => {});
+      if (db) { try { await db.release(); } catch { /* closing the session releases any remaining session lock */ } }
     }
   };
 }
