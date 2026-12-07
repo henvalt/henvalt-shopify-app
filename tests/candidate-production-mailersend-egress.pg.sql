@@ -315,5 +315,21 @@ BEGIN
      OR NOT has_function_privilege('service_role', 'henvalt.lock_customer_communication_identity(uuid,text)', 'EXECUTE') THEN
     RAISE EXCEPTION 'ASSERT_LOCK_FUNCTION_ACL_INCORRECT';
   END IF;
+
+  SELECT pg_get_functiondef('henvalt.prepare_one_off_test_delivery(uuid,text)'::regprocedure)
+    INTO v_definition;
+  IF position('lock_customer_communication_identity' IN v_definition) = 0
+     OR position('lock_customer_communication_identity' IN v_definition)
+        > position('FROM henvalt.opportunities' IN v_definition) THEN
+    RAISE EXCEPTION 'ASSERT_ONE_OFF_PREPARE_LOCK_MISSING_OR_LATE';
+  END IF;
+
+  SELECT pg_get_functiondef('henvalt.reauthorize_one_off_test_delivery(uuid,text)'::regprocedure)
+    INTO v_definition;
+  IF position('lock_customer_communication_identity' IN v_definition) = 0
+     OR position('lock_customer_communication_identity' IN v_definition)
+        > position('FROM henvalt.delivery_requests' IN v_definition) THEN
+    RAISE EXCEPTION 'ASSERT_ONE_OFF_REAUTHORIZE_LOCK_MISSING_OR_LATE';
+  END IF;
 END;
 $assert$;
