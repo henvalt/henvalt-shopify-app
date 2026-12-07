@@ -43,6 +43,14 @@ The nested transaction-level advisory lock inside the existing SECURITY DEFINER 
 - This establishes a single serialized order between communication-identity writes and the provider handoff. It is stronger than the old “database marker committed, then HTTP later” ordering.
 - A transport timeout remains ambiguous. The worker returns an ambiguous outcome and never retries the same attempt. A provider may have accepted a request even when the client did not receive its response; reconciliation remains mandatory.
 
+## Caller inventory (candidate source scan, 2026-12-07)
+
+- A source scan across the candidate branch's Cloudflare workers, Supabase Edge Functions, n8n workflow fixtures/builders, and SQL migrations found the only `POST https://api.mailersend.com/v1/email` implementation in this new egress Worker.
+- `supabase/functions/henvalt-mailersend-setup/index.ts` calls MailerSend's domains API with GET to verify/configure a sender; it is not an email-send path.
+- The frozen deployed v1 audit baseline `supabase/audit-baselines/deployed-2026-11-22/henvalt-mailersend-delivery-v1.ts` still contains the old direct provider POST. It is intentionally immutable evidence, not a safe implementation.
+- The historical sanitized `HENVALT_DELIVERY` fixture's normal send node and one-off test node both call the Supabase delivery Edge Function, not MailerSend directly. The fixture itself has `active:false`; it is not proof of the current live workflow.
+- The n8n connector could not return the current live `HENVALT_DELIVERY` graph during this audit. Therefore, the actual active graph and any unexported caller remain unverified. Do not retire legacy RPCs or claim the production cutover complete until the live graph is read.
+
 ## Required integration before blocker 1 can pass
 
 1. Update the production v1 Edge Function caller to delegate the legacy token lookup and provider POST to this worker. It must no longer call the legacy token RPC over PostgREST and then POST directly.
