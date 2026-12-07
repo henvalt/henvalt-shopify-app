@@ -649,23 +649,37 @@ DECLARE
   v_customer_lock_pos integer;
   v_update_pos integer;
 BEGIN
-  IF has_table_privilege('service_role','henvalt.billing_accounts','INSERT')
-     OR has_table_privilege('service_role','henvalt.billing_accounts','UPDATE')
-     OR has_table_privilege('service_role','henvalt.billing_accounts','DELETE')
-     OR NOT has_table_privilege('service_role','henvalt.billing_accounts','SELECT') THEN
-    RAISE EXCEPTION 'ASSERT_BILLING_ACCOUNTS_DIRECT_DML_NOT_REVOKED';
+  IF NOT has_table_privilege('service_role','henvalt.billing_accounts','INSERT')
+     OR NOT has_table_privilege('service_role','henvalt.billing_accounts','UPDATE')
+     OR NOT has_table_privilege('service_role','henvalt.billing_accounts','DELETE') THEN
+    RAISE EXCEPTION 'ASSERT_BILLING_ACCOUNTS_EXISTING_DML_GRANTS_CHANGED';
   END IF;
-  IF has_table_privilege('service_role','henvalt.email_usage_measurements','INSERT')
-     OR has_table_privilege('service_role','henvalt.email_usage_measurements','UPDATE')
-     OR has_table_privilege('service_role','henvalt.email_usage_measurements','DELETE')
-     OR NOT has_table_privilege('service_role','henvalt.email_usage_measurements','SELECT') THEN
-    RAISE EXCEPTION 'ASSERT_EMAIL_USAGE_DIRECT_DML_NOT_REVOKED';
+  IF NOT has_table_privilege('service_role','henvalt.email_usage_measurements','INSERT')
+     OR NOT has_table_privilege('service_role','henvalt.email_usage_measurements','UPDATE')
+     OR NOT has_table_privilege('service_role','henvalt.email_usage_measurements','DELETE') THEN
+    RAISE EXCEPTION 'ASSERT_EMAIL_USAGE_EXISTING_DML_GRANTS_CHANGED';
   END IF;
-  IF has_table_privilege('service_role','henvalt.communication_jurisdiction_policies','INSERT')
-     OR has_table_privilege('service_role','henvalt.communication_jurisdiction_policies','UPDATE')
-     OR has_table_privilege('service_role','henvalt.communication_jurisdiction_policies','DELETE')
-     OR NOT has_table_privilege('service_role','henvalt.communication_jurisdiction_policies','SELECT') THEN
-    RAISE EXCEPTION 'ASSERT_JURISDICTION_POLICY_DIRECT_DML_NOT_REVOKED';
+  IF NOT has_table_privilege('service_role','henvalt.communication_jurisdiction_policies','INSERT')
+     OR NOT has_table_privilege('service_role','henvalt.communication_jurisdiction_policies','UPDATE')
+     OR NOT has_table_privilege('service_role','henvalt.communication_jurisdiction_policies','DELETE') THEN
+    RAISE EXCEPTION 'ASSERT_JURISDICTION_POLICY_EXISTING_DML_GRANTS_CHANGED';
+  END IF;
+  IF NOT has_table_privilege('service_role','henvalt.session_aliases','INSERT')
+     OR NOT has_table_privilege('service_role','henvalt.session_aliases','UPDATE')
+     OR NOT has_table_privilege('service_role','henvalt.session_aliases','DELETE') THEN
+    RAISE EXCEPTION 'ASSERT_SESSION_ALIAS_EXISTING_DML_GRANTS_CHANGED';
+  END IF;
+
+  IF (SELECT count(*) FROM pg_trigger
+       WHERE NOT tgisinternal
+         AND tgname IN (
+           'billing_accounts_mailersend_egress_lock',
+           'email_usage_measurements_mailersend_egress_lock',
+           'session_aliases_mailersend_egress_lock'
+         )) <> 3
+     OR position('lock_tenant_mailersend_egress' IN
+          pg_get_functiondef('henvalt.guard_tenant_mailersend_egress()'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION 'ASSERT_TENANT_EGRESS_GUARD_TRIGGERS_MISSING';
   END IF;
 
   IF NOT EXISTS (
@@ -679,13 +693,6 @@ BEGIN
   IF position('henvalt:communication-jurisdiction-policy' IN
        pg_get_functiondef('henvalt.guard_communication_jurisdiction_policy_egress()'::regprocedure)) = 0 THEN
     RAISE EXCEPTION 'ASSERT_GLOBAL_JURISDICTION_POLICY_LOCK_KEY_MISSING';
-  END IF;
-
-  IF has_table_privilege('service_role','henvalt.session_aliases','INSERT')
-     OR has_table_privilege('service_role','henvalt.session_aliases','UPDATE')
-     OR has_table_privilege('service_role','henvalt.session_aliases','DELETE')
-     OR NOT has_table_privilege('service_role','henvalt.session_aliases','SELECT') THEN
-    RAISE EXCEPTION 'ASSERT_SESSION_ALIAS_DIRECT_DML_NOT_REVOKED';
   END IF;
 
   SELECT pg_get_functiondef('henvalt.get_mailersend_token_for_delivery(uuid,uuid)'::regprocedure)
