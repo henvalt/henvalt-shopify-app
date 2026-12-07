@@ -37,7 +37,8 @@ async function verifyRequest(request, rawBody, secret, nowSeconds) {
 function validMessage(message, recipient) {
   if (!message || typeof message !== "object") return false;
   const from = message.from?.email;
-  const to = message.to?.[0]?.email;
+  if (!Array.isArray(message.to) || message.to.length !== 1 || message.cc?.length || message.bcc?.length) return false;
+  const to = message.to[0]?.email;
   return typeof from === "string" && EMAIL_RE.test(from) &&
     typeof to === "string" && EMAIL_RE.test(to) &&
     to.trim().toLowerCase() === recipient &&
