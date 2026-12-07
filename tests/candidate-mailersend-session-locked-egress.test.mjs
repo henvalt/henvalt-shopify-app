@@ -113,6 +113,34 @@ test("legacy egress holds the exact recipient session lock from token authorizat
   assert.equal(db.calls.at(-1).kind, "end");
 });
 
+test("worker rejects extra to/cc/bcc recipients outside the locked identity", async (t) => {
+  for (const mutate of [
+    (message) => { message.to.push({ email: "other@example.invalid" }); },
+    (message) => { message.cc = [{ email: "other@example.invalid" }]; },
+    (message) => { message.bcc = [{ email: "other@example.invalid" }]; },
+  ]) {
+    await t.test("extra recipient rejected", async () => {
+      const db = makeClientHarness();
+      let providerCalls = 0;
+      const handler = createMailerSendEgressHandler({
+        ClientImpl: db.Client, now: () => NOW,
+        fetchImpl: async () => { providerCalls++; return new Response("unexpected"); },
+      });
+      const body = legacyBody();
+      body.message = structuredClone(MESSAGE);
+      mutate(body.message);
+      const res = await handler(await makeRequest(body), {
+        DATABASE_URL: "postgresql://egress:pw@aws-0-example.pooler.supabase.com:5432/postgres",
+        EGRESS_PROXY_SECRET: SECRET,
+        RUNTIME_ENV: "test",
+      });
+      assert.equal(res.status, 409);
+      assert.equal(providerCalls, 0);
+      assert.equal(db.calls.some((call) => call.kind === "query" && call.sql.includes("pg_advisory_lock")), false);
+    });
+  }
+});
+
 test("v2 final-fence rejection produces zero provider calls and releases the session lock", async () => {
   const db = makeClientHarness({ fenceAllowed: false });
   let providerCalls = 0;
