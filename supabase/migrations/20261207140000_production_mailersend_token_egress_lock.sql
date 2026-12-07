@@ -581,6 +581,43 @@ BEGIN
     E'  FOR v_tenant_id IN\n    SELECT DISTINCT ri.tenant_id\n      FROM henvalt.recovery_interventions ri\n      JOIN henvalt.opportunities o ON o.id = ri.opportunity_id AND o.tenant_id = ri.tenant_id\n      JOIN henvalt.customers c ON c.id = o.customer_id AND c.tenant_id = o.tenant_id\n     WHERE ri.status = ''SENDING''\n       AND ri.updated_at < now() - make_interval(secs => p_stale_after_seconds)\n       AND NOT EXISTS (\n         SELECT 1 FROM henvalt.delivery_requests dr\n          WHERE dr.tenant_id = ri.tenant_id AND dr.intervention_id = ri.id AND dr.status <> ''PENDING''\n       )\n     ORDER BY ri.tenant_id\n  LOOP\n    PERFORM henvalt.lock_customer_communication_identity_set(\n      v_tenant_id,\n      ARRAY(\n        SELECT DISTINCT lower(c.email)\n          FROM henvalt.recovery_interventions ri\n          JOIN henvalt.opportunities o ON o.id = ri.opportunity_id AND o.tenant_id = ri.tenant_id\n          JOIN henvalt.customers c ON c.id = o.customer_id AND c.tenant_id = o.tenant_id\n         WHERE ri.tenant_id = v_tenant_id\n           AND ri.status = ''SENDING''\n           AND ri.updated_at < now() - make_interval(secs => p_stale_after_seconds)\n           AND NOT EXISTS (\n             SELECT 1 FROM henvalt.delivery_requests dr\n              WHERE dr.tenant_id = ri.tenant_id AND dr.intervention_id = ri.id AND dr.status <> ''PENDING''\n           )\n      )\n    );\n  END LOOP;\n\n  UPDATE henvalt.recovery_interventions ri');
   IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_STALE_INTERVENTION_LOCK_PATCH_FAILED'; END IF;
   EXECUTE v_patched;
+
+  -- Checkout upserts change the timestamp/token state used by the final
+  -- abandoned-cart/checkout eligibility predicate.
+  v_oid := to_regprocedure('henvalt.upsert_checkout(uuid,text,uuid,text,text,text,numeric,character,text,jsonb)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_CHECKOUT_UPSERT_MISSING'; END IF;
+  v_definition := pg_get_functiondef(v_oid);
+  v_patched := replace(v_definition,
+    'INSERT INTO henvalt.checkouts (',
+    'PERFORM henvalt.lock_tenant_mailersend_egress(p_tenant_id);' || E'\n\n' ||
+    'INSERT INTO henvalt.checkouts (');
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_CHECKOUT_UPSERT_PATCH_FAILED'; END IF;
+  EXECUTE v_patched;
+
+  -- Session alias binding affects browse-opportunity advancement checks.
+  v_oid := to_regprocedure('henvalt.bind_session_alias(uuid,text,text)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_SESSION_ALIAS_MISSING'; END IF;
+  v_definition := pg_get_functiondef(v_oid);
+  v_patched := replace(v_definition,
+    '  insert into henvalt.sessions (',
+    '  PERFORM henvalt.lock_tenant_mailersend_egress(p_tenant_id);' || E'\n\n' ||
+    '  insert into henvalt.sessions (');
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_SESSION_ALIAS_PATCH_FAILED'; END IF;
+  EXECUTE v_patched;
+
+  -- Only these pixel events advance a browse-abandonment opportunity. They
+  -- may arrive without a customer identity, so serialize them at tenant scope.
+  v_oid := to_regprocedure('henvalt.upsert_canonical_event(uuid,uuid,text,henvalt.event_class,text,text,text,text,text,text,timestamp with time zone,numeric,character,jsonb,jsonb,text,uuid)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_CANONICAL_EVENT_MISSING'; END IF;
+  v_definition := pg_get_functiondef(v_oid);
+  v_patched := replace(v_definition,
+    'v_correlation := COALESCE(',
+    E'IF p_source = ''SHOPIFY_WEB_PIXEL'' AND upper(p_event_type) IN (''PRODUCT_ADDED_TO_CART'',''CHECKOUT_STARTED'') THEN\n' ||
+    '  PERFORM henvalt.lock_tenant_mailersend_egress(p_tenant_id);' || E'\n' ||
+    'END IF;' || E'\n\n' ||
+    'v_correlation := COALESCE(');
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_CANONICAL_EVENT_PATCH_FAILED'; END IF;
+  EXECUTE v_patched;
 END;
 $patch$;
 
