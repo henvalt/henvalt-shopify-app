@@ -44,7 +44,7 @@ BEGIN
     'ffffffff-ffff-4fff-8fff-ffffffffffff',
     'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
     'buyer@example.test',
-    'claim-lease-test'
+    'claim-lease-expiry-test'
   );
   IF COALESCE((v_auth->>'can_send')::boolean,false) IS NOT TRUE THEN
     RAISE EXCEPTION 'Lease fixture authorization failed: %',v_auth;
@@ -169,7 +169,7 @@ BEGIN
     'ffffffff-ffff-4fff-8fff-ffffffffffff',
     'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
     'buyer@example.test',
-    'claim-lease-late-test'
+    'claim-lease-late-response-test'
   );
   IF COALESCE((v_auth->>'can_send')::boolean,false) IS NOT TRUE THEN
     RAISE EXCEPTION 'Late response fixture authorization failed: %',v_auth;
