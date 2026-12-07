@@ -4,6 +4,34 @@
 
 BEGIN;
 
+DO $preflight$
+DECLARE
+  v_oid regprocedure;
+  v_security_definer boolean;
+BEGIN
+  v_oid := to_regprocedure('henvalt.get_mailersend_token_for_delivery(uuid,uuid)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'MAILERSEND_LEGACY_TOKEN_RPC_MISSING'; END IF;
+  SELECT p.prosecdef INTO v_security_definer FROM pg_proc p WHERE p.oid = v_oid;
+  IF v_security_definer IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'MAILERSEND_LEGACY_TOKEN_RPC_MUST_BE_SECURITY_DEFINER';
+  END IF;
+
+  v_oid := to_regprocedure('henvalt.begin_mailersend_delivery_egress_v2(uuid,uuid,uuid,text,bigint,uuid,text,integer)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'MAILERSEND_V2_FINAL_EGRESS_RPC_MISSING'; END IF;
+  SELECT p.prosecdef INTO v_security_definer FROM pg_proc p WHERE p.oid = v_oid;
+  IF v_security_definer IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'MAILERSEND_V2_FINAL_EGRESS_RPC_MUST_BE_SECURITY_DEFINER';
+  END IF;
+
+  v_oid := to_regprocedure('henvalt.mark_mailersend_provider_egress_started(uuid,uuid)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'MAILERSEND_V2_PROVIDER_EGRESS_MARKER_MISSING'; END IF;
+  SELECT p.prosecdef INTO v_security_definer FROM pg_proc p WHERE p.oid = v_oid;
+  IF v_security_definer IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'MAILERSEND_V2_PROVIDER_EGRESS_MARKER_MUST_BE_SECURITY_DEFINER';
+  END IF;
+END;
+$preflight$;
+
 DO $role$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'henvalt_mailersend_egress') THEN
@@ -15,6 +43,10 @@ BEGIN
 END;
 $role$;
 
+CREATE SCHEMA henvalt_egress AUTHORIZATION postgres;
+REVOKE ALL ON SCHEMA henvalt_egress FROM PUBLIC, anon, authenticated, service_role;
+GRANT USAGE ON SCHEMA henvalt_egress TO henvalt_mailersend_egress;
+
 ALTER ROLE henvalt_mailersend_egress
   SET statement_timeout = '5s';
 ALTER ROLE henvalt_mailersend_egress
@@ -24,15 +56,23 @@ ALTER ROLE henvalt_mailersend_egress
 ALTER ROLE henvalt_mailersend_egress
   SET idle_in_transaction_session_timeout = '5s';
 ALTER ROLE henvalt_mailersend_egress
-  SET search_path = pg_catalog, henvalt;
+  SET search_path = pg_catalog, henvalt_egress;
 
 GRANT CONNECT ON DATABASE postgres TO henvalt_mailersend_egress;
-GRANT USAGE ON SCHEMA henvalt TO henvalt_mailersend_egress;
 
--- Return only the normalized recipient for one exact tenant/request. The
--- SECURITY DEFINER wrapper avoids granting the worker direct table SELECT,
--- which could be silently filtered by RLS or broaden its data access.
-CREATE OR REPLACE FUNCTION henvalt.get_mailersend_delivery_recipient_for_egress(
+-- The role can see only these three wrappers in the dedicated schema. It has
+-- no USAGE on henvalt, no table SELECT/WRITE, no Vault access, and no membership
+-- in service_role. The wrappers run as postgres and check session_user.
+
+ALTER FUNCTION henvalt.get_mailersend_token_for_delivery(uuid, uuid)
+  OWNER TO postgres;
+ALTER FUNCTION henvalt.begin_mailersend_delivery_egress_v2(
+  uuid, uuid, uuid, text, bigint, uuid, text, integer
+) OWNER TO postgres;
+ALTER FUNCTION henvalt.mark_mailersend_provider_egress_started(uuid, uuid)
+  OWNER TO postgres;
+
+CREATE OR REPLACE FUNCTION henvalt_egress.get_mailersend_delivery_recipient_for_egress(
   p_tenant_id uuid,
   p_delivery_request_id uuid
 )
@@ -41,7 +81,7 @@ LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
 SET search_path = pg_catalog, henvalt, pg_temp
-AS $function$
+AS $identity$
 DECLARE
   v_recipient text;
 BEGIN
@@ -57,25 +97,27 @@ BEGIN
 
   RETURN v_recipient;
 END;
-$function$;
+$identity$;
 
-ALTER FUNCTION henvalt.get_mailersend_delivery_recipient_for_egress(uuid, uuid)
-  OWNER TO postgres;
-REVOKE ALL ON FUNCTION henvalt.get_mailersend_delivery_recipient_for_egress(uuid, uuid)
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION henvalt.get_mailersend_delivery_recipient_for_egress(uuid, uuid)
-  TO henvalt_mailersend_egress;
+CREATE OR REPLACE FUNCTION henvalt_egress.get_mailersend_token_for_delivery(
+  p_tenant_id uuid,
+  p_delivery_request_id uuid
+)
+RETURNS text
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, henvalt, pg_temp
+AS $legacy$
+BEGIN
+  IF session_user <> 'henvalt_mailersend_egress' THEN
+    RAISE EXCEPTION 'MAILERSEND_EGRESS_LOGIN_REQUIRED' USING ERRCODE = '42501';
+  END IF;
 
--- Both routines are SECURITY DEFINER authorization boundaries. The worker
--- receives no direct write grants on delivery, customer, consent, or Vault data.
-GRANT EXECUTE ON FUNCTION henvalt.get_mailersend_token_for_delivery(uuid, uuid)
-  TO henvalt_mailersend_egress;
+  RETURN henvalt.get_mailersend_token_for_delivery(p_tenant_id, p_delivery_request_id);
+END;
+$legacy$;
 
--- The existing v2 final-fence chain includes mark_mailersend_provider_egress_started,
--- which checks auth.role() = service_role. Do not let the worker set that claim
--- itself. This narrow SECURITY DEFINER wrapper sets it transaction-locally
--- only after verifying the dedicated database login.
-CREATE OR REPLACE FUNCTION henvalt.begin_mailersend_delivery_egress_v2_for_egress(
+CREATE OR REPLACE FUNCTION henvalt_egress.begin_mailersend_delivery_egress_v2(
   p_tenant_id uuid,
   p_delivery_request_id uuid,
   p_attempt_id uuid,
@@ -89,27 +131,43 @@ RETURNS boolean
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, henvalt, pg_temp
-AS $function$
+AS $v2$
 BEGIN
   IF session_user <> 'henvalt_mailersend_egress' THEN
     RAISE EXCEPTION 'MAILERSEND_EGRESS_LOGIN_REQUIRED' USING ERRCODE = '42501';
   END IF;
 
+  -- mark_mailersend_provider_egress_started checks auth.role(). Set the claim
+  -- only inside this SECURITY DEFINER wrapper, never from the Worker session.
   PERFORM set_config('request.jwt.claim.role', 'service_role', true);
   RETURN henvalt.begin_mailersend_delivery_egress_v2(
     p_tenant_id, p_delivery_request_id, p_attempt_id, p_claim_token,
     p_fence_epoch, p_retry_job_id, p_retry_worker_id, p_generation_number
   );
 END;
-$function$;
+$v2$;
 
-ALTER FUNCTION henvalt.begin_mailersend_delivery_egress_v2_for_egress(
+ALTER FUNCTION henvalt_egress.get_mailersend_delivery_recipient_for_egress(uuid, uuid)
+  OWNER TO postgres;
+ALTER FUNCTION henvalt_egress.get_mailersend_token_for_delivery(uuid, uuid)
+  OWNER TO postgres;
+ALTER FUNCTION henvalt_egress.begin_mailersend_delivery_egress_v2(
   uuid, uuid, uuid, text, bigint, uuid, text, integer
 ) OWNER TO postgres;
-REVOKE ALL ON FUNCTION henvalt.begin_mailersend_delivery_egress_v2_for_egress(
+
+REVOKE ALL ON FUNCTION henvalt_egress.get_mailersend_delivery_recipient_for_egress(uuid, uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION henvalt_egress.get_mailersend_token_for_delivery(uuid, uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION henvalt_egress.begin_mailersend_delivery_egress_v2(
   uuid, uuid, uuid, text, bigint, uuid, text, integer
 ) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION henvalt.begin_mailersend_delivery_egress_v2_for_egress(
+
+GRANT EXECUTE ON FUNCTION henvalt_egress.get_mailersend_delivery_recipient_for_egress(uuid, uuid)
+  TO henvalt_mailersend_egress;
+GRANT EXECUTE ON FUNCTION henvalt_egress.get_mailersend_token_for_delivery(uuid, uuid)
+  TO henvalt_mailersend_egress;
+GRANT EXECUTE ON FUNCTION henvalt_egress.begin_mailersend_delivery_egress_v2(
   uuid, uuid, uuid, text, bigint, uuid, text, integer
 ) TO henvalt_mailersend_egress;
 
