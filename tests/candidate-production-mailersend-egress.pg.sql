@@ -5,6 +5,8 @@ CREATE ROLE service_role NOLOGIN;
 
 CREATE SCHEMA henvalt;
 CREATE SCHEMA auth;
+CREATE SCHEMA extensions;
+CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
 CREATE OR REPLACE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT 'service_role'::text $$;
 
 CREATE TABLE henvalt.customers (
