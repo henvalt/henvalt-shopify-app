@@ -92,7 +92,7 @@ export function createMailerSendEgressHandler({ ClientImpl = Client, fetchImpl =
     try {
       await client.connect();
       const identityResult = await client.query(
-        "SELECT lower(btrim(recipient_reference)) AS recipient FROM henvalt.delivery_requests WHERE id = $1::uuid AND tenant_id = $2::uuid LIMIT 1",
+        "SELECT henvalt.get_mailersend_delivery_recipient_for_egress($1::uuid, $2::uuid) AS recipient",
         [body.delivery_request_id, body.tenant_id],
       );
       const recipient = identityResult.rows?.[0]?.recipient;
@@ -114,7 +114,7 @@ export function createMailerSendEgressHandler({ ClientImpl = Client, fetchImpl =
       // initial lookup and lock acquisition, fail closed instead of sending to
       // an address that is no longer the delivery request's current recipient.
       const lockedIdentityResult = await client.query(
-        "SELECT lower(btrim(recipient_reference)) AS recipient FROM henvalt.delivery_requests WHERE id = $1::uuid AND tenant_id = $2::uuid LIMIT 1",
+        "SELECT henvalt.get_mailersend_delivery_recipient_for_egress($1::uuid, $2::uuid) AS recipient",
         [body.delivery_request_id, body.tenant_id],
       );
       if (lockedIdentityResult.rows?.[0]?.recipient !== recipient) {
