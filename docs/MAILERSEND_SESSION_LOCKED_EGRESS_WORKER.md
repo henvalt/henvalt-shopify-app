@@ -14,6 +14,17 @@ henvalt:customer-communication:<tenant UUID>:<lower(trim(recipient_reference))>
 
 PostgreSQL's `hashtextextended(key, 0)` yields the bigint used by both the session-level worker lock and the existing transaction-level writer locks.
 
+## Customer identity lock
+
+Email-only locking is not sufficient when a customer's email address changes concurrently with a consent revocation or privacy erasure. The candidate therefore uses two advisory-lock keys in one global order:
+
+1. `henvalt:customer-communication-customer:<tenant>:<customer-id>`
+2. `henvalt:customer-communication:<tenant>:<normalized-email>`
+
+The Worker reads the delivery recipient, customer ID, and current customer email through the narrow egress identity wrapper. It rejects the delivery unless the stored recipient still equals the customer's current email, acquires the customer session lock first and the recipient session lock second, then re-reads all three values under both locks. Both session locks remain held through the bounded MailerSend HTTP handoff.
+
+Customer upsert, Shopify consent update, privacy erasure, unsubscribe, inbound-reply, provider suppression, legacy token authorization, and v2 final-egress paths acquire the customer lock before the recipient lock whenever a customer identity is known. Multi-customer privacy locks are acquired in sorted customer-ID order. The v2 final-egress function independently rechecks that the delivery recipient still matches the current customer email after both transaction locks are held.
+
 ## Required runtime topology
 
 - Cloudflare Worker using the existing Cloudflare account (candidate source: `cloudflare/mailersend-egress-worker.js`).
@@ -27,8 +38,8 @@ PostgreSQL's `hashtextextended(key, 0)` yields the bigint used by both the sessi
 
 1. Verify method, body size, HMAC signature, and timestamp.
 2. Open one PostgreSQL session-pooler connection.
-3. Call `henvalt_egress.get_mailersend_delivery_recipient_for_egress` to read only the normalized recipient for the exact tenant/request.
-4. Begin a short authorization transaction and acquire `pg_advisory_lock(hashtextextended(lock_key, 0))` on that session.
+3. Call `henvalt_egress.get_mailersend_delivery_recipient_for_egress` to read the normalized recipient, customer ID, and current customer email for the exact tenant/request.
+4. Begin a short authorization transaction and acquire the customer advisory lock first, then the normalized recipient advisory lock, on that same session.
 5. For the legacy path, call `henvalt_egress.get_mailersend_token_for_delivery`; for v2, call `henvalt_egress.begin_mailersend_delivery_egress_v2` on the same session. The v2 SECURITY DEFINER wrapper sets the service-role claim transaction-locally after checking `session_user`.
 6. Send to MailerSend only if the authorization function succeeds.
 7. Commit the authorization transaction before network I/O; the session-level lock survives that COMMIT. Keep it until the provider responds or the bounded transport attempt fails.
