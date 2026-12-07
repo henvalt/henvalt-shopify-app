@@ -6,13 +6,14 @@ Status: candidate implementation only. Not deployed, not connected to production
 
 The existing PostgREST sequence commits the final egress RPC before the Edge Function sends the HTTP request. A transaction advisory lock is therefore released before the provider handoff. The worker in this candidate keeps a PostgreSQL **session-level** advisory lock open on the same backend connection while it performs the MailerSend HTTP request.
 
-The lock key is byte-for-byte aligned with `henvalt.lock_customer_communication_identity`:
+Both lock keys are byte-for-byte aligned with the corresponding SECURITY DEFINER writer helpers:
 
 ```text
+henvalt:customer-communication-customer:<tenant UUID>:<customer UUID>
 henvalt:customer-communication:<tenant UUID>:<lower(trim(recipient_reference))>
 ```
 
-PostgreSQL's `hashtextextended(key, 0)` yields the bigint used by both the session-level worker lock and the existing transaction-level writer locks.
+PostgreSQL's `hashtextextended(key, 0)` yields the bigint used by the session-level worker locks and transaction-level writer locks.
 
 ## Customer identity lock
 
