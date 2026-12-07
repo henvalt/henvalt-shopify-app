@@ -18,7 +18,7 @@ function sourceFiles(directory) {
     const path = join(directory, entry.name);
     return entry.isDirectory()
       ? sourceFiles(path)
-      : /\\.(?:js|mjs|ts|tsx|json|sql)$/.test(entry.name) ? [path] : [];
+      : /\.(?:js|mjs|ts|tsx|json|sql)$/.test(entry.name) ? [path] : [];
   });
 }
 
@@ -26,12 +26,12 @@ test("only the session-locked worker contains the MailerSend email POST endpoint
   const roots = ["cloudflare", "supabase/functions", "supabase/migrations", "n8n"];
   const matches = roots.flatMap((root) => sourceFiles(root)).filter((path) => {
     const source = readFileSync(path, "utf8");
-    return /https:\\/\\/api\\.mailersend\\.com\\/v1\\/email/i.test(source);
-  }).map((path) => relative(process.cwd(), path).replaceAll("\\\\", "/"));
+    return /https:\/\/api\.mailersend\.com\/v1\/email/i.test(source);
+  }).map((path) => relative(process.cwd(), path));
   assert.deepEqual(matches, ["cloudflare/mailersend-egress-worker.js"]);
   const setup = readFileSync(new URL("../supabase/functions/henvalt-mailersend-setup/index.ts", import.meta.url), "utf8");
-  assert.match(setup, /api\\.mailersend\\.com\\/v1\\/domains/);
-  assert.doesNotMatch(setup, /api\\.mailersend\\.com\\/v1\\/email/);
+  assert.match(setup, /api\.mailersend\.com\/v1\/domains/);
+  assert.doesNotMatch(setup, /api\.mailersend\.com\/v1\/email/);
 });
 
 test("both Edge Function lineages delegate provider HTTP to the session-locked worker", () => {
