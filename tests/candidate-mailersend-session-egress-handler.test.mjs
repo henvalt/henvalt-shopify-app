@@ -148,7 +148,7 @@ test('implementation uses global, tenant and recipient locks plus a session-pool
   );
   assert.ok(handler.includes('henvalt:customer-communication:'));
   assert.ok(handler.includes('henvalt:mailer-send-tenant:'));
-  assert.ok(handler.includes('henvalt:communication-jurisdiction-policy'));
+  assert.ok(handler.includes('henvalt:mailer-send-global-eligibility'));
   assert.ok(handler.includes('pg_advisory_lock_shared('));
   assert.ok(handler.includes('pg_advisory_unlock_shared('));
   assert.ok(handler.includes('pg_advisory_lock('));
