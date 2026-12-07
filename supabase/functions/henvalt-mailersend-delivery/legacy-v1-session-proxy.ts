@@ -165,12 +165,7 @@ Deno.serve(async (req: Request) => {
       henvalt_delivery_stage: proxyResult.stage === "provider_egress" ? "provider_egress" : "pre_provider",
     }, responseHeaders);
 
-    const raw = await providerResponse.text().catch(() => "");
-    let providerBody: unknown = {};
-    if (raw) {
-      try {
-        providerBody = JSON.parse(raw);
-      } catch {
+  } catch {
         providerBody = { message: raw.slice(0, 1000) };
       }
     }
