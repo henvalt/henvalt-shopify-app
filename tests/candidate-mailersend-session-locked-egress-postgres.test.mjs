@@ -91,7 +91,7 @@ before(async () => {
   await admin.query("CREATE SCHEMA auth");
   await admin.query(`
     CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE
-    AS $ SELECT nullif(current_setting('request.jwt.claim.role', true), '') $;
+    AS $auth$ SELECT nullif(current_setting('request.jwt.claim.role', true), '') $auth$;
   `);
   await admin.query(`
     CREATE TABLE henvalt.delivery_requests (
@@ -104,6 +104,19 @@ before(async () => {
       email text NOT NULL,
       PRIMARY KEY (tenant_id, email)
     );
+    CREATE FUNCTION henvalt.get_mailersend_delivery_recipient_for_egress(
+      p_tenant_id uuid, p_delivery_request_id uuid
+    ) RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path = pg_catalog, henvalt, pg_temp AS $lookup$
+    DECLARE v_email text;
+    BEGIN
+      IF session_user <> 'henvalt_mailersend_egress' THEN
+        RAISE EXCEPTION 'MAILERSEND_EGRESS_LOGIN_REQUIRED';
+      END IF;
+      SELECT lower(btrim(recipient_reference)) INTO v_email
+      FROM henvalt.delivery_requests WHERE id=p_delivery_request_id AND tenant_id=p_tenant_id;
+      RETURN v_email;
+    END; $lookup$;
     INSERT INTO henvalt.delivery_requests(id, tenant_id, recipient_reference)
     VALUES ('${REQUEST}', '${TENANT}', '${EMAIL}');
   `);
@@ -153,7 +166,7 @@ before(async () => {
     END; $$;
   `);
   await admin.query("GRANT USAGE ON SCHEMA henvalt TO henvalt_mailersend_egress");
-  await admin.query("GRANT SELECT (id, tenant_id, recipient_reference) ON henvalt.delivery_requests TO henvalt_mailersend_egress");
+  await admin.query("GRANT EXECUTE ON FUNCTION henvalt.get_mailersend_delivery_recipient_for_egress(uuid,uuid) TO henvalt_mailersend_egress");
   await admin.query("GRANT EXECUTE ON FUNCTION henvalt.get_mailersend_token_for_delivery(uuid,uuid) TO henvalt_mailersend_egress");
   await admin.query("GRANT EXECUTE ON FUNCTION henvalt.begin_mailersend_delivery_egress_v2(uuid,uuid,uuid,text,bigint,uuid,text,integer) TO henvalt_mailersend_egress");
 });
