@@ -59,7 +59,7 @@ It uses a pinned PostgreSQL session from the Supabase Edge Function runtime thro
 The candidate sequence is:
 
 1. Read the stored normalized recipient without taking lifecycle row locks.
-2. Acquire the shared global policy lock `henvalt:communication-jurisdiction-policy`, then `pg_advisory_lock_shared(hashtextextended('henvalt:mailer-send-tenant:' || tenant_id, 0))`, then `pg_advisory_lock(hashtextextended('henvalt:customer-communication:' || tenant_id || ':' || normalized_email, 0))` on that same PostgreSQL session. These are the exact keys used by the corresponding exclusive transaction locks.
+2. Acquire the shared global policy lock `henvalt:mailer-send-global-eligibility`, then `pg_advisory_lock_shared(hashtextextended('henvalt:mailer-send-tenant:' || tenant_id, 0))`, then `pg_advisory_lock(hashtextextended('henvalt:customer-communication:' || tenant_id || ':' || normalized_email, 0))` on that same PostgreSQL session. These are the exact keys used by the corresponding exclusive transaction locks.
 3. Begin a short transaction, re-read the request identity, and call the production legacy `get_mailersend_token_for_delivery(uuid,uuid)` RPC.
 4. Commit the token RPC's durable one-shot `provider_claimed_at` claim.
 5. Keep the session-level advisory lock held while the handler performs the bounded MailerSend HTTP request and reads its response.
