@@ -55,7 +55,7 @@ status=$?
 set -e
 wait "$writer_pid"
 writer_pid=""
-if [[ "$status" -ne 0 ]] || [[ "$result" != *"f"* ]]; then
+if [[ "$status" -ne 0 ]] || [[ "$result" != "f" ]]; then
   echo "V2 final-egress RPC did not reject after serialized suppression:" >&2
   echo "$result" >&2
   exit 1
