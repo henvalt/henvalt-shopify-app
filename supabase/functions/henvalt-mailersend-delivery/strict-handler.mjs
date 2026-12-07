@@ -40,6 +40,18 @@ const RECIPIENT_SQL = `
    LIMIT 1
 `;
 
+const POLICY_LOCK_SQL = `
+  SELECT pg_advisory_lock_shared(
+    hashtextextended('henvalt:communication-jurisdiction-policy', 0)
+  ) AS locked
+`;
+
+const POLICY_UNLOCK_SQL = `
+  SELECT pg_advisory_unlock_shared(
+    hashtextextended('henvalt:communication-jurisdiction-policy', 0)
+  ) AS unlocked
+`;
+
 const TENANT_LOCK_SQL = `
   SELECT pg_advisory_lock_shared(
     hashtextextended('henvalt:mailer-send-tenant:' || $1::text, 0)
@@ -134,6 +146,7 @@ export function createStrictDeliveryHandler({
 
     let db;
     let recipientKey = "";
+    let policyLockHeld = false;
     let tenantLockHeld = false;
     let recipientLockHeld = false;
     let transactionOpen = false;
@@ -158,6 +171,10 @@ export function createStrictDeliveryHandler({
       // lock_customer_communication_identity's transaction-level lock.
       // Unlike an xact lock, this survives COMMIT while the provider handoff runs.
       await db.queryObject("SET lock_timeout = '3000ms'");
+      // Global policy lock protects the non-tenant-scoped jurisdiction table.
+      await db.queryObject(POLICY_LOCK_SQL);
+      policyLockHeld = true;
+
       // Shared tenant lock serializes global eligibility switches (uninstall,
       // recovery settings, sender profile) without serializing concurrent sends.
       await db.queryObject(TENANT_LOCK_SQL, [tenantId]);
@@ -257,7 +274,7 @@ export function createStrictDeliveryHandler({
         transactionOpen = false;
       }
       return json(503, {
-        error: (tenantLockHeld || recipientLockHeld) ? "delivery_egress_failed_closed" : "delivery_database_unavailable",
+        error: (policyLockHeld || tenantLockHeld || recipientLockHeld) ? "delivery_egress_failed_closed" : "delivery_database_unavailable",
         henvalt_delivery_stage: "pre_provider",
       });
     } finally {
@@ -268,6 +285,9 @@ export function createStrictDeliveryHandler({
       }
       if (tenantLockHeld && db) {
         await db.queryObject(TENANT_UNLOCK_SQL, [tenantId]).catch(() => {});
+      }
+      if (policyLockHeld && db) {
+        await db.queryObject(POLICY_UNLOCK_SQL).catch(() => {});
       }
       if (db) { try { await db.release(); } catch { /* closing the session releases any remaining session lock */ } }
     }
