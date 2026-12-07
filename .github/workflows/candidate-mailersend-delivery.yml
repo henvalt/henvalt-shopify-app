@@ -22,8 +22,8 @@ jobs:
         with:
           deno-version: v2.x
       - name: Type-check deployable Edge Function
-        run: deno check supabase/functions/henvalt-mailersend-delivery/index.ts
+        run: deno check --node-modules-dir=auto supabase/functions/henvalt-mailersend-delivery/index.ts
       - name: Type-check candidate Edge entrypoint
-        run: deno check security/candidate-edge-functions/henvalt-mailersend-delivery/index.ts
+        run: deno check --node-modules-dir=auto security/candidate-edge-functions/henvalt-mailersend-delivery/index.ts
       - name: Run delivery handler and immutable envelope contract tests
         run: node --test tests/henvalt-mailersend-delivery-handler.test.mjs tests/candidate-mailersend-delivery-envelope.test.mjs
