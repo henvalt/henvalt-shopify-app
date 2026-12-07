@@ -136,15 +136,40 @@ BEGIN
   v_definition := v_patched;
   v_patched := replace(
     v_definition,
-    E'IF NOT FOUND THEN RAISE EXCEPTION 'DELIVERY_REQUEST_NOT_FOUND'; END IF;',
-    E'IF NOT FOUND THEN RAISE EXCEPTION 'DELIVERY_REQUEST_NOT_FOUND'; END IF;\n\n  PERFORM henvalt.lock_customer_communication_identity(p_tenant_id, v_recipient_email);"
+    $anchor$IF NOT FOUND THEN RAISE EXCEPTION 'DELIVERY_REQUEST_NOT_FOUND'; END IF;$anchor$,
+    $replacement$IF NOT FOUND THEN RAISE EXCEPTION 'DELIVERY_REQUEST_NOT_FOUND'; END IF;
+
+  PERFORM henvalt.lock_customer_communication_identity(p_tenant_id, v_recipient_email);$replacement$
   );
   IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_EGRESS_LOCK_PATCH_FAILED'; END IF;
   v_definition := v_patched;
   v_patched := replace(
     v_definition,
-    E'IF NOT FOUND THEN RAISE EXCEPTION 'DELIVERY_REQUEST_NOT_FOUND'; END IF;\n\n  IF v_intervention.status <> 'SENDING',
-    E'IF NOT FOUND THEN RAISE EXCEPTION 'DELIVERY_REQUEST_NOT_FOUND'; END IF;\n\n  IF NOT EXISTS (\n    SELECT 1\n      FROM henvalt.opportunities o\n      JOIN henvalt.customers c ON c.id = o.customer_id AND c.tenant_id = o.tenant_id\n     WHERE o.id = v_request.opportunity_id\n       AND o.tenant_id = p_tenant_id\n       AND c.email_consent IS TRUE\n       AND lower(btrim(c.email)) = lower(btrim(v_request.recipient_reference))\n       AND NOT EXISTS (\n         SELECT 1 FROM henvalt.email_suppressions es\n          WHERE es.tenant_id = p_tenant_id AND es.active IS TRUE\n            AND (es.customer_id = c.id OR lower(es.email_normalized) = lower(v_request.recipient_reference))\n       )\n  ) OR COALESCE((henvalt.evaluate_opportunity_communication_eligibility(\n    p_tenant_id, v_request.opportunity_id\n  )->>'allowed')::boolean, false) IS NOT TRUE THEN\n    RAISE EXCEPTION 'DELIVERY_COMMUNICATION_NOT_ELIGIBLE';\n  END IF;\n\n  IF v_intervention.status <> 'SENDING'"
+    $anchor$IF NOT FOUND THEN RAISE EXCEPTION 'DELIVERY_REQUEST_NOT_FOUND'; END IF;
+
+  IF v_intervention.status <> 'SENDING'$anchor$,
+    $replacement$IF NOT FOUND THEN RAISE EXCEPTION 'DELIVERY_REQUEST_NOT_FOUND'; END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+      FROM henvalt.opportunities o
+      JOIN henvalt.customers c ON c.id = o.customer_id AND c.tenant_id = o.tenant_id
+     WHERE o.id = v_request.opportunity_id
+       AND o.tenant_id = p_tenant_id
+       AND c.email_consent IS TRUE
+       AND lower(btrim(c.email)) = lower(btrim(v_request.recipient_reference))
+       AND NOT EXISTS (
+         SELECT 1 FROM henvalt.email_suppressions es
+          WHERE es.tenant_id = p_tenant_id AND es.active IS TRUE
+            AND (es.customer_id = c.id OR lower(es.email_normalized) = lower(v_request.recipient_reference))
+       )
+  ) OR COALESCE((henvalt.evaluate_opportunity_communication_eligibility(
+    p_tenant_id, v_request.opportunity_id
+  )->>'allowed')::boolean, false) IS NOT TRUE THEN
+    RAISE EXCEPTION 'DELIVERY_COMMUNICATION_NOT_ELIGIBLE';
+  END IF;
+
+  IF v_intervention.status <> 'SENDING'$replacement$
   );
   IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_EGRESS_RECHECK_PATCH_FAILED'; END IF;
   EXECUTE v_patched;
