@@ -37,7 +37,9 @@ async function verifyRequest(request, rawBody, secret, nowSeconds) {
 function validMessage(message, recipient) {
   if (!message || typeof message !== "object") return false;
   const from = message.from?.email;
-  if (!Array.isArray(message.to) || message.to.length !== 1 || message.cc?.length || message.bcc?.length) return false;
+  if (!Array.isArray(message.to) || message.to.length !== 1) return false;
+  if (message.cc !== undefined && (!Array.isArray(message.cc) || message.cc.length > 0)) return false;
+  if (message.bcc !== undefined && (!Array.isArray(message.bcc) || message.bcc.length > 0)) return false;
   const to = message.to[0]?.email;
   return typeof from === "string" && EMAIL_RE.test(from) &&
     typeof to === "string" && EMAIL_RE.test(to) &&
