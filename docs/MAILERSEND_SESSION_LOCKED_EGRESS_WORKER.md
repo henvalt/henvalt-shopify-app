@@ -20,7 +20,7 @@ PostgreSQL's `hashtextextended(key, 0)` yields the bigint used by both the sessi
 - Supabase **shared session pooler** connection on port `5432`. The connection must remain pinned to one backend for the whole provider handoff.
 - Do not use Supabase transaction pooler port `6543`.
 - Do not use Cloudflare Hyperdrive for this lock: Hyperdrive uses transaction pooling and explicitly does not support session-level advisory locks.
-- Dedicated DB login `henvalt_mailersend_egress`, with only column-level SELECT on delivery identity and EXECUTE on the two SECURITY DEFINER authorization functions. No direct writes, Vault access, or postgres superuser credential.
+- Dedicated DB login `henvalt_mailersend_egress`, with USAGE only on the isolated `henvalt_egress` schema and EXECUTE on three narrow SECURITY DEFINER wrappers. No USAGE on `henvalt`, no direct table grants, no direct writes, no Vault access, and no postgres superuser credential.
 - HMAC-authenticated requests from the Supabase Edge Function. The shared signing secret must exist only as Worker/Edge Function secrets.
 
 ## Worker order
@@ -31,7 +31,7 @@ PostgreSQL's `hashtextextended(key, 0)` yields the bigint used by both the sessi
 4. Acquire `pg_advisory_lock(hashtextextended(lock_key, 0))` on that session.
 5. For the deployed legacy path, call `henvalt.get_mailersend_token_for_delivery` on the same session. For the v2 path, call `henvalt.begin_mailersend_delivery_egress_v2` on that same session.
 6. Send to MailerSend only if the authorization function succeeds.
-7. Keep the session lock until the provider responds or the bounded transport attempt fails.
+7. Commit the authorization transaction before network I/O; the session-level lock survives that COMMIT. Keep it until the provider responds or the bounded transport attempt fails.
 8. Explicitly unlock and close the session in `finally`. Closing the database session also releases any remaining session locks.
 
 The nested transaction-level advisory lock inside the existing SECURITY DEFINER functions uses the same key on the same PostgreSQL backend. This must be proven by the PostgreSQL 17 acceptance test before any cutover.
@@ -55,6 +55,6 @@ The nested transaction-level advisory lock inside the existing SECURITY DEFINER 
 ## Important limits
 
 - This candidate is not yet wired into either Edge Function caller. The old deployed v1 baseline still sends directly to MailerSend.
-- The role migration assumes the two authorization functions exist with the listed signatures and are SECURITY DEFINER. Verify exact production function ownership, EXECUTE checks, and body behavior before applying.
+- The role migration preflights the legacy token RPC, v2 final fence, and provider-egress marker as SECURITY DEFINER functions. It creates an isolated schema with three narrow wrappers and no direct access to the application schema. Verify exact production function ownership, EXECUTE checks, and body behavior before applying.
 - The worker requires a Supabase session-pooler URL on port 5432. The URL and role password are operator-provisioned secrets; this PR contains neither.
 - No live database, Cloudflare Worker, Edge Function, provider, or email operation was performed.
