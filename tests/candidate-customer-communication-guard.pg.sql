@@ -147,6 +147,28 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION henvalt.redact_shopify_customer_data(
+  p_tenant_id uuid, p_shopify_customer_id text, p_customer_email text DEFAULT NULL
+) RETURNS jsonb LANGUAGE plpgsql AS $function$
+declare
+  v_email text := nullif(lower(trim(p_customer_email)), '');
+begin
+  RAISE NOTICE 'REDACTION_LOCK_HELD';
+  PERFORM pg_sleep(1.5);
+  DELETE FROM henvalt.email_suppressions
+   WHERE tenant_id = p_tenant_id
+     AND (lower(email_normalized) = v_email OR customer_id IN (
+       SELECT c.id FROM henvalt.customers c
+        WHERE c.tenant_id = p_tenant_id
+          AND c.shopify_customer_id = p_shopify_customer_id
+     ));
+  DELETE FROM henvalt.customers
+   WHERE tenant_id = p_tenant_id
+     AND (shopify_customer_id = p_shopify_customer_id OR lower(email) = v_email);
+  RETURN jsonb_build_object('matched', true);
+end;
+$function$;
+
 CREATE OR REPLACE FUNCTION henvalt.evaluate_opportunity_communication_eligibility(
   p_tenant_id uuid, p_opportunity_id uuid
 ) RETURNS jsonb LANGUAGE sql STABLE AS $function$
@@ -202,6 +224,14 @@ BEGIN
     INTO v_definition;
   IF position('lock_customer_communication_identity_pair' IN v_definition) = 0 THEN
     RAISE EXCEPTION 'ASSERT_UPSERT_LOCK_MISSING';
+  END IF;
+
+  SELECT pg_get_functiondef('henvalt.redact_shopify_customer_data(uuid,text,text)'::regprocedure)
+    INTO v_definition;
+  IF position('lock_customer_communication_identity_set' IN v_definition) = 0
+     OR position('lock_customer_communication_identity_set' IN v_definition)
+        > position('RAISE NOTICE' IN v_definition) THEN
+    RAISE EXCEPTION 'ASSERT_REDACTION_LOCK_MISSING_OR_LATE';
   END IF;
 
   SELECT pg_get_functiondef('henvalt.process_mailersend_inbound_reply(jsonb,text)'::regprocedure)
