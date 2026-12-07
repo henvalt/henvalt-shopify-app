@@ -44,7 +44,7 @@ CREATE TABLE henvalt.delivery_attempt_events (
 );
 
 CREATE OR REPLACE FUNCTION henvalt.lock_customer_communication_identity(uuid,text)
-RETURNS void LANGUAGE sql AS $$ SELECT NULL::void $$;
+RETURNS void LANGUAGE plpgsql AS $ BEGIN NULL; END $;
 
 CREATE OR REPLACE FUNCTION henvalt.renew_delivery_retry_job_lease(uuid,uuid,uuid,text,integer)
 RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
@@ -183,17 +183,21 @@ DECLARE
   v_lock_pos integer;
   v_parent_lookup_pos integer;
   v_parent_lock_pos integer;
+  v_retry_renew_pos integer;
 BEGIN
   SELECT pg_get_functiondef(
     'henvalt.begin_mailersend_delivery_egress_v2(uuid,uuid,uuid,text,bigint,uuid,text,integer)'::regprocedure
   ) INTO v_definition;
 
   v_lock_pos := position('lock_customer_communication_identity' IN v_definition);
+  v_retry_renew_pos := position('renew_delivery_retry_job_lease' IN v_definition);
   v_parent_lookup_pos := position('SELECT dr.intervention_id' IN v_definition);
   v_parent_lock_pos := position('FOR UPDATE' IN v_definition);
 
   IF v_lock_pos = 0 OR v_parent_lookup_pos = 0 OR v_parent_lock_pos = 0
-     OR NOT (v_lock_pos < v_parent_lookup_pos AND v_parent_lookup_pos < v_parent_lock_pos) THEN
+     OR v_retry_renew_pos = 0
+     OR NOT (v_lock_pos < v_retry_renew_pos AND v_retry_renew_pos < v_parent_lookup_pos
+             AND v_parent_lookup_pos < v_parent_lock_pos) THEN
     RAISE EXCEPTION 'ASSERT_V2_FINAL_EGRESS_RECIPIENT_LOCK_ORDER_MISSING';
   END IF;
 
