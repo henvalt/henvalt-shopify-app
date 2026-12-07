@@ -43,3 +43,32 @@ test('candidate explicitly does not claim to hold a database lock across externa
   assert.ok(migration.includes('token-returning RPC'));
   assert.ok(migration.includes('Candidate only'));
 });
+
+const v2Migration = readFileSync(
+  new URL('../supabase/migrations/20261205180000_mailersend_delivery_claim_leases.sql', import.meta.url),
+  'utf8',
+);
+const v2EgressLockMigration = readFileSync(
+  new URL('../supabase/migrations/20261207150000_v2_mailersend_final_egress_identity_lock.sql', import.meta.url),
+  'utf8',
+);
+
+test('v2 final egress takes the shared recipient lock before parent and request row locks', () => {
+  assert.ok(v2EgressLockMigration.includes(
+    "to_regprocedure('henvalt.begin_mailersend_delivery_egress_v2(uuid,uuid,uuid,text,bigint,uuid,text,integer)')",
+  ));
+  assert.ok(v2EgressLockMigration.includes('V2_FINAL_EGRESS_RPC_MISSING'));
+  assert.ok(v2EgressLockMigration.includes('lock_customer_communication_identity'));
+  assert.ok(v2EgressLockMigration.includes('dr.recipient_reference'));
+  assert.ok(v2EgressLockMigration.includes('v_anchor'));
+  const start = v2Migration.indexOf('CREATE OR REPLACE FUNCTION henvalt.begin_mailersend_delivery_egress_v2');
+  const end = v2Migration.indexOf('CREATE OR REPLACE FUNCTION henvalt.record_mailersend_delivery_result_v2', start);
+  const fn = v2Migration.slice(start, end);
+  assert.ok(fn.indexOf('SELECT dr.intervention_id') < fn.indexOf('FOR UPDATE'));
+  assert.ok(fn.includes('mark_mailersend_provider_egress_started'));
+});
+
+test('v2 final-egress lock is documented as transaction-scoped, not held over HTTP', () => {
+  assert.ok(v2EgressLockMigration.includes('released when this RPC commits'));
+  assert.ok(v2EgressLockMigration.includes('does not hold a lock across MailerSend network I/O'));
+});
