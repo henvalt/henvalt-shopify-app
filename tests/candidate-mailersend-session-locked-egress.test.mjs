@@ -21,13 +21,18 @@ const NOW = 1_797_000_000_000;
 
 function makeClientHarness({ fenceAllowed = true, token = TOKEN } = {}) {
   const calls = [];
+  let identityReads = 0;
   class FakeClient {
     constructor(options) { calls.push({ kind: "construct", options }); }
     async connect() { calls.push({ kind: "connect" }); }
     async query(sql, params = []) {
       calls.push({ kind: "query", sql, params });
       if (sql.includes("SELECT lower(btrim(recipient_reference))")) {
-        return { rows: [{ recipient: "customer@example.invalid" }] };
+        identityReads++;
+        const recipient = options.recipientChangesAfterLock && identityReads > 1
+          ? "new-address@example.invalid"
+          : "customer@example.invalid";
+        return { rows: [{ recipient }] };
       }
       if (sql.includes("pg_advisory_lock")) return { rows: [{ pg_advisory_lock: "" }] };
       if (sql.includes("get_mailersend_token_for_delivery(")) return { rows: [{ provider_token: token }] };
@@ -170,6 +175,28 @@ test("invalid signature, transaction-pooler port, and denied legacy token fail c
     assert.equal(res.status, 409);
     assert.equal(providerCalls, 0);
   });
+});
+
+
+test("recipient identity changing before lock acquisition fails closed", async () => {
+  const db = makeClientHarness({ recipientChangesAfterLock: true });
+  let providerCalls = 0;
+  const handler = createMailerSendEgressHandler({
+    ClientImpl: db.Client, now: () => NOW,
+    fetchImpl: async () => { providerCalls++; return new Response("unexpected"); },
+  });
+  const res = await handler(await makeRequest(legacyBody()), {
+    DATABASE_URL: "postgresql://egress:pw@aws-0-example.pooler.supabase.com:5432/postgres",
+    EGRESS_PROXY_SECRET: SECRET,
+  });
+  assert.equal(res.status, 409);
+  assert.equal(providerCalls, 0);
+  const queries = db.calls.filter((c) => c.kind === "query");
+  const lockIndex = queries.findIndex((c) => c.sql.includes("pg_advisory_lock"));
+  const identityIndexes = queries.map((c, i) => c.sql.includes("SELECT lower(btrim(recipient_reference))") ? i : -1).filter(i => i >= 0);
+  assert.equal(identityIndexes.length, 2);
+  assert.ok(identityIndexes[0] < lockIndex && identityIndexes[1] > lockIndex);
+  assert.ok(queries.some((c) => c.sql.includes("pg_advisory_unlock")));
 });
 
 test("provider transport ambiguity is not retried and session lock is still released", async () => {
