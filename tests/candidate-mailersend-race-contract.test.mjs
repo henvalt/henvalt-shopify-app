@@ -17,13 +17,12 @@ const body = (name) => {
 test("claim result and lease reaper serialize through the same parent-first lock order", () => {
   for (const name of ["record_mailersend_delivery_result_v2", "reap_stale_mailersend_delivery_claims"]) {
     const fn = body(name);
-    const parent = fn.indexOf("PERFORM 1\n    FROM henvalt.recovery_interventions");
-    const request = fn.indexOf("SELECT *\n      INTO v_request\n      FROM henvalt.delivery_requests");
-    const attempt = fn.indexOf("SELECT *\n      INTO v_attempt\n      FROM henvalt.delivery_attempts");
-    assert.ok(parent >= 0 && request > parent && attempt > request, name + " must lock intervention -> request -> attempt");
-    assert.match(fn.slice(parent, request), /FOR UPDATE/);
-    assert.match(fn.slice(request, attempt), /FOR UPDATE/);
-    assert.match(fn.slice(attempt), /FOR UPDATE/);
+    const parentMatch = /PERFORM 1\s+FROM henvalt\.recovery_interventions[\s\S]*?FOR UPDATE/.exec(fn);
+    const requestMatch = /SELECT\s+\*\s+INTO\s+v_request\s+FROM\s+henvalt\.delivery_requests[\s\S]*?FOR UPDATE/.exec(fn);
+    const attemptMatch = /SELECT\s+\*\s+INTO\s+v_attempt\s+FROM\s+henvalt\.delivery_attempts[\s\S]*?FOR UPDATE/.exec(fn);
+    assert.ok(parentMatch && requestMatch && attemptMatch, name + " must lock intervention -> request -> attempt");
+    assert.ok(requestMatch.index > parentMatch.index && attemptMatch.index > requestMatch.index,
+      name + " lock order must be intervention -> request -> attempt");
   }
 });
 

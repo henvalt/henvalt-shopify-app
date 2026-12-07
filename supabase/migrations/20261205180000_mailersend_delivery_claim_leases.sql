@@ -644,7 +644,7 @@ BEGIN
 
   IF p_state IN ('ACCEPTED','DELIVERED') THEN
     UPDATE henvalt.recovery_interventions
-       SET status = CASE WHEN p_state = 'DELIVERED' THEN 'DELIVERED' ELSE 'SENT' END,
+       SET status = CASE WHEN p_state = 'DELIVERED' THEN 'DELIVERED'::henvalt.intervention_status ELSE 'SENT'::henvalt.intervention_status END,
            sent_at = COALESCE(sent_at, clock_timestamp()),
            delivered_at = CASE WHEN p_state = 'DELIVERED' THEN COALESCE(delivered_at,clock_timestamp()) ELSE delivered_at END,
            updated_at = clock_timestamp()

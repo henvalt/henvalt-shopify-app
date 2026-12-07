@@ -68,7 +68,7 @@ INSERT INTO henvalt.delivery_requests(
   recipient_reference,idempotency_key,status,provider,delivery_mode,
   message_reference,shopify_connection_id
 ) VALUES (
-  '80808080-8080-4080-8080-808080808080',
+  '90909090-9090-4090-8090-909090909090',
   '11111111-1111-4111-8111-111111111111',
   '99999999-9999-4999-8999-999999999999',
   'ffffffff-ffff-4fff-8fff-ffffffffffff',
@@ -88,7 +88,7 @@ DECLARE
 BEGIN
   v_auth := henvalt.authorize_delivery_request(
     '11111111-1111-4111-8111-111111111111',
-    '80808080-8080-4080-8080-808080808080',
+    '90909090-9090-4090-8090-909090909090',
     '99999999-9999-4999-8999-999999999999',
     'ffffffff-ffff-4fff-8fff-ffffffffffff',
     'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
@@ -101,7 +101,7 @@ BEGIN
 
   v_claim := henvalt.claim_mailersend_delivery_v2(
     '11111111-1111-4111-8111-111111111111',
-    '80808080-8080-4080-8080-808080808080',
+    '90909090-9090-4090-8090-909090909090',
     'edge-test-after-legacy-revoke',
     120
   );
@@ -112,7 +112,7 @@ BEGIN
 
   v_begun := henvalt.begin_mailersend_delivery_egress_v2(
     '11111111-1111-4111-8111-111111111111',
-    '80808080-8080-4080-8080-808080808080',
+    '90909090-9090-4090-8090-909090909090',
     (v_claim->>'attempt_id')::uuid,
     v_claim->>'claim_token',
     (v_claim->>'fence_epoch')::bigint,
@@ -123,7 +123,7 @@ BEGIN
   END IF;
 
   SELECT * INTO v_req FROM henvalt.delivery_requests
-   WHERE id='80808080-8080-4080-8080-808080808080';
+   WHERE id='90909090-9090-4090-8090-909090909090';
   IF v_req.status <> 'UNKNOWN' OR v_req.provider_egress_started_at IS NULL THEN
     RAISE EXCEPTION 'Nested fenced egress did not persist the durable egress state';
   END IF;
