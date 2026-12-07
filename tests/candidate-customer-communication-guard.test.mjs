@@ -36,9 +36,10 @@ test("every confirmed customer consent or suppression writer is patched", () => 
 
 test("final egress takes the communication lock before lifecycle row locks", () => {
   const markerPatch = migration.slice(migration.indexOf("mark_mailersend_provider_egress_started(uuid,uuid)"));
-  const keyLock = markerPatch.indexOf("lock_customer_communication_identity(p_tenant_id, v_recipient_email)");
-  const parentLock = markerPatch.indexOf("SELECT * INTO v_intervention");
-  const requestLock = markerPatch.indexOf("SELECT * INTO v_request");
+  const executableReplacement = markerPatch.slice(markerPatch.indexOf("$replacement$"));
+  const keyLock = executableReplacement.indexOf("lock_customer_communication_identity(p_tenant_id, v_recipient_email)");
+  const parentLock = executableReplacement.indexOf("SELECT * INTO v_intervention");
+  const requestLock = executableReplacement.indexOf("SELECT * INTO v_request");
   assert.notEqual(keyLock, -1);
   assert.ok(parentLock > keyLock, "identity key must precede intervention row lock");
   assert.ok(requestLock > parentLock, "intervention must precede delivery request");
