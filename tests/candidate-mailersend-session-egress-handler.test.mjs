@@ -1,0 +1,148 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createStrictDeliveryHandler } from '../supabase/functions/henvalt-mailersend-delivery/strict-handler.mjs';
+
+const tenantId = '00000000-0000-4000-8000-000000000001';
+const requestId = '00000000-0000-4000-8000-000000000002';
+const recipient = 'race@example.test';
+const payload = {
+  tenant_id: tenantId,
+  delivery_request_id: requestId,
+  to: recipient,
+  from_email: 'recovery@example.test',
+  from_name: 'HENVALT',
+  subject: 'Recovery test',
+  text_body: 'Synthetic body',
+};
+
+function createDb({ token = 'x'.repeat(40) } = {}) {
+  const events = [];
+  const db = {
+    async queryObject(query, args = []) {
+      const normalized = query.replace(/\\s+/g, ' ').trim();
+      events.push({ kind: 'sql', query: normalized, args });
+      if (normalized.includes('FROM henvalt.delivery_requests')) {
+        return { rows: [{ recipient }] };
+      }
+      if (normalized.includes('pg_advisory_lock(')) return { rows: [{ locked: null }] };
+      if (normalized.includes('pg_advisory_unlock(')) return { rows: [{ unlocked: true }] };
+      if (normalized === 'BEGIN' || normalized === 'COMMIT' || normalized === 'ROLLBACK') {
+        return { rows: [] };
+      }
+      if (normalized.includes('get_mailersend_token_for_delivery')) {
+        return { rows: [{ provider_token: token }] };
+      }
+      return { rows: [] };
+    },
+    async release() { events.push({ kind: 'release' }); },
+  };
+  return { db, events };
+}
+
+const request = (body = payload) => new Request('https://edge.test/deliver', {
+  method: 'POST',
+  headers: { authorization: 'Bearer service-secret', 'content-type': 'application/json' },
+  body: JSON.stringify(body),
+});
+
+test('holds the session advisory lock across committed claim and provider HTTP handoff', async () => {
+  const { db, events } = createDb();
+  let providerCalls = 0;
+  const handler = createStrictDeliveryHandler({
+    serviceRoleKey: 'service-secret',
+    acquireDbSession: async () => db,
+    fetchImpl: async (_url, init) => {
+      providerCalls++;
+      assert.equal(init.method, 'POST');
+      assert.ok(init.signal);
+      events.push({ kind: 'provider' });
+      return new Response(JSON.stringify({ message: 'accepted' }), {
+        status: 202,
+        headers: { 'x-message-id': 'msg-test-1' },
+      });
+    },
+  });
+
+  const response = await handler(request());
+  assert.equal(response.status, 202);
+  assert.equal(providerCalls, 1);
+  const kinds = events.map((event) => event.kind === 'sql'
+    ? (event.query.startsWith('SELECT pg_advisory_lock') ? 'lock'
+      : event.query.startsWith('SELECT pg_advisory_unlock') ? 'unlock'
+      : event.query)
+    : event.kind);
+  assert.ok(kinds.indexOf('lock') < kinds.indexOf('BEGIN'));
+  assert.ok(kinds.indexOf('COMMIT') < kinds.indexOf('provider'));
+  assert.ok(kinds.indexOf('provider') < kinds.indexOf('unlock'));
+  assert.equal(kinds.at(-1), 'release');
+});
+
+test('rejects recipient mismatch before acquiring a lock or calling MailerSend', async () => {
+  const { db, events } = createDb();
+  let providerCalls = 0;
+  const handler = createStrictDeliveryHandler({
+    serviceRoleKey: 'service-secret',
+    acquireDbSession: async () => db,
+    fetchImpl: async () => { providerCalls++; return new Response('{}', { status: 202 }); },
+  });
+
+  const response = await handler(request({ ...payload, to: 'attacker@example.test' }));
+  assert.equal(response.status, 409);
+  assert.equal(providerCalls, 0);
+  assert.equal(events.some((event) => event.kind === 'sql' && event.query.includes('pg_advisory_lock(')), false);
+});
+
+test('does not call provider when the production token RPC rejects or returns no credential', async () => {
+  const { db, events } = createDb({ token: null });
+  let providerCalls = 0;
+  const handler = createStrictDeliveryHandler({
+    serviceRoleKey: 'service-secret',
+    acquireDbSession: async () => db,
+    fetchImpl: async () => { providerCalls++; return new Response('{}', { status: 202 }); },
+  });
+
+  const response = await handler(request());
+  assert.equal(response.status, 409);
+  assert.equal(providerCalls, 0);
+  assert.ok(events.some((event) => event.kind === 'sql' && event.query === 'ROLLBACK'));
+  assert.ok(events.some((event) => event.kind === 'sql' && event.query.includes('pg_advisory_unlock(')));
+});
+
+test('transport ambiguity never retries and releases the lock after the durable claim commit', async () => {
+  const { db, events } = createDb();
+  let providerCalls = 0;
+  const handler = createStrictDeliveryHandler({
+    serviceRoleKey: 'service-secret',
+    acquireDbSession: async () => db,
+    fetchImpl: async () => { providerCalls++; throw new Error('synthetic network reset'); },
+  });
+
+  const response = await handler(request());
+  const body = await response.json();
+  assert.equal(response.status, 502);
+  assert.equal(body.error, 'provider_transport_ambiguous');
+  assert.equal(providerCalls, 1);
+  const commitIndex = events.findIndex((event) => event.kind === 'sql' && event.query === 'COMMIT');
+  const unlockIndex = events.findIndex((event) => event.kind === 'sql' && event.query.includes('pg_advisory_unlock('));
+  assert.ok(commitIndex >= 0 && unlockIndex > commitIndex);
+});
+
+test('implementation uses the shared tenant-recipient lock key and bounded provider timeout', () => {
+  const handler = readFileSync(
+    new URL('../supabase/functions/henvalt-mailersend-delivery/strict-handler.mjs', import.meta.url),
+    'utf8',
+  );
+  const entry = readFileSync(
+    new URL('../supabase/functions/henvalt-mailersend-delivery/index.ts', import.meta.url),
+    'utf8',
+  );
+  assert.ok(handler.includes('henvalt:customer-communication:'));
+  assert.ok(handler.includes('pg_advisory_lock('));
+  assert.ok(handler.includes('pg_advisory_unlock('));
+  assert.ok(handler.includes('AbortSignal.timeout(providerTimeoutMs)'));
+  assert.ok(handler.includes('get_mailersend_token_for_delivery'));
+  assert.ok(entry.includes('SUPABASE_DB_URL'));
+  assert.ok(entry.includes('new Pool(DATABASE_URL, 1, true)'));
+  assert.ok(entry.includes('jsr:@db/postgres@0.19.5'));
+});
