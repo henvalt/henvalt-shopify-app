@@ -96,7 +96,7 @@ test("legacy egress holds the exact recipient session lock from token authorizat
     DATABASE_URL: "postgresql://egress:pw@aws-0-example.pooler.supabase.com:5432/postgres",
     EGRESS_PROXY_SECRET: SECRET,
   });
-  assert.equal(res.status, 202);
+  assert.equal(res.status, 202, JSON.stringify(await res.clone().json()));
   const sql = db.calls.filter((c) => c.kind === "query");
   const lockIndex = sql.findIndex((c) => c.sql.includes("pg_advisory_lock"));
   const tokenIndex = sql.findIndex((c) => c.sql.includes("get_mailersend_token_for_delivery("));
