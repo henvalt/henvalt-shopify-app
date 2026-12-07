@@ -479,6 +479,32 @@ BEGIN
 END;
 $function$;
 
+
+CREATE OR REPLACE FUNCTION henvalt.authorize_delivery_request(
+  p_tenant_id uuid, p_delivery_request_id uuid, p_intervention_id uuid,
+  p_recovery_id uuid, p_opportunity_id uuid, p_recipient text, p_idempotency_key text
+) RETURNS jsonb LANGUAGE plpgsql AS $function$
+DECLARE
+  v_tenant_status text;
+  v_request record;
+BEGIN
+  SELECT status INTO v_tenant_status FROM henvalt.tenants WHERE id = p_tenant_id;
+  SELECT * INTO v_request FROM henvalt.delivery_requests
+  WHERE id = p_delivery_request_id AND tenant_id = p_tenant_id FOR UPDATE;
+  RETURN '{}'::jsonb;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION henvalt.redact_shopify_shop_data(p_privacy_request_id uuid)
+RETURNS jsonb LANGUAGE plpgsql AS $function$
+DECLARE
+  v_tenant_id uuid;
+BEGIN
+  delete from henvalt.tenants where id=v_tenant_id;
+  RETURN '{}'::jsonb;
+END;
+$function$;
+
 \ir ../supabase/migrations/20261207140000_production_mailersend_token_egress_lock.sql
 
 DO $assert$
