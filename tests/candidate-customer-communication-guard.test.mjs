@@ -53,6 +53,7 @@ test("final egress rechecks consent, recipient identity, suppression and eligibi
   assert.match(migration, /c\.email_consent IS TRUE/);
   assert.match(migration, /lower\(btrim\(c\.email\)\) = lower\(btrim\(v_request\.recipient_reference\)\)/);
   assert.match(migration, /FROM henvalt\.email_suppressions es[\s\S]*?es\.active IS TRUE/);
+  assert.match(migration, /lower\(btrim\(es\.email_normalized\)\) = lower\(btrim\(v_request\.recipient_reference\)\)/);
   assert.match(migration, /evaluate_opportunity_communication_eligibility\([\s\S]*?->>'allowed'/);
   assert.match(migration, /DELIVERY_COMMUNICATION_NOT_ELIGIBLE/);
 });
