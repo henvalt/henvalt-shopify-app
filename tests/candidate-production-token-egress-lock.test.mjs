@@ -107,6 +107,9 @@ test('all identified order, suppression, eligibility and tenant control writers 
     "to_regprocedure('henvalt.authorize_delivery_request(uuid,uuid,uuid,uuid,uuid,text,text)')",
     "to_regprocedure('henvalt.redact_shopify_shop_data(uuid)')",
     "to_regprocedure('henvalt.recover_stale_interventions(integer)')",
+    "to_regprocedure('henvalt.upsert_checkout(uuid,text,uuid,text,text,text,numeric,character,text,jsonb)')",
+    "to_regprocedure('henvalt.bind_session_alias(uuid,text,text)')",
+    "to_regprocedure('henvalt.upsert_canonical_event(uuid,uuid,text,henvalt.event_class,text,text,text,text,text,text,timestamp with time zone,numeric,character,jsonb,jsonb,text,uuid)')",
   ]) assert.ok(migration.includes(signature), signature);
   assert.ok(migration.includes("henvalt:mailer-send-tenant:"));
   assert.ok(migration.includes("lock_tenant_mailersend_egress"));
