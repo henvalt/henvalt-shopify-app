@@ -269,9 +269,9 @@ test("final attempt-bound egress fence is required before MailerSend", async (t)
   });
 });
 
-test("retry lease is rechecked at final egress and lost ownership stops the send", async () => {
+test("retry identity reaches the locked final-egress worker and a denied fence stops the send", async () => {
   const h = harness({
-    renewResults: [true, false],
+    renewResults: [true],
     proxyResponse: responseJson({ error: "provider_egress_fence_rejected", stage: "pre_provider" }, 409),
   });
   const res = await h.handler(request(body({
@@ -281,8 +281,13 @@ test("retry lease is rechecked at final egress and lost ownership stops the send
   })));
   const result = await res.json();
   assert.equal(res.status, 409);
-  assert.equal(result.retry_job_claim_lost, true);
-  assert.equal(h.calls.filter(c => c.url.endsWith("/renew_delivery_retry_job_lease")).length, 2);
+  assert.equal(result.henvalt_delivery_stage, "pre_provider");
+  assert.equal(h.calls.filter(c => c.url.endsWith("/renew_delivery_retry_job_lease")).length, 1);
+  const proxy = h.calls.find(c => c.url === "https://egress.invalid/send");
+  const proxyPayload = JSON.parse(proxy.init.body);
+  assert.equal(proxyPayload.retry_job_id, RETRY_JOB_ID);
+  assert.equal(proxyPayload.retry_worker_id, RETRY_WORKER_ID);
+  assert.equal(proxyPayload.generation_number, 2);
   assert.ok(!h.calls.some(c => c.url === "https://api.mailersend.com/v1/email"));
 });
 
