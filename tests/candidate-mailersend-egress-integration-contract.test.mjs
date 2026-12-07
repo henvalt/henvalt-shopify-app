@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
+import { join, relative } from "node:path";
 
 const worker = readFileSync(new URL("../cloudflare/mailersend-egress-worker.js", import.meta.url), "utf8");
 const v2Handler = readFileSync(new URL("../supabase/functions/henvalt-mailersend-delivery/handler.mjs", import.meta.url), "utf8");
@@ -10,6 +11,28 @@ const legacyStaging = readFileSync(new URL("../supabase/functions/henvalt-mailer
 const v2StagingIndex = readFileSync(new URL("../supabase/functions/henvalt-mailersend-delivery-v2-session-locked/index.ts", import.meta.url), "utf8");
 const v2StagingHandler = readFileSync(new URL("../supabase/functions/henvalt-mailersend-delivery-v2-session-locked/handler.mjs", import.meta.url), "utf8");
 const roleMigration = readFileSync(new URL("../supabase/migrations/20261207160000_mailersend_session_locked_egress_role.sql", import.meta.url), "utf8");
+
+
+function sourceFiles(directory) {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(directory, entry.name);
+    return entry.isDirectory()
+      ? sourceFiles(path)
+      : /\\.(?:js|mjs|ts|tsx|json|sql)$/.test(entry.name) ? [path] : [];
+  });
+}
+
+test("only the session-locked worker contains the MailerSend email POST endpoint", () => {
+  const roots = ["cloudflare", "supabase/functions", "supabase/migrations", "n8n"];
+  const matches = roots.flatMap((root) => sourceFiles(root)).filter((path) => {
+    const source = readFileSync(path, "utf8");
+    return /https:\\/\\/api\\.mailersend\\.com\\/v1\\/email/i.test(source);
+  }).map((path) => relative(process.cwd(), path).replaceAll("\\\\", "/"));
+  assert.deepEqual(matches, ["cloudflare/mailersend-egress-worker.js"]);
+  const setup = readFileSync(new URL("../supabase/functions/henvalt-mailersend-setup/index.ts", import.meta.url), "utf8");
+  assert.match(setup, /api\\.mailersend\\.com\\/v1\\/domains/);
+  assert.doesNotMatch(setup, /api\\.mailersend\\.com\\/v1\\/email/);
+});
 
 test("both Edge Function lineages delegate provider HTTP to the session-locked worker", () => {
   assert.match(v2Handler, /egressProxyUrl/);
