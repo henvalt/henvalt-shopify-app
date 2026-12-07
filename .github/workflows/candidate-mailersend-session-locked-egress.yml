@@ -49,3 +49,12 @@ jobs:
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/henvalt_test
         run: bash tests/candidate-mailersend-session-lock-race.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install PostgreSQL driver for live worker integration
+        run: npm install --no-save --no-audit --no-fund pg@8.16.3
+      - name: Run real PostgreSQL egress worker race tests
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/henvalt_test
+        run: node --test tests/candidate-mailersend-session-locked-egress-postgres.test.mjs
