@@ -103,6 +103,17 @@ export function createMailerSendEgressHandler({ ClientImpl = Client, fetchImpl =
       await client.query("SELECT pg_advisory_lock(hashtextextended($1, 0))", [lockKey]);
       locked = true;
 
+      // Re-read after acquiring the lock. If the identity changed between the
+      // initial lookup and lock acquisition, fail closed instead of sending to
+      // an address that is no longer the delivery request's current recipient.
+      const lockedIdentityResult = await client.query(
+        "SELECT lower(btrim(recipient_reference)) AS recipient FROM henvalt.delivery_requests WHERE id = $1::uuid AND tenant_id = $2::uuid LIMIT 1",
+        [body.delivery_request_id, body.tenant_id],
+      );
+      if (lockedIdentityResult.rows?.[0]?.recipient !== recipient) {
+        return response(409, { error: "delivery_recipient_changed_before_egress", stage: "pre_provider" });
+      }
+
       if (body.mode === "legacy") {
         const tokenResult = await client.query(
           "SELECT henvalt.get_mailersend_token_for_delivery($1::uuid, $2::uuid) AS provider_token",
