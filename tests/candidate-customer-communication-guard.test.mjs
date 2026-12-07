@@ -38,11 +38,11 @@ test("final egress takes the communication lock before lifecycle row locks", () 
   const markerPatch = migration.slice(migration.indexOf("mark_mailersend_provider_egress_started(uuid,uuid)"));
   const executableReplacement = markerPatch.slice(markerPatch.indexOf("$replacement$"));
   const keyLock = executableReplacement.indexOf("lock_customer_communication_identity(p_tenant_id, v_recipient_email)");
+  const customerLock = executableReplacement.indexOf("FOR SHARE OF c");
   const parentLock = executableReplacement.indexOf("SELECT * INTO v_intervention");
-  const requestLock = executableReplacement.indexOf("SELECT * INTO v_request");
   assert.notEqual(keyLock, -1);
-  assert.ok(parentLock > keyLock, "identity key must precede intervention row lock");
-  assert.ok(requestLock > parentLock, "intervention must precede delivery request");
+  assert.ok(customerLock > keyLock, "identity key must precede customer row lock");
+  assert.ok(parentLock > customerLock, "customer row lock must precede lifecycle row lock");
 });
 
 test("final egress rechecks consent, recipient identity, suppression and eligibility", () => {
