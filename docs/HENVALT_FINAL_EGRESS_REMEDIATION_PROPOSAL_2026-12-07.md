@@ -206,3 +206,29 @@ This pass is a first-pass structural inventory, not yet a complete signed-off AC
 - Do not apply PR #54 candidate migrations to either live database.
 - Do not write the shared communication guard against the production schema until its required identity/generation/interlock structures and all current writer call paths have an explicit, reviewed upgrade design.
 - The next safe implementation target remains isolated GitHub tests and a migration/release reconciliation plan. Any database write, migration, workflow activation, provider enablement, or outbound send remains outside this work and requires separate explicit approval.
+
+
+## Policy, enum, extension and SECURITY DEFINER reconciliation — 2026-12-07
+
+A further read-only comparison was run against both live `henvalt` schemas.
+
+### Exact matches confirmed
+
+- All 32 RLS policies have the same aggregate canonical hash in production and staging: `ab103c284f783674c78b7605d5a864af`. This compares table, policy name, role list, command, USING expression, and WITH CHECK expression.
+- All 14 application enum types have the same aggregate labels/order hash: `14f5da8477bfe0f28a608c2f217cd125`.
+- Both environments report the same four core role attributes for `anon`, `authenticated`, `postgres`, and `service_role`; the service role has BYPASSRLS in both (expected for Supabase service-role operations, but it makes SECURITY DEFINER/RPC ACL boundaries important).
+- Every inspected SECURITY DEFINER function in both environments is owned by `postgres` and has an explicit `service_role` EXECUTE grant. No inspected SECURITY DEFINER function lacked a configured search_path.
+
+### Environment-specific differences
+
+- `supabase_vault` is version 0.3.1 in production and 0.3.2 in staging. Other listed extensions and versions match in this inventory.
+- Production has 118 SECURITY DEFINER functions; staging has 197.
+- Staging has 38 SECURITY DEFINER functions configured with an empty search_path (`search_path=""`). The names are primarily fenced Shopify replay/worker routines, plus a few related routines. An empty path is not itself a vulnerability; it prevents implicit schema resolution. These functions must be reviewed for explicit schema qualification and dependency behavior before a release plan is finalized.
+- Production has no SECURITY DEFINER routines with empty search_path in the same inventory.
+- Function definitions, ACLs, owners, and search_path settings have not yet been fully hash-compared across every common signature. The count/hash comparisons above do not substitute for that full review.
+
+### Interpretation
+
+The equal RLS-policy and enum hashes are useful evidence that these specific security and type surfaces are aligned despite the broader table/trigger/function drift. They do not make the databases equivalent. The Vault extension version difference and the 79-function SECURITY DEFINER count gap are explicit environment differences to account for in any upgrade/baseline plan.
+
+The n8n connector was retried read-only during this pass; both workflow search and detail retrieval again failed internally. Active workflow graphs, node versions, credentials assignments, and live caller inventory remain unverified. No workflow was executed or modified.
