@@ -55,10 +55,19 @@ export function createMailerSendEgressHandler({ ClientImpl = Client, fetchImpl =
     if (request.method !== "POST") return response(405, { error: "method_not_allowed" });
     if (!env?.DATABASE_URL || !env?.EGRESS_PROXY_SECRET) return response(503, { error: "egress_service_not_configured" });
 
-    const url = new URL(env.DATABASE_URL);
+    let url;
+    try { url = new URL(env.DATABASE_URL); } catch {
+      return response(503, { error: "invalid_session_database_url" });
+    }
     // Port 5432 is Supabase direct/session mode. Transaction pooling (6543) cannot
     // preserve the session-level advisory lock across the provider HTTP request.
     if (url.port !== "5432" || !url.hostname) return response(503, { error: "session_database_connection_required" });
+    // node-postgres lets SSL query parameters override the explicit ssl option.
+    // Strip them so production always uses the platform trust store and verifies
+    // the server certificate.
+    for (const key of ["sslmode", "sslrootcert", "sslcert", "sslkey", "sslpassword"]) {
+      url.searchParams.delete(key);
+    }
 
     const declaredLength = Number(request.headers.get("content-length") || "0");
     if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) return response(413, { error: "request_too_large" });
@@ -80,7 +89,7 @@ export function createMailerSendEgressHandler({ ClientImpl = Client, fetchImpl =
     }
 
     const client = new ClientImpl({
-      connectionString: env.DATABASE_URL,
+      connectionString: url.toString(),
       ssl: env.RUNTIME_ENV === "test" && env.DATABASE_SSL === "disable" ? false : { rejectUnauthorized: true },
       connectionTimeoutMillis: 5_000,
       statement_timeout: 5_000,
