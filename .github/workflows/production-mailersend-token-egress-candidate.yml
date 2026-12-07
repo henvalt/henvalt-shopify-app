@@ -1,0 +1,43 @@
+name: Production legacy MailerSend token egress candidate
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/20261207140000_production_mailersend_token_egress_lock.sql'
+      - 'tests/candidate-production-mailersend-egress.pg.sql'
+      - 'tests/candidate-production-mailersend-egress-race.sh'
+      - '.github/workflows/production-mailersend-token-egress-candidate.yml'
+  push:
+    branches:
+      - 'candidate/production-mailersend-token-egress-lock-2026-12-07'
+permissions:
+  contents: read
+jobs:
+  postgres-17-production-token-egress:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: henvalt_production_egress_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d henvalt_production_egress_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply production-shaped candidate fixture
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -d henvalt_production_egress_test -v ON_ERROR_STOP=1 -f tests/candidate-production-mailersend-egress.pg.sql
+      - name: Run two-session consent, suppression and privacy races
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/henvalt_production_egress_test
+          PGPASSWORD: postgres
+        run: |
+          bash -n tests/candidate-production-mailersend-egress-race.sh
+          bash tests/candidate-production-mailersend-egress-race.sh
