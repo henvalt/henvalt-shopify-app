@@ -5,23 +5,11 @@
 CREATE SCHEMA IF NOT EXISTS henvalt;
 CREATE SCHEMA IF NOT EXISTS extensions;
 
-CREATE TABLE henvalt.recovery_interventions (
-  id uuid PRIMARY KEY,
-  tenant_id uuid NOT NULL
-);
-
-CREATE TABLE henvalt.delivery_requests (
-  id uuid PRIMARY KEY,
-  tenant_id uuid NOT NULL,
-  intervention_id uuid,
-  status text,
-  provider_egress_started_at timestamptz,
-  provider_claimed_at timestamptz,
-  current_attempt_id uuid,
-  provider_claim_epoch bigint,
-  provider_claim_expires_at timestamptz,
-  provider_claim_token_hash text
-);
+ALTER TABLE henvalt.delivery_requests
+  ADD COLUMN IF NOT EXISTS current_attempt_id uuid,
+  ADD COLUMN IF NOT EXISTS provider_claim_epoch bigint,
+  ADD COLUMN IF NOT EXISTS provider_claim_expires_at timestamptz,
+  ADD COLUMN IF NOT EXISTS provider_claim_token_hash text;
 
 CREATE TABLE henvalt.delivery_attempts (
   id uuid PRIMARY KEY,
