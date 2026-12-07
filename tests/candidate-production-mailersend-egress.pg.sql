@@ -429,9 +429,11 @@ DECLARE
   v_event record;
   v_order record;
 BEGIN
+  FOR v_event IN SELECT 1 LOOP
       IF v_order.checkout_id IS NOT NULL THEN
         UPDATE henvalt.orders SET checkout_id=v_order.checkout_id WHERE id=v_order.id;
-  END IF;
+      END IF;
+  END LOOP;
   RETURN '{}'::jsonb;
 END;
 $function$;
