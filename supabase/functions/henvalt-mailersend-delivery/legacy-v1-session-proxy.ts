@@ -168,21 +168,6 @@ Deno.serve(async (req: Request) => {
     }, responseHeaders);
 
   } catch {
-        providerBody = { message: raw.slice(0, 1000) };
-      }
-    }
-
-    const responseHeaders: Record<string, string> = {};
-    const messageId = providerResponse.headers.get("x-message-id");
-    if (messageId) responseHeaders["x-message-id"] = messageId;
-
-    return json(providerResponse.status, providerBody && typeof providerBody === "object"
-      ? providerBody as Record<string, unknown>
-      : { result: providerBody }, responseHeaders);
-  } catch {
     return json(500, { error: "delivery_provider_failed" });
-  } finally {
-    // Do not return, log, or persist the decrypted tenant credential.
-    apiToken = "";
   }
 });
