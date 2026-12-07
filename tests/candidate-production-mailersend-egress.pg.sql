@@ -1,0 +1,282 @@
+\set ON_ERROR_STOP on
+CREATE ROLE anon NOLOGIN;
+CREATE ROLE authenticated NOLOGIN;
+CREATE ROLE service_role NOLOGIN;
+
+CREATE SCHEMA henvalt;
+CREATE SCHEMA auth;
+CREATE OR REPLACE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT 'service_role'::text $$;
+
+CREATE TABLE henvalt.customers (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL,
+  shopify_customer_id text,
+  email text,
+  email_consent boolean,
+  created_at timestamptz DEFAULT now()
+);
+CREATE TABLE henvalt.email_suppressions (
+  tenant_id uuid NOT NULL,
+  customer_id uuid,
+  email_normalized text,
+  active boolean
+);
+CREATE TABLE henvalt.opportunities (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL,
+  customer_id uuid NOT NULL
+);
+CREATE TABLE henvalt.recovery_interventions (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL,
+  status text,
+  delivery_frozen_at timestamptz
+);
+CREATE TABLE henvalt.delivery_requests (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL,
+  intervention_id uuid,
+  opportunity_id uuid,
+  recipient_reference text,
+  status text,
+  provider_claimed_at timestamptz,
+  channel text,
+  provider text,
+  generation_number integer,
+  provider_egress_started_at timestamptz
+);
+CREATE TABLE henvalt.unsubscribe_tokens (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid,
+  customer_id uuid,
+  used_at timestamptz,
+  token_hash text
+);
+CREATE TABLE henvalt.conversation_messages (id uuid);
+
+CREATE OR REPLACE FUNCTION henvalt.apply_shopify_email_consent_update(
+  p_tenant_id uuid, p_shopify_customer_id text, p_email text,
+  p_email_consent boolean, p_metadata jsonb DEFAULT '{}'::jsonb
+) RETURNS jsonb LANGUAGE plpgsql AS $function$
+DECLARE v_customer_id uuid;
+BEGIN
+  v_customer_id := henvalt.upsert_customer(
+    p_tenant_id, p_shopify_customer_id, p_email, NULL, NULL, NULL,
+    p_email_consent, NULL, NULL, COALESCE(p_metadata, '{}'::jsonb)
+  );
+  RETURN jsonb_build_object('customer_id', v_customer_id);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION henvalt.upsert_customer(
+  p_tenant_id uuid, p_shopify_customer_id text, p_email text,
+  p_phone text, p_first_name text, p_last_name text,
+  p_email_consent boolean DEFAULT NULL,
+  p_whatsapp_consent boolean DEFAULT NULL,
+  p_sms_consent boolean DEFAULT NULL,
+  p_metadata jsonb DEFAULT '{}'::jsonb
+) RETURNS uuid LANGUAGE plpgsql AS $function$
+DECLARE v_customer_id uuid;
+BEGIN
+  SELECT c.id INTO v_customer_id
+    FROM henvalt.customers c
+   WHERE c.tenant_id = p_tenant_id
+     AND c.shopify_customer_id = p_shopify_customer_id
+   ORDER BY c.created_at ASC LIMIT 1;
+  RETURN v_customer_id;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION henvalt.process_mailersend_inbound_reply(
+  p_payload jsonb, p_raw_body_base64 text
+) RETURNS jsonb LANGUAGE plpgsql AS $function$
+DECLARE
+  v_tenant uuid;
+  v_sender text;
+BEGIN
+  INSERT INTO henvalt.conversation_messages (
+    id
+  ) VALUES (gen_random_uuid());
+  RETURN '{}'::jsonb;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION henvalt.process_mailersend_webhook_event(
+  p_payload jsonb, p_raw_body_base64 text
+) RETURNS jsonb LANGUAGE plpgsql AS $function$
+DECLARE
+  v_tenant uuid;
+  v_mid text;
+  v_email text;
+  v_type text;
+BEGIN
+  IF v_tenant IS NOT NULL AND v_mid IS NOT NULL THEN
+    NULL;
+  END IF;
+  RETURN '{}'::jsonb;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION henvalt.unsubscribe_customer_by_token(p_token text)
+RETURNS boolean LANGUAGE plpgsql AS $function$
+DECLARE
+  v_token_id uuid;
+  v_tenant_id uuid;
+  v_customer_id uuid;
+  v_email text;
+  v_used_at timestamptz;
+BEGIN
+  SELECT ut.id, ut.tenant_id, ut.customer_id, ut.used_at, c.email
+    INTO v_token_id, v_tenant_id, v_customer_id, v_used_at, v_email
+    FROM henvalt.unsubscribe_tokens ut
+    JOIN henvalt.customers c
+      ON c.id = ut.customer_id AND c.tenant_id = ut.tenant_id
+   WHERE ut.token_hash = p_token
+   LIMIT 1
+   FOR UPDATE OF ut, c;
+
+  IF v_token_id IS NULL THEN
+    RETURN false;
+  END IF;
+
+  IF v_used_at IS NOT NULL THEN
+    RETURN true;
+  END IF;
+
+  RETURN true;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION henvalt.redact_shopify_customer_data(
+  p_tenant_id uuid, p_shopify_customer_id text, p_customer_email text DEFAULT NULL
+) RETURNS jsonb LANGUAGE plpgsql AS $function$
+declare
+  v_email text := nullif(lower(trim(p_customer_email)), '');
+begin
+  RAISE NOTICE 'REDACTION_LOCK_HELD';
+  PERFORM pg_sleep(1.5);
+  DELETE FROM henvalt.email_suppressions
+   WHERE tenant_id = p_tenant_id
+     AND (lower(email_normalized) = v_email OR customer_id IN (
+       SELECT c.id FROM henvalt.customers c
+        WHERE c.tenant_id = p_tenant_id
+          AND c.shopify_customer_id = p_shopify_customer_id
+     ));
+  DELETE FROM henvalt.customers
+   WHERE tenant_id = p_tenant_id
+     AND (shopify_customer_id = p_shopify_customer_id OR lower(email) = v_email);
+  RETURN jsonb_build_object('matched', true);
+end;
+$function$;
+
+CREATE OR REPLACE FUNCTION henvalt.evaluate_opportunity_communication_eligibility(
+  p_tenant_id uuid, p_opportunity_id uuid
+) RETURNS jsonb LANGUAGE sql STABLE AS $function$
+  SELECT jsonb_build_object('allowed', true)
+$function$;
+
+CREATE OR REPLACE FUNCTION henvalt.get_mailersend_token_for_delivery(
+  p_tenant_id uuid, p_delivery_request_id uuid
+) RETURNS text LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, henvalt, vault, pg_temp AS $function$
+DECLARE
+  v_secret_ref text;
+  v_token text;
+  v_claimed_id uuid;
+  v_verified_domain text;
+  v_sender_domain text;
+BEGIN
+  IF p_tenant_id IS NULL OR p_delivery_request_id IS NULL THEN
+    RAISE EXCEPTION 'DELIVERY_IDENTITY_REQUIRED';
+  END IF;
+
+  UPDATE henvalt.delivery_requests dr
+     SET provider_claimed_at = clock_timestamp()
+   WHERE dr.id = p_delivery_request_id
+     AND dr.tenant_id = p_tenant_id
+     AND dr.status = 'UNKNOWN'
+     AND dr.channel = 'EMAIL'
+     AND lower(COALESCE(dr.provider, '')) = 'mailersend'
+     AND dr.provider_claimed_at IS NULL
+     AND EXISTS (
+       SELECT 1
+         FROM henvalt.opportunities o
+         JOIN henvalt.customers c ON c.id=o.customer_id AND c.tenant_id=o.tenant_id
+        WHERE o.id=dr.opportunity_id
+          AND o.tenant_id=dr.tenant_id
+          AND c.email_consent IS TRUE
+          AND COALESCE((henvalt.evaluate_opportunity_communication_eligibility(dr.tenant_id,o.id)->>'allowed')::boolean,false)
+          AND lower(COALESCE(c.email,''))=lower(dr.recipient_reference)
+          AND NOT EXISTS (
+            SELECT 1 FROM henvalt.email_suppressions es
+             WHERE es.tenant_id=o.tenant_id AND es.active IS TRUE
+               AND (es.customer_id=c.id OR lower(es.email_normalized)=lower(dr.recipient_reference))
+          )
+     )
+  RETURNING dr.id INTO v_claimed_id;
+
+  IF v_claimed_id IS NULL THEN
+    RAISE EXCEPTION 'DELIVERY_PROVIDER_ATTEMPT_ALREADY_CLAIMED_OR_UNAUTHORIZED';
+  END IF;
+  RETURN v_token;
+END;
+$function$;
+
+\i supabase/migrations/20261207140000_production_mailersend_token_egress_lock.sql
+
+DO $assert$
+DECLARE
+  v_definition text;
+  v_lock_pos integer;
+  v_customer_lock_pos integer;
+  v_update_pos integer;
+BEGIN
+  SELECT pg_get_functiondef('henvalt.get_mailersend_token_for_delivery(uuid,uuid)'::regprocedure)
+    INTO v_definition;
+  v_lock_pos := position('lock_customer_communication_identity(p_tenant_id, v_recipient_email)' IN v_definition);
+  v_customer_lock_pos := position('FOR SHARE OF c' IN v_definition);
+  v_update_pos := position('UPDATE henvalt.delivery_requests dr' IN v_definition);
+  IF v_lock_pos = 0 OR v_customer_lock_pos = 0 OR v_update_pos = 0
+     OR NOT (v_lock_pos < v_customer_lock_pos AND v_customer_lock_pos < v_update_pos) THEN
+    RAISE EXCEPTION 'ASSERT_PRODUCTION_TOKEN_EGRESS_LOCK_ORDER_MISSING';
+  END IF;
+  IF position('AND lower(btrim(dr.recipient_reference)) = v_recipient_email' IN v_definition) = 0
+     OR position('AND dr.opportunity_id = v_opportunity_id' IN v_definition) = 0 THEN
+    RAISE EXCEPTION 'ASSERT_PRODUCTION_TOKEN_IDENTITY_RECHECK_MISSING';
+  END IF;
+  IF position('evaluate_opportunity_communication_eligibility' IN v_definition) = 0
+     OR position('c.email_consent IS TRUE' IN v_definition) = 0
+     OR position('FROM henvalt.email_suppressions es' IN v_definition) = 0 THEN
+    RAISE EXCEPTION 'ASSERT_PRODUCTION_TOKEN_ELIGIBILITY_CHECKS_LOST';
+  END IF;
+  IF position('mark_mailersend_provider_egress_started' IN v_definition) > 0 THEN
+    RAISE EXCEPTION 'ASSERT_STAGING_MARKER_LEAKED_INTO_PRODUCTION_CANDIDATE';
+  END IF;
+
+  SELECT pg_get_functiondef('henvalt.apply_shopify_email_consent_update(uuid,text,text,boolean,jsonb)'::regprocedure)
+    INTO v_definition;
+  IF position('lock_customer_communication_identity_pair' IN v_definition) = 0 THEN
+    RAISE EXCEPTION 'ASSERT_SHOPIFY_CONSENT_LOCK_MISSING';
+  END IF;
+
+  SELECT pg_get_functiondef('henvalt.upsert_customer(uuid,text,text,text,text,text,boolean,boolean,boolean,jsonb)'::regprocedure)
+    INTO v_definition;
+  IF position('lock_customer_communication_identity_pair' IN v_definition) = 0 THEN
+    RAISE EXCEPTION 'ASSERT_UPSERT_LOCK_MISSING';
+  END IF;
+
+  SELECT pg_get_functiondef('henvalt.redact_shopify_customer_data(uuid,text,text)'::regprocedure)
+    INTO v_definition;
+  IF position('lock_customer_communication_identity_set' IN v_definition) = 0
+     OR position('lock_customer_communication_identity_set' IN v_definition)
+        > position('REDACTION_LOCK_HELD' IN v_definition) THEN
+    RAISE EXCEPTION 'ASSERT_REDACTION_LOCK_MISSING_OR_LATE';
+  END IF;
+
+  IF has_function_privilege('anon', 'henvalt.lock_customer_communication_identity(uuid,text)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'henvalt.lock_customer_communication_identity(uuid,text)', 'EXECUTE')
+     OR NOT has_function_privilege('service_role', 'henvalt.lock_customer_communication_identity(uuid,text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'ASSERT_LOCK_FUNCTION_ACL_INCORRECT';
+  END IF;
+END;
+$assert$;
