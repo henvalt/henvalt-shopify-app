@@ -7,7 +7,7 @@ on:
       - candidate/production-mailersend-token-egress-lock-2026-12-07
     paths:
       - "cloudflare/**"
-      - "supabase/functions/henvalt-mailersend-delivery/**"
+      - "supabase/functions/**"
       - "supabase/migrations/20261207160000_mailersend_session_locked_egress_role.sql"
       - "tests/candidate-mailersend-*"
       - "tests/henvalt-mailersend-delivery-handler.test.mjs"
@@ -32,8 +32,10 @@ jobs:
       - name: Bundle Cloudflare egress Worker without deploying
         run: npx wrangler deploy --config cloudflare/wrangler.mailersend-egress.toml --dry-run --outdir /tmp/henvalt-mailersend-egress-build
       - uses: denoland/setup-deno@v2
-      - name: Type-check legacy v1 proxy replacement
-        run: deno check supabase/functions/henvalt-mailersend-delivery/legacy-v1-session-proxy.ts
+      - name: Type-check legacy v1 proxy and isolated staging entrypoint
+        run: deno check supabase/functions/henvalt-mailersend-delivery/legacy-v1-session-proxy.ts supabase/functions/henvalt-mailersend-delivery-v1-session-locked/index.ts
+      - name: Type-check v2 isolated staging entrypoint
+        run: deno check supabase/functions/henvalt-mailersend-delivery-v2-session-locked/index.ts
 
   postgres-17-session-lock-races:
     runs-on: ubuntu-latest
