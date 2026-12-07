@@ -1,0 +1,207 @@
+\set ON_ERROR_STOP on
+
+-- Isolated production-shaped fixture for the v2 final-egress function patch.
+-- This is a disposable PostgreSQL CI database, never a connected Supabase DB.
+CREATE SCHEMA IF NOT EXISTS henvalt;
+CREATE SCHEMA IF NOT EXISTS extensions;
+
+CREATE TABLE henvalt.recovery_interventions (
+  id uuid PRIMARY KEY,
+  tenant_id uuid NOT NULL
+);
+
+CREATE TABLE henvalt.delivery_requests (
+  id uuid PRIMARY KEY,
+  tenant_id uuid NOT NULL,
+  intervention_id uuid,
+  status text,
+  provider_egress_started_at timestamptz,
+  provider_claimed_at timestamptz,
+  current_attempt_id uuid,
+  provider_claim_epoch bigint,
+  provider_claim_expires_at timestamptz,
+  provider_claim_token_hash text
+);
+
+CREATE TABLE henvalt.delivery_attempts (
+  id uuid PRIMARY KEY,
+  tenant_id uuid NOT NULL,
+  delivery_request_id uuid NOT NULL,
+  claim_token_hash text,
+  fence_epoch bigint,
+  lease_expires_at timestamptz,
+  egress_started_at timestamptz,
+  state text
+);
+
+CREATE TABLE henvalt.delivery_attempt_events (
+  tenant_id uuid,
+  delivery_request_id uuid,
+  attempt_id uuid,
+  event_key text,
+  event_type text,
+  detail jsonb
+);
+
+CREATE OR REPLACE FUNCTION henvalt.lock_customer_communication_identity(uuid,text)
+RETURNS void LANGUAGE sql AS $$ SELECT NULL::void $$;
+
+CREATE OR REPLACE FUNCTION henvalt.renew_delivery_retry_job_lease(uuid,uuid,uuid,text,integer)
+RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
+
+CREATE OR REPLACE FUNCTION henvalt.mark_mailersend_provider_egress_started(uuid,uuid)
+RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
+
+CREATE OR REPLACE FUNCTION henvalt.begin_mailersend_delivery_egress_v2(
+  p_tenant_id uuid,
+  p_delivery_request_id uuid,
+  p_attempt_id uuid,
+  p_claim_token text,
+  p_fence_epoch bigint,
+  p_retry_job_id uuid DEFAULT NULL,
+  p_retry_worker_id text DEFAULT NULL,
+  p_generation_number integer DEFAULT NULL
+)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, henvalt, extensions, pg_temp
+AS $function$
+DECLARE
+  v_intervention_id uuid;
+  v_request henvalt.delivery_requests%ROWTYPE;
+  v_attempt henvalt.delivery_attempts%ROWTYPE;
+  v_retry_lease_ok boolean;
+  v_marked boolean;
+BEGIN
+  IF p_tenant_id IS NULL OR p_delivery_request_id IS NULL OR p_attempt_id IS NULL
+     OR NULLIF(p_claim_token, '') IS NULL OR p_fence_epoch IS NULL THEN
+    RETURN false;
+  END IF;
+
+  IF p_retry_job_id IS NOT NULL OR p_retry_worker_id IS NOT NULL OR p_generation_number IS NOT NULL THEN
+    IF p_retry_job_id IS NULL OR NULLIF(btrim(p_retry_worker_id), '') IS NULL
+       OR p_generation_number NOT BETWEEN 2 AND 3 THEN
+      RETURN false;
+    END IF;
+    v_retry_lease_ok := henvalt.renew_delivery_retry_job_lease(
+      p_tenant_id, p_delivery_request_id, p_retry_job_id, p_retry_worker_id, p_generation_number
+    );
+    IF v_retry_lease_ok IS DISTINCT FROM true THEN
+      RETURN false;
+    END IF;
+  END IF;
+
+  SELECT dr.intervention_id
+    INTO v_intervention_id
+    FROM henvalt.delivery_requests dr
+   WHERE dr.id = p_delivery_request_id AND dr.tenant_id = p_tenant_id;
+  IF NOT FOUND OR v_intervention_id IS NULL THEN
+    RETURN false;
+  END IF;
+
+  PERFORM 1
+    FROM henvalt.recovery_interventions ri
+   WHERE ri.id = v_intervention_id AND ri.tenant_id = p_tenant_id
+   FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN false;
+  END IF;
+
+  SELECT *
+    INTO v_request
+    FROM henvalt.delivery_requests dr
+   WHERE dr.id = p_delivery_request_id AND dr.tenant_id = p_tenant_id
+   FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN false;
+  END IF;
+
+  SELECT *
+    INTO v_attempt
+    FROM henvalt.delivery_attempts a
+   WHERE a.id = p_attempt_id
+     AND a.tenant_id = p_tenant_id
+     AND a.delivery_request_id = p_delivery_request_id
+   FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN false;
+  END IF;
+
+  IF v_request.status <> 'PENDING'
+     OR v_request.provider_egress_started_at IS NOT NULL
+     OR v_request.provider_claimed_at IS NULL
+     OR v_request.current_attempt_id IS DISTINCT FROM p_attempt_id
+     OR v_request.provider_claim_epoch IS DISTINCT FROM p_fence_epoch
+     OR v_request.provider_claim_expires_at IS NULL
+     OR v_request.provider_claim_expires_at <= clock_timestamp() + interval '5 seconds'
+     OR v_request.provider_claim_token_hash IS DISTINCT FROM encode(extensions.digest(p_claim_token, 'sha256'), 'hex')
+     OR v_attempt.claim_token_hash IS DISTINCT FROM v_request.provider_claim_token_hash
+     OR v_attempt.fence_epoch IS DISTINCT FROM p_fence_epoch
+     OR v_attempt.lease_expires_at IS NULL
+     OR v_attempt.lease_expires_at <= clock_timestamp() + interval '5 seconds'
+     OR v_attempt.egress_started_at IS NOT NULL THEN
+    RETURN false;
+  END IF;
+
+  v_marked := henvalt.mark_mailersend_provider_egress_started(
+    p_tenant_id, p_delivery_request_id
+  );
+  IF v_marked IS DISTINCT FROM true THEN
+    RETURN false;
+  END IF;
+
+  UPDATE henvalt.delivery_attempts
+     SET state = 'UNKNOWN',
+         egress_started_at = clock_timestamp()
+   WHERE id = p_attempt_id
+     AND tenant_id = p_tenant_id
+     AND delivery_request_id = p_delivery_request_id
+     AND egress_started_at IS NULL;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'DELIVERY_ATTEMPT_EGRESS_MARK_RACE';
+  END IF;
+
+  INSERT INTO henvalt.delivery_attempt_events (
+    tenant_id, delivery_request_id, attempt_id, event_key, event_type, detail
+  ) VALUES (
+    p_tenant_id, p_delivery_request_id, p_attempt_id,
+    'egress:' || p_fence_epoch::text, 'EGRESS_BEGUN',
+    jsonb_build_object('fence_epoch', p_fence_epoch)
+  );
+
+  RETURN true;
+END;
+$function$;
+
+\ir ../supabase/migrations/20261207150000_v2_mailersend_final_egress_identity_lock.sql
+
+DO $assert$
+DECLARE
+  v_definition text;
+  v_lock_pos integer;
+  v_parent_lookup_pos integer;
+  v_parent_lock_pos integer;
+BEGIN
+  SELECT pg_get_functiondef(
+    'henvalt.begin_mailersend_delivery_egress_v2(uuid,uuid,uuid,text,bigint,uuid,text,integer)'::regprocedure
+  ) INTO v_definition;
+
+  v_lock_pos := position('lock_customer_communication_identity' IN v_definition);
+  v_parent_lookup_pos := position('SELECT dr.intervention_id' IN v_definition);
+  v_parent_lock_pos := position('FOR UPDATE' IN v_definition);
+
+  IF v_lock_pos = 0 OR v_parent_lookup_pos = 0 OR v_parent_lock_pos = 0
+     OR NOT (v_lock_pos < v_parent_lookup_pos AND v_parent_lookup_pos < v_parent_lock_pos) THEN
+    RAISE EXCEPTION 'ASSERT_V2_FINAL_EGRESS_RECIPIENT_LOCK_ORDER_MISSING';
+  END IF;
+
+  IF position('dr.recipient_reference' IN v_definition) = 0
+     OR position('mark_mailersend_provider_egress_started' IN v_definition) = 0 THEN
+    RAISE EXCEPTION 'ASSERT_V2_FINAL_EGRESS_IDENTITY_OR_MARKER_MISSING';
+  END IF;
+END;
+$assert$;
+
+SELECT 'PASS: v2 final-egress candidate migration applies and orders recipient lock before lifecycle row locks.' AS result;
