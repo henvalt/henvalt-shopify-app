@@ -329,3 +329,52 @@ test("suppression committed first also rejects the v2 final fence before provide
   assert.equal(providerCalls, 0);
   assert.equal((await result.json()).stage, "pre_provider");
 });
+
+test("customer email change committed first blocks a stale delivery before provider HTTP", async () => {
+  await admin.query("DELETE FROM henvalt.email_suppressions");
+  await admin.query("UPDATE henvalt.customers SET email=$1, email_consent=true WHERE id=$2::uuid", [EMAIL, CUSTOMER]);
+
+  const writer = new Client({ connectionString: ADMIN_URL });
+  await writer.connect();
+  await writer.query("BEGIN");
+  await writer.query("SELECT henvalt.lock_customer_communication_customer($1::uuid,$2::uuid)", [TENANT, CUSTOMER]);
+  await writer.query("SELECT henvalt.lock_customer_communication_identity($1::uuid,$2::text)", [TENANT, EMAIL]);
+  await writer.query("SELECT henvalt.lock_customer_communication_identity($1::uuid,$2::text)", [TENANT, "new-address@example.invalid"]);
+  await writer.query("UPDATE henvalt.customers SET email='new-address@example.invalid' WHERE id=$1::uuid", [CUSTOMER]);
+
+  let providerCalls = 0;
+  const handler = worker(async () => { providerCalls++; return new Response("unexpected", { status: 202 }); });
+  const sendPromise = handler(await signRequest(legacyBody()), env());
+  await delay(200);
+  await writer.query("COMMIT");
+  await writer.end();
+
+  const result = await sendPromise;
+  assert.equal(result.status, 409);
+  assert.equal(providerCalls, 0);
+  assert.equal((await result.json()).error, "delivery_identity_or_message_mismatch");
+});
+
+test("customer consent revocation committed first is observed before provider HTTP", async () => {
+  await admin.query("DELETE FROM henvalt.email_suppressions");
+  await admin.query("UPDATE henvalt.customers SET email=$1, email_consent=true WHERE id=$2::uuid", [EMAIL, CUSTOMER]);
+
+  const writer = new Client({ connectionString: ADMIN_URL });
+  await writer.connect();
+  await writer.query("BEGIN");
+  await writer.query("SELECT henvalt.lock_customer_communication_customer($1::uuid,$2::uuid)", [TENANT, CUSTOMER]);
+  await writer.query("SELECT henvalt.lock_customer_communication_identity($1::uuid,$2::text)", [TENANT, EMAIL]);
+  await writer.query("UPDATE henvalt.customers SET email_consent=false WHERE id=$1::uuid", [CUSTOMER]);
+
+  let providerCalls = 0;
+  const handler = worker(async () => { providerCalls++; return new Response("unexpected", { status: 202 }); });
+  const sendPromise = handler(await signRequest(legacyBody()), env());
+  await delay(200);
+  await writer.query("COMMIT");
+  await writer.end();
+
+  const result = await sendPromise;
+  assert.equal(result.status, 409);
+  assert.equal(providerCalls, 0);
+  assert.equal((await result.json()).error, "tenant_provider_credential_unavailable");
+});
