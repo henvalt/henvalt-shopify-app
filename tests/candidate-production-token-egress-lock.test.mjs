@@ -106,6 +106,7 @@ test('all identified order, suppression, eligibility and tenant control writers 
     "to_regprocedure('henvalt.control_plane_store_shopify_identity_suggestion(text,jsonb)')",
     "to_regprocedure('henvalt.authorize_delivery_request(uuid,uuid,uuid,uuid,uuid,text,text)')",
     "to_regprocedure('henvalt.redact_shopify_shop_data(uuid)')",
+    "to_regprocedure('henvalt.recover_stale_interventions(integer)')",
   ]) assert.ok(migration.includes(signature), signature);
   assert.ok(migration.includes("henvalt:mailer-send-tenant:"));
   assert.ok(migration.includes("lock_tenant_mailersend_egress"));
