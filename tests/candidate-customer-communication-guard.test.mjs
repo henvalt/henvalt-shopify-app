@@ -12,6 +12,8 @@ test("communication identity lock is tenant-scoped, normalized, and transaction-
   assert.match(migration, /lower\(NULLIF\(btrim\(COALESCE\(p_email, ''\)\), ''\)\)/);
   assert.match(migration, /henvalt:customer-communication:/);
   assert.match(migration, /lock_customer_communication_identity_pair/);
+  assert.match(migration, /CREATE OR REPLACE FUNCTION henvalt\.lock_customer_communication_identity_set/);
+  assert.match(migration, /array_agg\(normalized\.email ORDER BY normalized\.email\)/);
   assert.match(migration, /ELSIF v_a < v_b THEN[\s\S]*?lock_customer_communication_identity\(p_tenant_id, v_a\)[\s\S]*?lock_customer_communication_identity\(p_tenant_id, v_b\)/);
   assert.match(migration, /ELSE[\s\S]*?lock_customer_communication_identity\(p_tenant_id, v_b\)[\s\S]*?lock_customer_communication_identity\(p_tenant_id, v_a\)/);
 });
@@ -23,6 +25,7 @@ test("every confirmed customer consent or suppression writer is patched", () => 
     "process_mailersend_inbound_reply(jsonb,text)",
     "process_mailersend_webhook_event(jsonb,text)",
     "unsubscribe_customer_by_token(text)",
+    "redact_shopify_customer_data(uuid,text,text)",
   ]) {
     assert.ok(migration.includes(signature), "missing writer patch: " + signature);
   }
@@ -32,6 +35,7 @@ test("every confirmed customer consent or suppression writer is patched", () => 
   assert.match(migration, /FOR UPDATE OF ut, c;/);
   assert.match(migration, /FOR UPDATE OF ut;/);
   assert.match(migration, /lock_customer_communication_identity\(v_tenant_id, v_email\)/);
+  assert.match(migration, /lock_customer_communication_identity_set\([\s\S]*?ARRAY\[v_email\][\s\S]*?array_agg\(c\.email\)/);
 });
 
 test("final egress takes the communication lock before lifecycle row locks", () => {
