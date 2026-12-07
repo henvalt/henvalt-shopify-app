@@ -67,3 +67,14 @@ Provider-side cancellation or a provider-supported idempotent send lease could o
 ## Release boundary
 
 This review is not production approval. Keep PR #55 draft and isolated from `main`. Do not apply its migration, deploy the refactored Edge Function, alter n8n, or call MailerSend as part of this candidate review.
+
+
+## Caller-lineage findings (2026-12-07)
+
+- The v2 Edge handler calls `claim_mailersend_delivery_v2`, which internally calls `get_mailersend_token_for_delivery_legacy_v1` to retrieve a credential and create an attempt. That helper is distinct from production's deployed legacy `get_mailersend_token_for_delivery` RPC patched by the production-lineage candidate.
+- The v2 claim RPC's credential return is not itself the final send authorization. The handler must still call `begin_mailersend_delivery_egress_v2`; the recipient lock and final eligibility recheck there determine whether it may proceed to the MailerSend HTTP request.
+- The sanitized HENVALT_DELIVERY snapshot in `n8n/fixtures/henvalt-delivery-active-2026-11-21.sanitized.json` has 62 nodes and records a legacy `record_delivery_result` call, plus a one-off test-send route. Its serialized metadata says `active: false`; it is evidence of a workflow shape, not proof of the currently active production graph.
+- The edge-only staging candidate in `n8n/candidates/HENVALT_DELIVERY_edge_only_staging_candidate_2026-12-05.json` calls the v2 result RPC `record_mailersend_delivery_result_v2`, but its metadata also says `active: false`.
+- The connected n8n workflow read failed internally during this review, so the actual currently active workflow and its complete caller graph remain unverified.
+
+**Cutover gate:** do not apply the legacy-RPC retirement migration or assume production uses the v2 result contract until the live HENVALT_DELIVERY graph is read and verified to call the v2 Edge Function and v2 result RPC, and the one-off route is confirmed disabled or separately authorized. The repository snapshots alone do not satisfy that gate.
