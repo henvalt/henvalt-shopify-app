@@ -25,7 +25,7 @@ test("worker uses a session-level lock with the exact existing tenant-recipient 
   assert.match(worker, /pg_advisory_lock\(hashtextextended\(\$1, 0\)\)/);
   assert.match(worker, /pg_advisory_unlock\(hashtextextended\(\$1, 0\)\)/);
   assert.match(worker, /henvalt:customer-communication:/);
-  assert.match(worker, /lower\(btrim\(recipient_reference\)\)/);
+  assert.match(worker, /get_mailersend_delivery_recipient_for_egress/);
   assert.match(worker, /henvalt\.get_mailersend_token_for_delivery/);
   assert.match(worker, /henvalt\.begin_mailersend_delivery_egress_v2/);
   assert.match(worker, /https:\/\/api\.mailersend\.com\/v1\/email/);
