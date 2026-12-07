@@ -428,6 +428,7 @@ RETURNS jsonb LANGUAGE plpgsql AS $function$
 DECLARE
   v_event record;
   v_order record;
+  v_error text;
 BEGIN
   FOR v_event IN SELECT 1 LOOP
       IF v_order.checkout_id IS NOT NULL THEN
@@ -853,10 +854,10 @@ BEGIN
   IF position('lock_customer_communication_identity' IN v_definition) = 0
      OR position('lock_customer_communication_identity' IN v_definition)
         > position('UPDATE henvalt.orders' IN v_definition)
-     OR position('henvalt:mailer-send-global-eligibility' IN v_definition) = 0
-     OR position('henvalt:mailer-send-global-eligibility' IN v_definition)
+     OR position('lock_tenant_mailersend_egress' IN v_definition) = 0
+     OR position('lock_tenant_mailersend_egress' IN v_definition)
         > position('FOR v_event IN' IN v_definition) THEN
-    RAISE EXCEPTION 'ASSERT_DEFERRED_PAYMENT_GLOBAL_OR_RECIPIENT_LOCK_MISSING_OR_LATE';
+    RAISE EXCEPTION 'ASSERT_DEFERRED_PAYMENT_TENANT_OR_RECIPIENT_LOCK_MISSING_OR_LATE';
   END IF;
 
   SELECT pg_get_functiondef('henvalt.deactivate_shopify_connection_on_uninstall(uuid,text,uuid,uuid)'::regprocedure)
