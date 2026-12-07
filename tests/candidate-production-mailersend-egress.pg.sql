@@ -567,5 +567,29 @@ BEGIN
         > position('FOR UPDATE OF t' IN v_definition) THEN
     RAISE EXCEPTION 'ASSERT_SENDER_PROFILE_TENANT_LOCK_MISSING_OR_LATE';
   END IF;
+
+  SELECT pg_get_functiondef('henvalt.configure_mailersend_provider(uuid,text,text,text,text,text)'::regprocedure)
+    INTO v_definition;
+  IF position('lock_tenant_mailersend_egress' IN v_definition) = 0
+     OR position('lock_tenant_mailersend_egress' IN v_definition)
+        > position('pg_advisory_xact_lock' IN v_definition) THEN
+    RAISE EXCEPTION 'ASSERT_MAILERSEND_PROVIDER_TENANT_LOCK_MISSING_OR_LATE';
+  END IF;
+
+  SELECT pg_get_functiondef('henvalt.configure_mailersend_global_provider(uuid,text,text,text,text)'::regprocedure)
+    INTO v_definition;
+  IF position('lock_tenant_mailersend_egress' IN v_definition) = 0
+     OR position('lock_tenant_mailersend_egress' IN v_definition)
+        > position('pg_advisory_xact_lock' IN v_definition) THEN
+    RAISE EXCEPTION 'ASSERT_MAILERSEND_GLOBAL_PROVIDER_TENANT_LOCK_MISSING_OR_LATE';
+  END IF;
+
+  SELECT pg_get_functiondef('henvalt.control_plane_set_billing_status(text,text,text)'::regprocedure)
+    INTO v_definition;
+  IF position('lock_tenant_mailersend_egress' IN v_definition) = 0
+     OR position('lock_tenant_mailersend_egress' IN v_definition)
+        > position('UPDATE henvalt.billing_accounts' IN v_definition) THEN
+    RAISE EXCEPTION 'ASSERT_BILLING_TENANT_LOCK_MISSING_OR_LATE';
+  END IF;
 END;
 $assert$;
