@@ -136,7 +136,7 @@ before(async () => {
     END; $token$;
 
     CREATE FUNCTION henvalt.mark_mailersend_provider_egress_started(
-      p_tenant_id uuid, p_attempt_id uuid
+      p_tenant_id uuid, p_delivery_request_id uuid
     ) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER
     SET search_path = pg_catalog, henvalt, pg_temp AS $mark$
     BEGIN
@@ -165,7 +165,7 @@ before(async () => {
       ) THEN
         RETURN false;
       END IF;
-      RETURN henvalt.mark_mailersend_provider_egress_started(p_tenant_id, p_attempt_id);
+      RETURN henvalt.mark_mailersend_provider_egress_started(p_tenant_id, p_delivery_request_id);
     END; $begin$;
   `);
 
