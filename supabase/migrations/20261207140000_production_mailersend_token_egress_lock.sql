@@ -142,11 +142,13 @@ GRANT EXECUTE ON FUNCTION henvalt.lock_tenant_mailersend_egress(uuid) TO service
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER
   ON TABLE henvalt.billing_accounts,
             henvalt.email_usage_measurements,
-            henvalt.communication_jurisdiction_policies
+            henvalt.communication_jurisdiction_policies,
+            henvalt.session_aliases
   FROM service_role;
 GRANT SELECT ON TABLE henvalt.billing_accounts,
                          henvalt.email_usage_measurements,
-                         henvalt.communication_jurisdiction_policies
+                         henvalt.communication_jurisdiction_policies,
+                         henvalt.session_aliases
   TO service_role;
 
 -- Jurisdiction policy is global (not tenant-scoped). Its row writers take an
