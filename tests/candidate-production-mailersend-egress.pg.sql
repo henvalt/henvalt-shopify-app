@@ -728,5 +728,13 @@ BEGIN
         > position('delete from henvalt.tenants' IN v_definition) THEN
     RAISE EXCEPTION 'ASSERT_SHOP_REDACTION_TENANT_LOCK_MISSING_OR_LATE';
   END IF;
+
+  SELECT pg_get_functiondef('henvalt.recover_stale_interventions(integer)'::regprocedure)
+    INTO v_definition;
+  IF position('lock_customer_communication_identity_set' IN v_definition) = 0
+     OR position('lock_customer_communication_identity_set' IN v_definition)
+        > position('UPDATE henvalt.recovery_interventions ri' IN v_definition) THEN
+    RAISE EXCEPTION 'ASSERT_STALE_INTERVENTION_RECIPIENT_LOCK_MISSING_OR_LATE';
+  END IF;
 END;
 $assert$;
