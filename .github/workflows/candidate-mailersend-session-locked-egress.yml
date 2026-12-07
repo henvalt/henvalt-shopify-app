@@ -25,7 +25,7 @@ jobs:
       - name: Install PostgreSQL driver dependency
         run: npm install --no-save --no-audit --no-fund pg@8.16.3
       - name: Run session-locked egress handler tests
-        run: node --test tests/candidate-mailersend-session-locked-egress.test.mjs
+        run: node --test tests/candidate-mailersend-session-locked-egress.test.mjs tests/candidate-mailersend-egress-integration-contract.test.mjs tests/henvalt-mailersend-delivery-handler.test.mjs
 
   postgres-17-session-lock-races:
     runs-on: ubuntu-latest
