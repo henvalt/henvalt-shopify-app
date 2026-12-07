@@ -134,4 +134,24 @@ if [[ "$suppression_status" -eq 0 ]] || ! grep -q "DELIVERY_COMMUNICATION_NOT_EL
   exit 1
 fi
 
-echo "PASS: consent revoke blocks/stops egress; egress serializes before later revoke; active suppression blocks egress."
+# Case 4: privacy erasure owns the identity lock, removes the customer and
+# suppression, and commits before egress can inspect the recipient.
+{
+  printf '%s\\n' "SELECT henvalt.redact_shopify_customer_data('$tenant', 'shopify-customer-1', '$email');"
+} | "${psql_cmd[@]}" >"$tmpdir/redaction.log" 2>&1 &
+suppression_pid=$!
+wait_for_marker "$tmpdir/redaction.log" "REDACTION_LOCK_HELD"
+
+set +e
+redaction_result=$("${psql_cmd[@]}" -c "SELECT henvalt.mark_mailersend_provider_egress_started('$tenant', '$request');" 2>&1)
+redaction_status=$?
+set -e
+wait "$suppression_pid"
+suppression_pid=""
+if [[ "$redaction_status" -eq 0 ]] || ! grep -q "DELIVERY_CUSTOMER_NOT_FOUND" <<<"$redaction_result"; then
+  echo "Final egress did not reject after serialized customer privacy erasure:" >&2
+  echo "$redaction_result" >&2
+  exit 1
+fi
+
+echo "PASS: consent revoke blocks/stops egress; egress serializes before later revoke; active suppression blocks egress; privacy erasure blocks egress."
