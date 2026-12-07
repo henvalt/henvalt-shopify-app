@@ -9,15 +9,15 @@ const legacyProxy = readFileSync(new URL("../supabase/functions/henvalt-mailerse
 const roleMigration = readFileSync(new URL("../supabase/migrations/20261207160000_mailersend_session_locked_egress_role.sql", import.meta.url), "utf8");
 
 test("both Edge Function lineages delegate provider HTTP to the session-locked worker", () => {
-  assert.match(v2Handler, /MAILERSEND_EGRESS_PROXY_URL/);
-  assert.match(v2Handler, /MAILERSEND_EGRESS_PROXY_SECRET/);
+  assert.match(v2Handler, /egressProxyUrl/);
+  assert.match(v2Handler, /egressProxySecret/);
   assert.match(v2Handler, /mode: "v2"/);
   assert.doesNotMatch(v2Handler, /https:\/\/api\.mailersend\.com\/v1\/email/);
-  assert.match(v2Index, /MAILERSEND_EGRESS_PROXY_URL/);
-  assert.match(v2Index, /MAILERSEND_EGRESS_PROXY_SECRET/);
+  assert.match(v2Index, /egressProxyUrl/);
+  assert.match(v2Index, /egressProxySecret/);
   assert.match(legacyProxy, /mode: "legacy"/);
-  assert.match(legacyProxy, /MAILERSEND_EGRESS_PROXY_URL/);
-  assert.match(legacyProxy, /MAILERSEND_EGRESS_PROXY_SECRET/);
+  assert.match(legacyProxy, /egressProxyUrl/);
+  assert.match(legacyProxy, /egressProxySecret/);
   assert.doesNotMatch(legacyProxy, /https:\/\/api\.mailersend\.com\/v1\/email/);
 });
 
