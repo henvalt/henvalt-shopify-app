@@ -70,7 +70,6 @@ Deno.serve(async (req: Request) => {
     return json(401, { error: "service_role_required" });
   }
 
-  let apiToken = "";
   try {
     const body = await req.json().catch(() => ({}));
 
