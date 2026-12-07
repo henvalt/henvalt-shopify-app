@@ -40,6 +40,12 @@ jobs:
         run: node --test tests/candidate-production-token-egress-lock.test.mjs
       - name: Strict session-locked provider handoff contract
         run: node --test tests/candidate-mailersend-session-egress-handler.test.mjs
+      - name: Check Deno Edge Function entrypoint
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check session-locked Edge Function
+        run: deno check supabase/functions/henvalt-mailersend-delivery/index.ts
       - name: Apply production-shaped candidate fixture
         env:
           PGPASSWORD: postgres
