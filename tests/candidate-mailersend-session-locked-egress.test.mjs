@@ -33,7 +33,11 @@ function makeClientHarness({ fenceAllowed = true, token = TOKEN, recipientChange
         const recipient = recipientChangesAfterLock && identityReads > 1
           ? "new-address@example.invalid"
           : "customer@example.invalid";
-        return { rows: [{ recipient }] };
+        return { rows: [{
+          recipient,
+          customer_id: "44444444-4444-4444-8444-444444444444",
+          customer_email: recipient,
+        }] };
       }
       if (sql.includes("pg_advisory_lock")) return { rows: [{ pg_advisory_lock: "" }] };
       if (sql.includes("get_mailersend_token_for_delivery(")) return { rows: [{ provider_token: token }] };
@@ -104,11 +108,16 @@ test("legacy egress holds the exact recipient session lock from token authorizat
   assert.equal(identityReads.length, 2);
   assert.deepEqual(identityReads[0].params, [TENANT, REQUEST]);
   assert.deepEqual(identityReads[1].params, [TENANT, REQUEST]);
-  const lockIndex = sql.findIndex((c) => c.sql.includes("pg_advisory_lock"));
+  const lockCalls = sql.filter((c) => c.sql.includes("pg_advisory_lock"));
   const tokenIndex = sql.findIndex((c) => c.sql.includes("get_mailersend_token_for_delivery("));
-  const unlockIndex = sql.findIndex((c) => c.sql.includes("pg_advisory_unlock"));
-  assert.ok(lockIndex >= 0 && tokenIndex > lockIndex && unlockIndex > tokenIndex);
-  assert.deepEqual(sql[lockIndex].params, ["henvalt:customer-communication:" + TENANT + ":customer@example.invalid"]);
+  const unlockCalls = sql.filter((c) => c.sql.includes("pg_advisory_unlock"));
+  assert.equal(lockCalls.length, 2);
+  assert.ok(tokenIndex > sql.indexOf(lockCalls[1]));
+  assert.equal(unlockCalls.length, 2);
+  assert.deepEqual(lockCalls.map(c => c.params[0]), [
+    "henvalt:customer-communication-customer:" + TENANT + ":44444444-4444-4444-8444-444444444444",
+    "henvalt:customer-communication:" + TENANT + ":customer@example.invalid",
+  ]);
   assert.deepEqual(events, ["provider"]);
   assert.equal(db.calls.at(-1).kind, "end");
 });
@@ -294,4 +303,34 @@ test("optional Supabase root CA is passed to node-postgres without disabling ver
   const options = db.calls.find((call) => call.kind === "construct").options;
   assert.equal(options.ssl.rejectUnauthorized, true);
   assert.equal(options.ssl.ca, "-----BEGIN CERTIFICATE-----\nsynthetic-root-ca\n-----END CERTIFICATE-----");
+});
+
+test("worker rejects a stale delivery recipient that no longer matches the customer email", async () => {
+  const db = makeClientHarness();
+  db.Client.prototype.query = async function(sql, params = []) {
+    db.calls.push({ kind: "query", sql, params });
+    if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK") return { rows: [] };
+    if (sql.includes("get_mailersend_delivery_recipient_for_egress")) {
+      return { rows: [{
+        recipient: "old@example.invalid",
+        customer_id: "44444444-4444-4444-8444-444444444444",
+        customer_email: "new@example.invalid",
+      }] };
+    }
+    if (sql.includes("pg_advisory_lock") || sql.includes("pg_advisory_unlock")) return { rows: [{}] };
+    throw new Error("unexpected SQL: " + sql);
+  };
+  let providerCalls = 0;
+  const handler = createMailerSendEgressHandler({
+    ClientImpl: db.Client, now: () => NOW,
+    fetchImpl: async () => { providerCalls++; return new Response("unexpected"); },
+  });
+  const res = await handler(await makeRequest(legacyBody()), {
+    DATABASE_URL: "postgresql://egress:pw@aws-0-example.pooler.supabase.com:5432/postgres",
+    EGRESS_PROXY_SECRET: SECRET,
+    RUNTIME_ENV: "test",
+  });
+  assert.equal(res.status, 409);
+  assert.equal(providerCalls, 0);
+  assert.equal(db.calls.some(c => c.kind === "query" && c.sql.includes("pg_advisory_lock")), false);
 });
