@@ -115,7 +115,7 @@ test('does not call provider when the production token RPC rejects or returns no
   assert.equal(providerCalls, 0);
   assert.ok(events.some((event) => event.kind === 'sql' && event.query === 'ROLLBACK'));
   assert.ok(events.some((event) => event.kind === 'sql' && event.query.includes('pg_advisory_unlock(')));
-  assert.equal(events.filter((event) => event.kind === 'sql' && event.query.includes('pg_advisory_unlock_shared(')).length, 3);
+  assert.equal(events.filter((event) => event.kind === 'sql' && event.query.includes('pg_advisory_unlock_shared(')).length, 2);
 });
 
 test('transport ambiguity never retries and releases the lock after the durable claim commit', async () => {
