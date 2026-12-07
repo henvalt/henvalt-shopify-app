@@ -227,6 +227,22 @@ BEGIN
 END;
 $function$;
 
+-- Mirror the provider-interlock migration lineage: the original authorizer is
+-- renamed and the public two-argument RPC becomes a thin wrapper.
+ALTER FUNCTION henvalt.get_mailersend_token_for_delivery(uuid,uuid)
+  RENAME TO get_mailersend_token_for_delivery_legacy_v1;
+
+CREATE OR REPLACE FUNCTION henvalt.get_mailersend_token_for_delivery(
+  p_tenant_id uuid, p_delivery_request_id uuid
+) RETURNS text LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, henvalt, vault, pg_temp AS $wrapper$
+BEGIN
+  RETURN henvalt.get_mailersend_token_for_delivery_legacy_v1(
+    p_tenant_id, p_delivery_request_id
+  );
+END;
+$wrapper$;
+
 \ir ../supabase/migrations/20261207140000_production_mailersend_token_egress_lock.sql
 
 DO $assert$
@@ -236,7 +252,7 @@ DECLARE
   v_customer_lock_pos integer;
   v_update_pos integer;
 BEGIN
-  SELECT pg_get_functiondef('henvalt.get_mailersend_token_for_delivery(uuid,uuid)'::regprocedure)
+  SELECT pg_get_functiondef('henvalt.get_mailersend_token_for_delivery_legacy_v1(uuid,uuid)'::regprocedure)
     INTO v_definition;
   v_lock_pos := position('lock_customer_communication_identity(p_tenant_id, v_recipient_email)' IN v_definition);
   v_customer_lock_pos := position('FOR SHARE OF c' IN v_definition);
