@@ -100,7 +100,7 @@ export function createMailerSendEgressHandler({ ClientImpl = Client, fetchImpl =
         return response(409, { error: "delivery_identity_or_message_mismatch" });
       }
 
-      const lockKey = "henvalt:customer-communication:" + body.tenant_id + ":" + recipient;
+      const lockKey = "henvalt:customer-communication:" + body.tenant_id.toLowerCase() + ":" + recipient;
       await client.query("BEGIN");
       transactionOpen = true;
       await client.query("SELECT pg_advisory_lock(hashtextextended($1, 0))", [lockKey]);
@@ -186,7 +186,7 @@ export function createMailerSendEgressHandler({ ClientImpl = Client, fetchImpl =
       }
       if (locked) {
         try { await client.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [
-          "henvalt:customer-communication:" + body.tenant_id + ":" +
+          "henvalt:customer-communication:" + body.tenant_id.toLowerCase() + ":" +
           String(body.message?.to?.[0]?.email || "").trim().toLowerCase(),
         ]); } catch { /* Closing the session releases every session-level advisory lock. */ }
       }
