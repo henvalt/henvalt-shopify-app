@@ -29,10 +29,41 @@ ALTER ROLE henvalt_mailersend_egress
 GRANT CONNECT ON DATABASE postgres TO henvalt_mailersend_egress;
 GRANT USAGE ON SCHEMA henvalt TO henvalt_mailersend_egress;
 
--- The worker needs only the delivery identity required to derive the same
--- advisory-lock key as consent/suppression/privacy writers.
-GRANT SELECT (id, tenant_id, recipient_reference)
-  ON TABLE henvalt.delivery_requests
+-- Return only the normalized recipient for one exact tenant/request. The
+-- SECURITY DEFINER wrapper avoids granting the worker direct table SELECT,
+-- which could be silently filtered by RLS or broaden its data access.
+CREATE OR REPLACE FUNCTION henvalt.get_mailersend_delivery_recipient_for_egress(
+  p_tenant_id uuid,
+  p_delivery_request_id uuid
+)
+RETURNS text
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, henvalt, pg_temp
+AS $function$
+DECLARE
+  v_recipient text;
+BEGIN
+  IF session_user <> 'henvalt_mailersend_egress' THEN
+    RAISE EXCEPTION 'MAILERSEND_EGRESS_LOGIN_REQUIRED' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT lower(btrim(dr.recipient_reference))
+    INTO v_recipient
+    FROM henvalt.delivery_requests dr
+   WHERE dr.tenant_id = p_tenant_id
+     AND dr.id = p_delivery_request_id;
+
+  RETURN v_recipient;
+END;
+$function$;
+
+ALTER FUNCTION henvalt.get_mailersend_delivery_recipient_for_egress(uuid, uuid)
+  OWNER TO postgres;
+REVOKE ALL ON FUNCTION henvalt.get_mailersend_delivery_recipient_for_egress(uuid, uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION henvalt.get_mailersend_delivery_recipient_for_egress(uuid, uuid)
   TO henvalt_mailersend_egress;
 
 -- Both routines are SECURITY DEFINER authorization boundaries. The worker
