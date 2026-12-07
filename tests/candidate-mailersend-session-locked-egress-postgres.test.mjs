@@ -367,6 +367,7 @@ test("customer consent revocation committed first is observed before provider HT
   await writer.query("SELECT henvalt.lock_customer_communication_customer($1::uuid,$2::uuid)", [TENANT, CUSTOMER]);
   await writer.query("SELECT henvalt.lock_customer_communication_identity($1::uuid,$2::text)", [TENANT, EMAIL]);
   await writer.query("UPDATE henvalt.customers SET email_consent=false WHERE id=$1::uuid", [CUSTOMER]);
+  await writer.query("INSERT INTO henvalt.email_suppressions(tenant_id,email) VALUES ($1::uuid,$2::text)", [TENANT, EMAIL]);
 
   let providerCalls = 0;
   const handler = worker(async () => { providerCalls++; return new Response("unexpected", { status: 202 }); });
