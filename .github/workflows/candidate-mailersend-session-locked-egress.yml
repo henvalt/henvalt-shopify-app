@@ -4,11 +4,14 @@ on:
   pull_request:
     branches:
       - safety/shopify-canonical-lineage-fixture-2026-12-06
+      - candidate/production-mailersend-token-egress-lock-2026-12-07
     paths:
-      - "cloudflare/mailersend-egress-worker.js"
+      - "cloudflare/**"
+      - "supabase/functions/henvalt-mailersend-delivery/**"
       - "supabase/migrations/20261207160000_mailersend_session_locked_egress_role.sql"
-      - "tests/candidate-mailersend-session-locked-egress.test.mjs"
-      - "tests/candidate-mailersend-session-lock-race.sh"
+      - "tests/candidate-mailersend-*"
+      - "tests/henvalt-mailersend-delivery-handler.test.mjs"
+      - "docs/MAILERSEND_SESSION_LOCKED_EGRESS_WORKER.md"
       - ".github/workflows/candidate-mailersend-session-locked-egress.yml"
   push:
     branches:
