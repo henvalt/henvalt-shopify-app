@@ -112,6 +112,28 @@ REVOKE ALL ON FUNCTION henvalt.lock_customer_communication_identity_pair(uuid,te
 REVOKE ALL ON FUNCTION henvalt.lock_customer_communication_identity_pair(uuid,text,text) FROM anon, authenticated;
 GRANT EXECUTE ON FUNCTION henvalt.lock_customer_communication_identity_pair(uuid,text,text) TO service_role;
 
+-- Tenant-level exclusive key for eligibility switches that affect every
+-- recipient (Shopify uninstall, recovery settings and sender profile changes).
+CREATE OR REPLACE FUNCTION henvalt.lock_tenant_mailersend_egress(p_tenant_id uuid)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, henvalt, pg_temp
+AS $function$
+BEGIN
+  IF p_tenant_id IS NULL THEN
+    RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_REQUIRED' USING ERRCODE = '22023';
+  END IF;
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended('henvalt:mailer-send-tenant:' || p_tenant_id::text, 0)
+  );
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION henvalt.lock_tenant_mailersend_egress(uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION henvalt.lock_tenant_mailersend_egress(uuid) FROM anon, authenticated;
+GRANT EXECUTE ON FUNCTION henvalt.lock_tenant_mailersend_egress(uuid) TO service_role;
+
 DO $patch$
 DECLARE
   v_oid regprocedure;
@@ -284,6 +306,116 @@ BEGIN
     E'BEGIN\n  PERFORM henvalt.lock_customer_communication_identity(v_tenant_id, v_allowed_recipient);\n\n  IF lower(btrim(COALESCE(p_recipient,''''))) <> v_allowed_recipient'
   );
   IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_ONE_OFF_REAUTHORIZE_PATCH_FAILED'; END IF;
+  EXECUTE v_patched;
+
+  -- Direct suppression RPC: acquire recipient identity before opportunity,
+  -- delivery, intervention and sequence mutations.
+  v_oid := to_regprocedure('henvalt.suppress_customer_recovery(uuid,uuid,text)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_SUPPRESS_CUSTOMER_RPC_MISSING'; END IF;
+  v_definition := pg_get_functiondef(v_oid);
+  v_patched := replace(v_definition,
+    '  v_rejected_deliveries integer := 0;',
+    '  v_rejected_deliveries integer := 0;\n  v_recipient_email text;');
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_SUPPRESS_CUSTOMER_DECLARE_PATCH_FAILED'; END IF;
+  v_definition := v_patched;
+  v_patched := replace(v_definition,
+    '  UPDATE henvalt.opportunities o',
+    E'  SELECT lower(c.email) INTO v_recipient_email\n    FROM henvalt.customers c\n   WHERE c.id = p_customer_id AND c.tenant_id = p_tenant_id;\n  PERFORM henvalt.lock_customer_communication_identity(p_tenant_id, v_recipient_email);\n\n  UPDATE henvalt.opportunities o');
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_SUPPRESS_CUSTOMER_LOCK_PATCH_FAILED'; END IF;
+  EXECUTE v_patched;
+
+  -- Eligibility status changes can invalidate a currently queued delivery.
+  v_oid := to_regprocedure('henvalt.apply_eligibility(uuid,henvalt.opportunity_status)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_APPLY_ELIGIBILITY_RPC_MISSING'; END IF;
+  v_definition := pg_get_functiondef(v_oid);
+  v_patched := replace(v_definition,
+    '  v_updated integer;',
+    '  v_updated integer;\n  v_tenant_id uuid;\n  v_recipient_email text;');
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_APPLY_ELIGIBILITY_DECLARE_PATCH_FAILED'; END IF;
+  v_definition := v_patched;
+  v_patched := replace(v_definition,
+    '  UPDATE henvalt.opportunities',
+    E'  SELECT o.tenant_id, c.email INTO v_tenant_id, v_recipient_email\n    FROM henvalt.opportunities o\n    LEFT JOIN henvalt.customers c ON c.id = o.customer_id AND c.tenant_id = o.tenant_id\n   WHERE o.id = p_opportunity_id;\n  IF v_tenant_id IS NOT NULL THEN\n    PERFORM henvalt.lock_customer_communication_identity(v_tenant_id, v_recipient_email);\n  END IF;\n\n  UPDATE henvalt.opportunities');
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_APPLY_ELIGIBILITY_LOCK_PATCH_FAILED'; END IF;
+  EXECUTE v_patched;
+
+  -- Order projection can make an opportunity ineligible. Lock both the new
+  -- order email and the previous order customer's email before insert/update.
+  v_oid := to_regprocedure('henvalt.project_order_from_event(uuid)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_ORDER_PROJECTION_RPC_MISSING'; END IF;
+  v_definition := pg_get_functiondef(v_oid);
+  v_patched := replace(v_definition,
+    '  v_existing uuid;',
+    '  v_existing uuid;\n  v_existing_email text;');
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_ORDER_PROJECTION_DECLARE_PATCH_FAILED'; END IF;
+  v_definition := v_patched;
+  v_patched := replace(v_definition,
+    E'  IF v_existing IS NOT NULL THEN\n    UPDATE henvalt.orders',
+    E'  SELECT lower(c.email) INTO v_existing_email\n    FROM henvalt.orders o\n    LEFT JOIN henvalt.customers c ON c.id = o.customer_id AND c.tenant_id = o.tenant_id\n   WHERE o.id = v_existing AND o.tenant_id = v_tenant_id;\n  PERFORM henvalt.lock_customer_communication_identity_pair(v_tenant_id, v_email, v_existing_email);\n\n  IF v_existing IS NOT NULL THEN\n    UPDATE henvalt.orders');
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_ORDER_PROJECTION_LOCK_PATCH_FAILED'; END IF;
+  EXECUTE v_patched;
+
+  -- Paid/confirmed order attribution stops active recovery. Serialize the
+  -- customer before the sequence/intervention cancellation writes.
+  v_oid := to_regprocedure('henvalt.stop_recovery_after_order(uuid)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_STOP_RECOVERY_RPC_MISSING'; END IF;
+  v_definition := pg_get_functiondef(v_oid);
+  v_patched := replace(v_definition,
+    '  v_should_mark_recovered boolean := false;',
+    '  v_should_mark_recovered boolean := false;\n  v_recipient_email text;');
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_STOP_RECOVERY_DECLARE_PATCH_FAILED'; END IF;
+  v_definition := v_patched;
+  v_patched := replace(v_definition,
+    E'  IF v_order_id IS NULL THEN\n    RETURN false;\n  END IF;',
+    E'  IF v_order_id IS NULL THEN\n    RETURN false;\n  END IF;\n\n  SELECT lower(c.email) INTO v_recipient_email\n    FROM henvalt.orders o\n    JOIN henvalt.customers c ON c.id = o.customer_id AND c.tenant_id = o.tenant_id\n   WHERE o.id = v_order_id AND o.tenant_id = v_tenant_id;\n  PERFORM henvalt.lock_customer_communication_identity(v_tenant_id, v_recipient_email);');
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_STOP_RECOVERY_LOCK_PATCH_FAILED'; END IF;
+  EXECUTE v_patched;
+
+  -- Deferred payment reconciliation can attach an order to a checkout and
+  -- thereby suppress checkout recovery. Lock the recipient before that update.
+  v_oid := to_regprocedure('henvalt.reconcile_deferred_payment_webhooks(integer)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_DEFERRED_PAYMENT_RPC_MISSING'; END IF;
+  v_definition := pg_get_functiondef(v_oid);
+  v_patched := replace(v_definition,
+    '      IF v_order.checkout_id IS NOT NULL THEN',
+    E'      PERFORM henvalt.lock_customer_communication_identity(v_event.tenant_id, v_order.email);\n\n      IF v_order.checkout_id IS NOT NULL THEN');
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_DEFERRED_PAYMENT_LOCK_PATCH_FAILED'; END IF;
+  EXECUTE v_patched;
+
+  -- Tenant-wide controls use an exclusive tenant key. The sender takes a shared
+  -- session lock on this key while it performs the provider handoff.
+  v_oid := to_regprocedure('henvalt.deactivate_shopify_connection_on_uninstall(uuid,text,uuid,uuid)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_UNINSTALL_RPC_MISSING'; END IF;
+  v_definition := pg_get_functiondef(v_oid);
+  v_patched := replace(v_definition,
+    E'  update henvalt.shopify_connections',
+    E'  PERFORM henvalt.lock_tenant_mailersend_egress(p_tenant_id);\n\n  update henvalt.shopify_connections');
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_UNINSTALL_PATCH_FAILED'; END IF;
+  EXECUTE v_patched;
+
+  v_oid := to_regprocedure('henvalt.control_plane_update_app_preferences(text,text,jsonb)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_PREFERENCES_RPC_MISSING'; END IF;
+  v_definition := pg_get_functiondef(v_oid);
+  v_patched := replace(v_definition,
+    E'  select * into v_tenant from henvalt.tenants where id = v_conn.tenant_id and status = ''ACTIVE'' for update;',
+    E'  PERFORM henvalt.lock_tenant_mailersend_egress(v_conn.tenant_id);\n  select * into v_tenant from henvalt.tenants where id = v_conn.tenant_id and status = ''ACTIVE'' for update;');
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_PREFERENCES_PATCH_FAILED'; END IF;
+  EXECUTE v_patched;
+
+  -- Sender-profile mutation currently locks the tenant row. Resolve its id
+  -- without a row lock, acquire the tenant key, then take the original row lock.
+  v_oid := to_regprocedure('henvalt.control_plane_update_sender_profile(text,jsonb)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_SENDER_PROFILE_RPC_MISSING'; END IF;
+  v_definition := pg_get_functiondef(v_oid);
+  v_patched := replace(v_definition,
+    '  v_tenant henvalt.tenants%ROWTYPE;',
+    '  v_tenant henvalt.tenants%ROWTYPE;\n  v_tenant_id uuid;');
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_SENDER_PROFILE_DECLARE_PATCH_FAILED'; END IF;
+  v_definition := v_patched;
+  v_patched := replace(v_definition,
+    E'  SELECT t.* INTO v_tenant\n  FROM henvalt.shopify_connections sc JOIN henvalt.tenants t ON t.id=sc.tenant_id\n  WHERE lower(sc.shop_domain)=v_shop AND sc.active IS TRUE AND t.status=''ACTIVE''\n  FOR UPDATE OF t;',
+    E'  SELECT t.id INTO v_tenant_id\n  FROM henvalt.shopify_connections sc JOIN henvalt.tenants t ON t.id=sc.tenant_id\n  WHERE lower(sc.shop_domain)=v_shop AND sc.active IS TRUE AND t.status=''ACTIVE'';\n  IF v_tenant_id IS NULL THEN RETURN jsonb_build_object(''updated'',false,''reason'',''active_shop_connection_not_found''); END IF;\n  PERFORM henvalt.lock_tenant_mailersend_egress(v_tenant_id);\n\n  SELECT t.* INTO v_tenant\n  FROM henvalt.shopify_connections sc JOIN henvalt.tenants t ON t.id=sc.tenant_id\n  WHERE lower(sc.shop_domain)=v_shop AND sc.active IS TRUE AND t.status=''ACTIVE''\n  FOR UPDATE OF t;');
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_SENDER_PROFILE_PATCH_FAILED'; END IF;
   EXECUTE v_patched;
 END;
 $patch$;
