@@ -104,34 +104,53 @@ export function createMailerSendEgressHandler({ ClientImpl = Client, fetchImpl =
       statement_timeout: 5_000,
       application_name: "henvalt-mailersend-egress-session-lock",
     });
-    let locked = false;
+    let lockedCustomer = false;
+    let lockedIdentity = false;
+    let customerLockKey = "";
+    let identityLockKey = "";
     let transactionOpen = false;
     let providerToken = "";
     try {
       await client.connect();
       const identityResult = await client.query(
-        "SELECT henvalt_egress.get_mailersend_delivery_recipient_for_egress($1::uuid, $2::uuid) AS recipient",
+        "SELECT * FROM henvalt_egress.get_mailersend_delivery_recipient_for_egress($1::uuid, $2::uuid)",
         [body.tenant_id, body.delivery_request_id],
       );
-      const recipient = identityResult.rows?.[0]?.recipient;
-      if (typeof recipient !== "string" || !EMAIL_RE.test(recipient) || !validMessage(body.message, recipient)) {
-        return response(409, { error: "delivery_identity_or_message_mismatch" });
+      const initialIdentity = identityResult.rows?.[0];
+      const recipient = initialIdentity?.recipient;
+      const customerId = initialIdentity?.customer_id;
+      const customerEmail = initialIdentity?.customer_email;
+      if (
+        typeof recipient !== "string" || !EMAIL_RE.test(recipient) ||
+        typeof customerEmail !== "string" || customerEmail !== recipient ||
+        typeof customerId !== "string" || !UUID_RE.test(customerId) ||
+        !validMessage(body.message, recipient)
+      ) {
+        return response(409, { error: "delivery_identity_or_message_mismatch", stage: "pre_provider" });
       }
 
-      const lockKey = "henvalt:customer-communication:" + body.tenant_id.toLowerCase() + ":" + recipient;
+      customerLockKey = "henvalt:customer-communication-customer:" + body.tenant_id.toLowerCase() + ":" + customerId.toLowerCase();
+      identityLockKey = "henvalt:customer-communication:" + body.tenant_id.toLowerCase() + ":" + recipient;
       await client.query("BEGIN");
       transactionOpen = true;
-      await client.query("SELECT pg_advisory_lock(hashtextextended($1, 0))", [lockKey]);
-      locked = true;
+      // Global lock order: customer identity first, then normalized email.
+      await client.query("SELECT pg_advisory_lock(hashtextextended($1, 0))", [customerLockKey]);
+      lockedCustomer = true;
+      await client.query("SELECT pg_advisory_lock(hashtextextended($1, 0))", [identityLockKey]);
+      lockedIdentity = true;
 
-      // Re-read after acquiring the lock. If the identity changed between the
-      // initial lookup and lock acquisition, fail closed instead of sending to
-      // an address that is no longer the delivery request's current recipient.
+      // Re-read both identities under both locks. A customer email change or
+      // delivery-request reassignment before lock acquisition must fail closed.
       const lockedIdentityResult = await client.query(
-        "SELECT henvalt_egress.get_mailersend_delivery_recipient_for_egress($1::uuid, $2::uuid) AS recipient",
+        "SELECT * FROM henvalt_egress.get_mailersend_delivery_recipient_for_egress($1::uuid, $2::uuid)",
         [body.tenant_id, body.delivery_request_id],
       );
-      if (lockedIdentityResult.rows?.[0]?.recipient !== recipient) {
+      const lockedRow = lockedIdentityResult.rows?.[0];
+      if (
+        lockedRow?.recipient !== recipient ||
+        lockedRow?.customer_id !== customerId ||
+        lockedRow?.customer_email !== customerEmail
+      ) {
         return response(409, { error: "delivery_recipient_changed_before_egress", stage: "pre_provider" });
       }
 
@@ -203,11 +222,13 @@ export function createMailerSendEgressHandler({ ClientImpl = Client, fetchImpl =
       if (transactionOpen) {
         try { await client.query("ROLLBACK"); } catch { /* Closing the session releases transaction and session locks. */ }
       }
-      if (locked) {
-        try { await client.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [
-          "henvalt:customer-communication:" + body.tenant_id.toLowerCase() + ":" +
-          String(body.message?.to?.[0]?.email || "").trim().toLowerCase(),
-        ]); } catch { /* Closing the session releases every session-level advisory lock. */ }
+      if (lockedIdentity && identityLockKey) {
+        try { await client.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [identityLockKey]); }
+        catch { /* Closing the session releases every session-level advisory lock. */ }
+      }
+      if (lockedCustomer && customerLockKey) {
+        try { await client.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [customerLockKey]); }
+        catch { /* Closing the session releases every session-level advisory lock. */ }
       }
       try { await client.end(); } catch { /* Closing the socket is the final lock-release guarantee. */ }
     }
