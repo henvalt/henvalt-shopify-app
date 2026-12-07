@@ -260,6 +260,31 @@ BEGIN
   );
   IF v_patched = v_definition THEN RAISE EXCEPTION 'PRODUCTION_MAILERSEND_TOKEN_IDENTITY_RECHECK_PATCH_FAILED'; END IF;
   EXECUTE v_patched;
+
+  -- The allowlisted one-off test retry can reset provider_claimed_at. It must
+  -- serialize on the same recipient key so it cannot reopen a claimed request
+  -- while a session-locked provider handoff is in flight.
+  v_oid := to_regprocedure('henvalt.prepare_one_off_test_delivery(uuid,text)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_ONE_OFF_PREPARE_RPC_MISSING'; END IF;
+  v_definition := pg_get_functiondef(v_oid);
+  v_patched := replace(
+    v_definition,
+    E'BEGIN\n  IF p_opportunity_id IS DISTINCT FROM v_allowed_opportunity_id',
+    E'BEGIN\n  PERFORM henvalt.lock_customer_communication_identity(v_tenant_id, v_allowed_recipient);\n\n  IF p_opportunity_id IS DISTINCT FROM v_allowed_opportunity_id'
+  );
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_ONE_OFF_PREPARE_PATCH_FAILED'; END IF;
+  EXECUTE v_patched;
+
+  v_oid := to_regprocedure('henvalt.reauthorize_one_off_test_delivery(uuid,text)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_ONE_OFF_REAUTHORIZE_RPC_MISSING'; END IF;
+  v_definition := pg_get_functiondef(v_oid);
+  v_patched := replace(
+    v_definition,
+    E'BEGIN\n  IF lower(btrim(COALESCE(p_recipient,''''))) <> v_allowed_recipient',
+    E'BEGIN\n  PERFORM henvalt.lock_customer_communication_identity(v_tenant_id, v_allowed_recipient);\n\n  IF lower(btrim(COALESCE(p_recipient,''''))) <> v_allowed_recipient'
+  );
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_ONE_OFF_REAUTHORIZE_PATCH_FAILED'; END IF;
+  EXECUTE v_patched;
 END;
 $patch$;
 
