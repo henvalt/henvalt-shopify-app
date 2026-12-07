@@ -25,8 +25,8 @@ function createDb({ token = 'x'.repeat(40) } = {}) {
       if (normalized.includes('FROM henvalt.delivery_requests')) {
         return { rows: [{ recipient }] };
       }
-      if (normalized.includes('pg_advisory_lock(')) return { rows: [{ locked: null }] };
-      if (normalized.includes('pg_advisory_unlock(')) return { rows: [{ unlocked: true }] };
+      if (normalized.includes('pg_advisory_lock_shared(') || normalized.includes('pg_advisory_lock(')) return { rows: [{ locked: null }] };
+      if (normalized.includes('pg_advisory_unlock_shared(') || normalized.includes('pg_advisory_unlock(')) return { rows: [{ unlocked: true }] };
       if (normalized === 'BEGIN' || normalized === 'COMMIT' || normalized === 'ROLLBACK') {
         return { rows: [] };
       }
@@ -68,13 +68,17 @@ test('holds the session advisory lock across committed claim and provider HTTP h
   assert.equal(response.status, 202);
   assert.equal(providerCalls, 1);
   const kinds = events.map((event) => event.kind === 'sql'
-    ? (event.query.startsWith('SELECT pg_advisory_lock') ? 'lock'
-      : event.query.startsWith('SELECT pg_advisory_unlock') ? 'unlock'
+    ? (event.query.startsWith('SELECT pg_advisory_lock_shared') ? 'tenant-lock'
+      : event.query.startsWith('SELECT pg_advisory_lock') ? 'recipient-lock'
+      : event.query.startsWith('SELECT pg_advisory_unlock_shared') ? 'tenant-unlock'
+      : event.query.startsWith('SELECT pg_advisory_unlock') ? 'recipient-unlock'
       : event.query)
     : event.kind);
-  assert.ok(kinds.indexOf('lock') < kinds.indexOf('BEGIN'));
+  assert.ok(kinds.indexOf('tenant-lock') < kinds.indexOf('recipient-lock'));
+  assert.ok(kinds.indexOf('recipient-lock') < kinds.indexOf('BEGIN'));
   assert.ok(kinds.indexOf('COMMIT') < kinds.indexOf('provider'));
-  assert.ok(kinds.indexOf('provider') < kinds.indexOf('unlock'));
+  assert.ok(kinds.indexOf('provider') < kinds.indexOf('recipient-unlock'));
+  assert.ok(kinds.indexOf('recipient-unlock') < kinds.indexOf('tenant-unlock'));
   assert.equal(kinds.at(-1), 'release');
 });
 
@@ -107,6 +111,7 @@ test('does not call provider when the production token RPC rejects or returns no
   assert.equal(providerCalls, 0);
   assert.ok(events.some((event) => event.kind === 'sql' && event.query === 'ROLLBACK'));
   assert.ok(events.some((event) => event.kind === 'sql' && event.query.includes('pg_advisory_unlock(')));
+  assert.ok(events.some((event) => event.kind === 'sql' && event.query.includes('pg_advisory_unlock_shared(')));
 });
 
 test('transport ambiguity never retries and releases the lock after the durable claim commit', async () => {
@@ -138,6 +143,9 @@ test('implementation uses the shared tenant-recipient lock key and bounded provi
     'utf8',
   );
   assert.ok(handler.includes('henvalt:customer-communication:'));
+  assert.ok(handler.includes('henvalt:mailer-send-tenant:'));
+  assert.ok(handler.includes('pg_advisory_lock_shared('));
+  assert.ok(handler.includes('pg_advisory_unlock_shared('));
   assert.ok(handler.includes('pg_advisory_lock('));
   assert.ok(handler.includes('pg_advisory_unlock('));
   assert.ok(handler.includes('AbortSignal.timeout(providerTimeoutMs)'));
