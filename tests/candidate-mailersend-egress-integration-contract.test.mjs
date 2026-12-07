@@ -22,6 +22,17 @@ function sourceFiles(directory) {
   });
 }
 
+test("Cloudflare Worker project uses the Cloudflare CLI config and pinned local build tools", () => {
+  const config = readFileSync(new URL("../cloudflare/cloudflare.config.ts", import.meta.url), "utf8");
+  const pkg = JSON.parse(readFileSync(new URL("../cloudflare/package.json", import.meta.url), "utf8"));
+  assert.match(config, /defineConfig/);
+  assert.match(config, /compatibilityFlags: \["nodejs_compat"\]/);
+  assert.match(config, /observability:/);
+  assert.equal(pkg.dependencies.pg, "8.16.3");
+  assert.equal(pkg.devDependencies.cf, "1.0.0-rc.1");
+  assert.equal(pkg.devDependencies.wrangler, "4.163.0");
+});
+
 test("only the session-locked worker contains the MailerSend email POST endpoint", () => {
   const roots = ["cloudflare", "supabase/functions", "supabase/migrations", "n8n"];
   const matches = roots.flatMap((root) => sourceFiles(root)).filter((path) => {
