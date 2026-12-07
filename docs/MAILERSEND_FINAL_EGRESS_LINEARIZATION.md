@@ -77,6 +77,10 @@ A strict physical-egress guarantee is stronger than a PostgREST RPC can provide.
 
 Provider-side cancellation or a provider-supported idempotent send lease could offer another route, but must be verified against actual MailerSend capabilities before relying on it.
 
+## V2 route boundary
+
+The strict session-lock Edge Function in this candidate is specifically the production v1 legacy token-returning path. The separate v2 handler/RPC path still has a transaction-scoped final-egress lock that releases when its RPC commits; it does not hold a PostgreSQL session lock through the provider HTTP request. Do not route production delivery to the v2 path or retire legacy callers until an equivalent v2 session-lock handoff is implemented and the active n8n graph is verified.
+
 ## Required acceptance tests before any cutover
 
 1. Prove the deployed baseline hash and active production version; do not deploy the repository refactor merely because it exists.
