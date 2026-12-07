@@ -888,5 +888,29 @@ BEGIN
         > position('UPDATE henvalt.recovery_interventions ri' IN v_definition) THEN
     RAISE EXCEPTION 'ASSERT_STALE_INTERVENTION_RECIPIENT_LOCK_MISSING_OR_LATE';
   END IF;
+
+  SELECT pg_get_functiondef('henvalt.upsert_checkout(uuid,text,uuid,text,text,text,numeric,character,text,jsonb)'::regprocedure)
+    INTO v_definition;
+  IF position('lock_tenant_mailersend_egress' IN v_definition) = 0
+     OR position('lock_tenant_mailersend_egress' IN v_definition)
+        > position('INSERT INTO henvalt.checkouts' IN v_definition) THEN
+    RAISE EXCEPTION 'ASSERT_CHECKOUT_UPSERT_TENANT_LOCK_MISSING_OR_LATE';
+  END IF;
+
+  SELECT pg_get_functiondef('henvalt.bind_session_alias(uuid,text,text)'::regprocedure)
+    INTO v_definition;
+  IF position('lock_tenant_mailersend_egress' IN v_definition) = 0
+     OR position('lock_tenant_mailersend_egress' IN v_definition)
+        > position('insert into henvalt.sessions' IN v_definition) THEN
+    RAISE EXCEPTION 'ASSERT_SESSION_ALIAS_TENANT_LOCK_MISSING_OR_LATE';
+  END IF;
+
+  SELECT pg_get_functiondef('henvalt.upsert_canonical_event(uuid,uuid,text,henvalt.event_class,text,text,text,text,text,text,timestamp with time zone,numeric,character,jsonb,jsonb,text,uuid)'::regprocedure)
+    INTO v_definition;
+  IF position('lock_tenant_mailersend_egress' IN v_definition) = 0
+     OR position('lock_tenant_mailersend_egress' IN v_definition)
+        > position('INSERT INTO henvalt.canonical_events' IN v_definition) THEN
+    RAISE EXCEPTION 'ASSERT_PIXEL_EVENT_TENANT_LOCK_MISSING_OR_LATE';
+  END IF;
 END;
 $assert$;
