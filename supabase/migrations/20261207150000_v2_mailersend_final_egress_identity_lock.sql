@@ -1,8 +1,8 @@
 -- Candidate-only v2 final egress serialization.
 -- Acquire the same tenant + normalized recipient transaction lock used by
 -- consent, suppression, unsubscribe and privacy writers BEFORE parent/request
--- row locks. The recipient_reference is the immutable address targeted by this
--- delivery; customer email mutation writers lock both old and new addresses.
+-- row locks. The recipient_reference is the address targeted by this delivery;
+-- customer email mutation writers lock both old and new addresses.
 --
 -- This creates a linearized database authorization boundary only. The xact
 -- lock is released when this RPC commits, before the Edge Function's HTTP POST.
