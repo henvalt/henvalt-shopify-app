@@ -65,8 +65,11 @@ test("both Edge Function lineages delegate provider HTTP to the session-locked w
   assert.equal(v2StagingHandler, v2Handler, "v2 staging handler must match the reviewed handler");
 });
 
-test("worker uses a session-level lock with the exact existing tenant-recipient key", () => {
+test("worker holds customer and recipient session locks in the shared global order", () => {
   assert.match(worker, /pg_advisory_lock\(hashtextextended\(\$1, 0\)\)/);
+  const customerLockCall = worker.indexOf("[customerLockKey]");
+  const recipientLockCall = worker.indexOf("[identityLockKey]");
+  assert.ok(customerLockCall >= 0 && recipientLockCall > customerLockCall);
   assert.match(worker, /pg_advisory_unlock\(hashtextextended\(\$1, 0\)\)/);
   assert.match(worker, /henvalt:customer-communication-customer:/);
   assert.match(worker, /henvalt:customer-communication:/);
