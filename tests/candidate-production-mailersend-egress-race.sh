@@ -247,3 +247,50 @@ grep -q "TENANT_SETTINGS_WRITER_ACQUIRED" "$tmpdir/tenant-settings-after.log"
 echo "PASS: tenant-wide eligibility writers serialize against the in-flight provider handoff."
 
 
+# 7. Jurisdiction policies are global, not tenant-scoped. The BEFORE trigger
+# takes the exclusive global key; the strict sender holds its shared session
+# lock across provider handoff, so a policy change cannot commit in that window.
+"${psql_cmd[@]}" -c "
+UPDATE henvalt.customers SET email_consent=true WHERE id='$customer';
+DELETE FROM henvalt.email_suppressions WHERE tenant_id='$tenant';
+UPDATE henvalt.delivery_requests
+   SET status='UNKNOWN', provider_claimed_at=NULL
+ WHERE id='$request' AND tenant_id='$tenant';
+"
+
+{
+  printf '%s\\n' "SELECT pg_advisory_lock_shared(hashtextextended('henvalt:communication-jurisdiction-policy', 0));"
+  printf "SELECT pg_advisory_lock_shared(hashtextextended('henvalt:mailer-send-tenant:%s', 0));\\n" "$tenant"
+  printf "SELECT pg_advisory_lock(hashtextextended('henvalt:customer-communication:%s:%s', 0));\\n" "$tenant" "$email"
+  printf '%s\\n' "BEGIN;"
+  printf "SELECT henvalt.get_mailersend_token_for_delivery('%s', '%s');\\n" "$tenant" "$request"
+  printf '%s\\n' "COMMIT;"
+  printf '%s\\n' "SELECT 'GLOBAL_POLICY_EGRESS_LOCK_HELD';"
+  printf '%s\\n' "SELECT pg_sleep(1.5);"
+  printf "SELECT pg_advisory_unlock(hashtextextended('henvalt:customer-communication:%s:%s', 0));\\n" "$tenant" "$email"
+  printf "SELECT pg_advisory_unlock_shared(hashtextextended('henvalt:mailer-send-tenant:%s', 0));\\n" "$tenant"
+  printf '%s\\n' "SELECT pg_advisory_unlock_shared(hashtextextended('henvalt:communication-jurisdiction-policy', 0));"
+} | "${psql_cmd[@]}" >"$tmpdir/global-policy-egress-first.log" 2>&1 &
+egress_pid=$!
+wait_for_marker "$tmpdir/global-policy-egress-first.log" "GLOBAL_POLICY_EGRESS_LOCK_HELD"
+
+{
+  printf '%s\\n' "BEGIN;"
+  printf '%s\\n' "UPDATE henvalt.communication_jurisdiction_policies SET enabled=false WHERE country_code='US';"
+  printf '%s\\n' "SELECT 'GLOBAL_POLICY_WRITER_ACQUIRED';"
+  printf '%s\\n' "COMMIT;"
+} | "${psql_cmd[@]}" >"$tmpdir/global-policy-writer-after.log" 2>&1 &
+writer_pid=$!
+sleep 0.25
+if grep -q "GLOBAL_POLICY_WRITER_ACQUIRED" "$tmpdir/global-policy-writer-after.log" 2>/dev/null; then
+  echo "Jurisdiction policy writer crossed the in-flight MailerSend handoff" >&2
+  cat "$tmpdir/global-policy-writer-after.log" >&2
+  exit 1
+fi
+wait "$egress_pid"
+egress_pid=""
+wait "$writer_pid"
+writer_pid=""
+grep -q "GLOBAL_POLICY_WRITER_ACQUIRED" "$tmpdir/global-policy-writer-after.log"
+
+echo "PASS: global jurisdiction-policy writers serialize against the in-flight provider handoff."
