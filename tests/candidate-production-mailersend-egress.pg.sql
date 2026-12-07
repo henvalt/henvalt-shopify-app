@@ -44,6 +44,8 @@ CREATE TABLE henvalt.communication_jurisdiction_policies (
   policy_profile text,
   enabled boolean
 );
+INSERT INTO henvalt.communication_jurisdiction_policies(country_code,policy_profile,enabled)
+VALUES('US','DEFAULT',true);
 GRANT SELECT, INSERT, UPDATE, DELETE ON henvalt.billing_accounts TO service_role;
 GRANT SELECT, INSERT, UPDATE, DELETE ON henvalt.email_usage_measurements TO service_role;
 GRANT SELECT, INSERT, UPDATE, DELETE ON henvalt.communication_jurisdiction_policies TO service_role;
@@ -564,6 +566,19 @@ BEGIN
      OR has_table_privilege('service_role','henvalt.communication_jurisdiction_policies','DELETE')
      OR NOT has_table_privilege('service_role','henvalt.communication_jurisdiction_policies','SELECT') THEN
     RAISE EXCEPTION 'ASSERT_JURISDICTION_POLICY_DIRECT_DML_NOT_REVOKED';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_trigger
+     WHERE tgrelid='henvalt.communication_jurisdiction_policies'::regclass
+       AND tgname='communication_jurisdiction_policy_egress_lock'
+       AND NOT tgisinternal
+  ) THEN
+    RAISE EXCEPTION 'ASSERT_GLOBAL_JURISDICTION_POLICY_TRIGGER_MISSING';
+  END IF;
+  IF position('henvalt:communication-jurisdiction-policy' IN
+       pg_get_functiondef('henvalt.guard_communication_jurisdiction_policy_egress()'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION 'ASSERT_GLOBAL_JURISDICTION_POLICY_LOCK_KEY_MISSING';
   END IF;
 
   SELECT pg_get_functiondef('henvalt.get_mailersend_token_for_delivery(uuid,uuid)'::regprocedure)
