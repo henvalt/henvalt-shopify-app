@@ -505,6 +505,20 @@ BEGIN
 END;
 $function$;
 
+
+CREATE OR REPLACE FUNCTION henvalt.recover_stale_interventions(p_stale_after_seconds integer DEFAULT 900)
+RETURNS integer LANGUAGE plpgsql AS $function$
+DECLARE
+  v_count integer;
+BEGIN
+  UPDATE henvalt.recovery_interventions ri
+     SET status='READY', updated_at=now()
+   WHERE ri.status='SENDING';
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  RETURN v_count;
+END;
+$function$;
+
 \ir ../supabase/migrations/20261207140000_production_mailersend_token_egress_lock.sql
 
 DO $assert$
