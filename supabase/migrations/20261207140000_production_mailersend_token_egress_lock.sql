@@ -149,6 +149,36 @@ GRANT SELECT ON TABLE henvalt.billing_accounts,
                          henvalt.communication_jurisdiction_policies
   TO service_role;
 
+-- Jurisdiction policy is global (not tenant-scoped). Its row writers take an
+-- exclusive global transaction lock; the sender holds the matching shared
+-- session lock while the provider handoff is in flight.
+CREATE OR REPLACE FUNCTION henvalt.guard_communication_jurisdiction_policy_egress()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, henvalt, pg_temp
+AS $function$
+BEGIN
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended('henvalt:communication-jurisdiction-policy', 0)
+  );
+  IF TG_OP = 'DELETE' THEN
+    RETURN OLD;
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION henvalt.guard_communication_jurisdiction_policy_egress() FROM PUBLIC;
+REVOKE ALL ON FUNCTION henvalt.guard_communication_jurisdiction_policy_egress() FROM anon, authenticated;
+
+DROP TRIGGER IF EXISTS communication_jurisdiction_policy_egress_lock
+  ON henvalt.communication_jurisdiction_policies;
+CREATE TRIGGER communication_jurisdiction_policy_egress_lock
+BEFORE INSERT OR UPDATE OR DELETE ON henvalt.communication_jurisdiction_policies
+FOR EACH ROW
+EXECUTE FUNCTION henvalt.guard_communication_jurisdiction_policy_egress();
+
 DO $patch$
 DECLARE
   v_oid regprocedure;
