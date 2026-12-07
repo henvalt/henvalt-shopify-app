@@ -135,21 +135,48 @@ REVOKE ALL ON FUNCTION henvalt.lock_tenant_mailersend_egress(uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION henvalt.lock_tenant_mailersend_egress(uuid) FROM anon, authenticated;
 GRANT EXECUTE ON FUNCTION henvalt.lock_tenant_mailersend_egress(uuid) TO service_role;
 
--- Direct service-role table writes bypass the advisory-locking control-plane
--- RPCs and can change send eligibility/limits while an egress session is active.
--- Keep read access but route these mutations through SECURITY DEFINER RPCs or
--- controlled migrations.
-REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER
-  ON TABLE henvalt.billing_accounts,
-            henvalt.email_usage_measurements,
-            henvalt.communication_jurisdiction_policies,
-            henvalt.session_aliases
-  FROM service_role;
-GRANT SELECT ON TABLE henvalt.billing_accounts,
-                         henvalt.email_usage_measurements,
-                         henvalt.communication_jurisdiction_policies,
-                         henvalt.session_aliases
-  TO service_role;
+-- Preserve existing service-role table access, but make direct writes participate
+-- in the same tenant lock. This avoids breaking existing callers while closing
+-- the advisory-lock bypass at the table boundary.
+CREATE OR REPLACE FUNCTION henvalt.guard_tenant_mailersend_egress()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, henvalt, pg_temp
+AS $function$
+DECLARE
+  v_tenant_id uuid;
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    v_tenant_id := OLD.tenant_id;
+  ELSE
+    v_tenant_id := NEW.tenant_id;
+  END IF;
+  PERFORM henvalt.lock_tenant_mailersend_egress(v_tenant_id);
+  IF TG_OP = 'DELETE' THEN
+    RETURN OLD;
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION henvalt.guard_tenant_mailersend_egress() FROM PUBLIC;
+REVOKE ALL ON FUNCTION henvalt.guard_tenant_mailersend_egress() FROM anon, authenticated;
+
+DROP TRIGGER IF EXISTS billing_accounts_mailersend_egress_lock ON henvalt.billing_accounts;
+CREATE TRIGGER billing_accounts_mailersend_egress_lock
+BEFORE INSERT OR UPDATE OR DELETE ON henvalt.billing_accounts
+FOR EACH ROW EXECUTE FUNCTION henvalt.guard_tenant_mailersend_egress();
+
+DROP TRIGGER IF EXISTS email_usage_measurements_mailersend_egress_lock ON henvalt.email_usage_measurements;
+CREATE TRIGGER email_usage_measurements_mailersend_egress_lock
+BEFORE INSERT OR UPDATE OR DELETE ON henvalt.email_usage_measurements
+FOR EACH ROW EXECUTE FUNCTION henvalt.guard_tenant_mailersend_egress();
+
+DROP TRIGGER IF EXISTS session_aliases_mailersend_egress_lock ON henvalt.session_aliases;
+CREATE TRIGGER session_aliases_mailersend_egress_lock
+BEFORE INSERT OR UPDATE OR DELETE ON henvalt.session_aliases
+FOR EACH ROW EXECUTE FUNCTION henvalt.guard_tenant_mailersend_egress();
 
 -- Jurisdiction policy is global (not tenant-scoped). Its row writers take an
 -- exclusive global transaction lock; the sender holds the matching shared
