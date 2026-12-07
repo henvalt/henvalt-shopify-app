@@ -260,7 +260,7 @@ UPDATE henvalt.delivery_requests
 "
 
 {
-  printf '%s\\n' "SELECT pg_advisory_lock_shared(hashtextextended('henvalt:communication-jurisdiction-policy', 0));"
+  printf '%s\\n' "SELECT pg_advisory_lock_shared(hashtextextended('henvalt:mailer-send-global-eligibility', 0));"
   printf "SELECT pg_advisory_lock_shared(hashtextextended('henvalt:mailer-send-tenant:%s', 0));\\n" "$tenant"
   printf "SELECT pg_advisory_lock(hashtextextended('henvalt:customer-communication:%s:%s', 0));\\n" "$tenant" "$email"
   printf '%s\\n' "BEGIN;"
@@ -270,7 +270,7 @@ UPDATE henvalt.delivery_requests
   printf '%s\\n' "SELECT pg_sleep(1.5);"
   printf "SELECT pg_advisory_unlock(hashtextextended('henvalt:customer-communication:%s:%s', 0));\\n" "$tenant" "$email"
   printf "SELECT pg_advisory_unlock_shared(hashtextextended('henvalt:mailer-send-tenant:%s', 0));\\n" "$tenant"
-  printf '%s\\n' "SELECT pg_advisory_unlock_shared(hashtextextended('henvalt:communication-jurisdiction-policy', 0));"
+  printf '%s\\n' "SELECT pg_advisory_unlock_shared(hashtextextended('henvalt:mailer-send-global-eligibility', 0));"
 } | "${psql_cmd[@]}" >"$tmpdir/global-policy-egress-first.log" 2>&1 &
 egress_pid=$!
 wait_for_marker "$tmpdir/global-policy-egress-first.log" "GLOBAL_POLICY_EGRESS_LOCK_HELD"
