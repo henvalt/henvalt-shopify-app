@@ -89,3 +89,11 @@ jobs:
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/henvalt_test
         run: bash tests/candidate-production-mailersend-egress-race.sh
+      - name: Apply v2 final-egress identity-lock fixture
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/henvalt_test
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f tests/candidate-v2-final-egress-lock.pg.sql
+      - name: Run v2 final-egress and suppression two-session races
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/henvalt_test
+        run: bash tests/candidate-v2-final-egress-lock-race.sh
