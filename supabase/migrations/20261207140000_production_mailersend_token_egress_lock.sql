@@ -294,6 +294,23 @@ BEGIN
     RAISE EXCEPTION 'DELIVERY_IDENTITY_REQUIRED' USING ERRCODE = '42501';
   END IF;
 
+  -- Discover the stable customer ID without taking a row lock, then acquire
+  -- customer identity before recipient identity. Re-read under both locks below.
+  SELECT c.id
+    INTO v_customer_id
+    FROM henvalt.opportunities o
+    JOIN henvalt.customers c
+      ON c.id = o.customer_id
+     AND c.tenant_id = o.tenant_id
+   WHERE o.id = v_opportunity_id
+     AND o.tenant_id = p_tenant_id
+     AND lower(btrim(c.email)) = v_recipient_email;
+
+  IF v_customer_id IS NULL THEN
+    RAISE EXCEPTION 'DELIVERY_CUSTOMER_NOT_FOUND' USING ERRCODE = '42501';
+  END IF;
+
+  PERFORM henvalt.lock_customer_communication_customer(p_tenant_id, v_customer_id);
   PERFORM henvalt.lock_customer_communication_identity(p_tenant_id, v_recipient_email);
 
   SELECT c.id
