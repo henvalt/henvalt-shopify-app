@@ -87,6 +87,7 @@ export function createMailerSendEgressHandler({ ClientImpl = Client, fetchImpl =
       application_name: "henvalt-mailersend-egress-session-lock",
     });
     let locked = false;
+    let transactionOpen = false;
     let providerToken = "";
     try {
       await client.connect();
@@ -100,6 +101,12 @@ export function createMailerSendEgressHandler({ ClientImpl = Client, fetchImpl =
       }
 
       const lockKey = "henvalt:customer-communication:" + body.tenant_id + ":" + recipient;
+      await client.query("BEGIN");
+      transactionOpen = true;
+      // The v2 final fence calls a nested RPC that checks auth.role().
+      // Set the service-role claim transaction-locally only for this dedicated
+      // login, which has EXECUTE on these narrow SECURITY DEFINER functions.
+      await client.query("SELECT set_config('request.jwt.claim.role', 'service_role', true)");
       await client.query("SELECT pg_advisory_lock(hashtextextended($1, 0))", [lockKey]);
       locked = true;
 
@@ -137,6 +144,11 @@ export function createMailerSendEgressHandler({ ClientImpl = Client, fetchImpl =
         return response(409, { error: "tenant_provider_credential_unavailable", stage: "pre_provider" });
       }
 
+      // Commit authorization before the external HTTP call, while preserving
+      // the session-level advisory lock on this same PostgreSQL connection.
+      await client.query("COMMIT");
+      transactionOpen = false;
+
       let providerResponse;
       try {
         providerResponse = await fetchImpl("https://api.mailersend.com/v1/email", {
@@ -173,6 +185,9 @@ export function createMailerSendEgressHandler({ ClientImpl = Client, fetchImpl =
       });
     } finally {
       providerToken = "";
+      if (transactionOpen) {
+        try { await client.query("ROLLBACK"); } catch { /* Closing the session releases transaction and session locks. */ }
+      }
       if (locked) {
         try { await client.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [
           "henvalt:customer-communication:" + body.tenant_id + ":" +
