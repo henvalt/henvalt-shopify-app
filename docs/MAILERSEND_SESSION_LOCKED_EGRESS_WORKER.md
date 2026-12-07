@@ -68,6 +68,13 @@ The nested transaction-level advisory lock inside the existing SECURITY DEFINER 
 5. Deploy a separate staging Worker and Edge Function version, then run the two-session PostgreSQL race tests plus no-send/denied-fence HTTP tests.
 6. Verify the actual deployed Worker version and actual deployed Edge Function source. No production cutover until every item is evidenced.
 
+## Staging connection configuration
+
+- Use the Supabase shared **session** pooler connection string on port `5432`, database `postgres`, with the username format `henvalt_mailersend_egress.<project-ref>`. Do not use transaction-pooler port `6543`.
+- Store the full connection string only as the Worker secret `DATABASE_URL`; do not commit it or place it in Edge Function source.
+- The Worker strips connection-string SSL query parameters that can override node-postgres TLS settings, then explicitly sets `rejectUnauthorized: true`. The only test-only exception is the local PostgreSQL fixture with `RUNTIME_ENV=test` and `DATABASE_SSL=disable`.
+- Connection attempts and statements are bounded; connection/pool exhaustion returns a pre-provider failure and must not trigger an email send.
+
 ## Important limits
 
 - The candidate v2 handler is wired to the Worker, and isolated v1/v2 staging Edge Function entrypoints are present. The production v1 function is not yet replaced; its frozen deployed baseline still shows the old direct MailerSend POST.
