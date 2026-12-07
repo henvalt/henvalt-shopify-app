@@ -31,6 +31,14 @@ function validEmail(value) {
     /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 
+async function signEgressProxyRequest(secret, timestamp, rawBody) {
+  const key = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
+  );
+  const digest = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(timestamp + "." + rawBody));
+  return [...new Uint8Array(digest)].map((value) => value.toString(16).padStart(2, "0")).join("");
+}
+
 export function createDeliveryHandler({ supabaseUrl, serviceRoleKey, egressProxyUrl = "", egressProxySecret = "", fetchImpl = fetch }) {
   const db = (path, init = {}) => fetchImpl(supabaseUrl + path, {
     ...init,
