@@ -8,13 +8,15 @@ const migration = readFileSync(
 );
 
 test('production-lineage candidate targets the legacy MailerSend token RPC', () => {
+  assert.ok(migration.includes("to_regprocedure('henvalt.get_mailersend_token_for_delivery_legacy_v1(uuid,uuid)')"));
   assert.ok(migration.includes("to_regprocedure('henvalt.get_mailersend_token_for_delivery(uuid,uuid)')"));
-  assert.ok(migration.includes('PRODUCTION_MAILERSEND_TOKEN_RPC_MISSING'));
+  assert.ok(migration.includes('COALESCE('));
+  assert.ok(migration.includes('MAILERSEND_LEGACY_TOKEN_AUTHORIZER_MISSING'));
   assert.ok(!migration.includes("to_regprocedure('henvalt.mark_mailersend_provider_egress_started"));
 });
 
 test('recipient serialization and customer row lock precede delivery claim', () => {
-  const block = migration.slice(migration.indexOf("v_oid := to_regprocedure('henvalt.get_mailersend_token_for_delivery"));
+  const block = migration.slice(migration.indexOf("v_oid := COALESCE("));
   const injected = block.slice(block.indexOf('$anchor$'));
   const lock = injected.indexOf('PERFORM henvalt.lock_customer_communication_identity');
   const customerShare = injected.indexOf('FOR SHARE OF c');
