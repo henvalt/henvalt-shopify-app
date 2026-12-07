@@ -1,0 +1,60 @@
+# MailerSend session-locked egress worker (candidate)
+
+Status: candidate implementation only. Not deployed, not connected to production, and not approved for migration application.
+
+## Why this exists
+
+The existing PostgREST sequence commits the final egress RPC before the Edge Function sends the HTTP request. A transaction advisory lock is therefore released before the provider handoff. The worker in this candidate keeps a PostgreSQL **session-level** advisory lock open on the same backend connection while it performs the MailerSend HTTP request.
+
+The lock key is byte-for-byte aligned with `henvalt.lock_customer_communication_identity`:
+
+```text
+henvalt:customer-communication:<tenant UUID>:<lower(trim(recipient_reference))>
+```
+
+PostgreSQL's `hashtextextended(key, 0)` yields the bigint used by both the session-level worker lock and the existing transaction-level writer locks.
+
+## Required runtime topology
+
+- Cloudflare Worker using the existing Cloudflare account (candidate source: `cloudflare/mailersend-egress-worker.js`).
+- Supabase **shared session pooler** connection on port `5432`. The connection must remain pinned to one backend for the whole provider handoff.
+- Do not use Supabase transaction pooler port `6543`.
+- Do not use Cloudflare Hyperdrive for this lock: Hyperdrive uses transaction pooling and explicitly does not support session-level advisory locks.
+- Dedicated DB login `henvalt_mailersend_egress`, with only column-level SELECT on delivery identity and EXECUTE on the two SECURITY DEFINER authorization functions. No direct writes, Vault access, or postgres superuser credential.
+- HMAC-authenticated requests from the Supabase Edge Function. The shared signing secret must exist only as Worker/Edge Function secrets.
+
+## Worker order
+
+1. Verify method, body size, HMAC signature, and timestamp.
+2. Open one PostgreSQL session-pooler connection.
+3. Read only `delivery_requests.recipient_reference` for the exact tenant/request.
+4. Acquire `pg_advisory_lock(hashtextextended(lock_key, 0))` on that session.
+5. For the deployed legacy path, call `henvalt.get_mailersend_token_for_delivery` on the same session. For the v2 path, call `henvalt.begin_mailersend_delivery_egress_v2` on that same session.
+6. Send to MailerSend only if the authorization function succeeds.
+7. Keep the session lock until the provider responds or the bounded transport attempt fails.
+8. Explicitly unlock and close the session in `finally`. Closing the database session also releases any remaining session locks.
+
+The nested transaction-level advisory lock inside the existing SECURITY DEFINER functions uses the same key on the same PostgreSQL backend. This must be proven by the PostgreSQL 17 acceptance test before any cutover.
+
+## Concurrency contract
+
+- If consent withdrawal, suppression, unsubscribe, or privacy erasure acquires the transaction lock first, the worker waits. After the writer commits, the worker acquires the lock and the authorization RPC must reject. No provider request is made.
+- If the worker acquires the session lock first, the writer cannot commit the revocation while the provider handoff is in progress. The writer proceeds only after the provider response/transport timeout and lock release.
+- This establishes a single serialized order between communication-identity writes and the provider handoff. It is stronger than the old “database marker committed, then HTTP later” ordering.
+- A transport timeout remains ambiguous. The worker returns an ambiguous outcome and never retries the same attempt. A provider may have accepted a request even when the client did not receive its response; reconciliation remains mandatory.
+
+## Required integration before blocker 1 can pass
+
+1. Update the production v1 Edge Function caller to delegate the legacy token lookup and provider POST to this worker. It must no longer call the legacy token RPC over PostgREST and then POST directly.
+2. Update the v2 Edge Function caller to delegate the final fence and provider POST to this worker. It must no longer call the final fence over PostgREST and then POST directly.
+3. Verify no other code path can POST to `https://api.mailersend.com/v1/email`.
+4. Apply the role migration only after production schema/ledger lineage is reconciled; set a fresh role password outside Git and store only the session-pooler URL and HMAC secret in Cloudflare/Edge secrets.
+5. Deploy a separate staging Worker and Edge Function version, then run the two-session PostgreSQL race tests plus no-send/denied-fence HTTP tests.
+6. Verify the actual deployed Worker version and actual deployed Edge Function source. No production cutover until every item is evidenced.
+
+## Important limits
+
+- This candidate is not yet wired into either Edge Function caller. The old deployed v1 baseline still sends directly to MailerSend.
+- The role migration assumes the two authorization functions exist with the listed signatures and are SECURITY DEFINER. Verify exact production function ownership, EXECUTE checks, and body behavior before applying.
+- The worker requires a Supabase session-pooler URL on port 5432. The URL and role password are operator-provisioned secrets; this PR contains neither.
+- No live database, Cloudflare Worker, Edge Function, provider, or email operation was performed.
