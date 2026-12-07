@@ -34,8 +34,33 @@ CREATE TABLE henvalt.delivery_attempt_events (
 CREATE OR REPLACE FUNCTION henvalt.renew_delivery_retry_job_lease(uuid,uuid,uuid,text,integer)
 RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
 
+CREATE TABLE IF NOT EXISTS henvalt.v2_test_suppressions (
+  tenant_id uuid NOT NULL,
+  email_normalized text NOT NULL,
+  PRIMARY KEY (tenant_id, email_normalized)
+);
+
 CREATE OR REPLACE FUNCTION henvalt.mark_mailersend_provider_egress_started(uuid,uuid)
-RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
+RETURNS boolean
+LANGUAGE plpgsql
+AS $function$
+DECLARE
+  v_email text;
+BEGIN
+  SELECT lower(btrim(dr.recipient_reference))
+    INTO v_email
+    FROM henvalt.delivery_requests dr
+   WHERE dr.id = $2 AND dr.tenant_id = $1;
+
+  IF v_email IS NULL OR EXISTS (
+    SELECT 1 FROM henvalt.v2_test_suppressions s
+     WHERE s.tenant_id = $1 AND s.email_normalized = v_email
+  ) THEN
+    RETURN false;
+  END IF;
+  RETURN true;
+END;
+$function$;
 
 CREATE OR REPLACE FUNCTION henvalt.begin_mailersend_delivery_egress_v2(
   p_tenant_id uuid,
