@@ -547,6 +547,25 @@ DECLARE
   v_customer_lock_pos integer;
   v_update_pos integer;
 BEGIN
+  IF has_table_privilege('service_role','henvalt.billing_accounts','INSERT')
+     OR has_table_privilege('service_role','henvalt.billing_accounts','UPDATE')
+     OR has_table_privilege('service_role','henvalt.billing_accounts','DELETE')
+     OR NOT has_table_privilege('service_role','henvalt.billing_accounts','SELECT') THEN
+    RAISE EXCEPTION 'ASSERT_BILLING_ACCOUNTS_DIRECT_DML_NOT_REVOKED';
+  END IF;
+  IF has_table_privilege('service_role','henvalt.email_usage_measurements','INSERT')
+     OR has_table_privilege('service_role','henvalt.email_usage_measurements','UPDATE')
+     OR has_table_privilege('service_role','henvalt.email_usage_measurements','DELETE')
+     OR NOT has_table_privilege('service_role','henvalt.email_usage_measurements','SELECT') THEN
+    RAISE EXCEPTION 'ASSERT_EMAIL_USAGE_DIRECT_DML_NOT_REVOKED';
+  END IF;
+  IF has_table_privilege('service_role','henvalt.communication_jurisdiction_policies','INSERT')
+     OR has_table_privilege('service_role','henvalt.communication_jurisdiction_policies','UPDATE')
+     OR has_table_privilege('service_role','henvalt.communication_jurisdiction_policies','DELETE')
+     OR NOT has_table_privilege('service_role','henvalt.communication_jurisdiction_policies','SELECT') THEN
+    RAISE EXCEPTION 'ASSERT_JURISDICTION_POLICY_DIRECT_DML_NOT_REVOKED';
+  END IF;
+
   SELECT pg_get_functiondef('henvalt.get_mailersend_token_for_delivery(uuid,uuid)'::regprocedure)
     INTO v_definition;
   v_lock_pos := position('lock_customer_communication_identity(p_tenant_id, v_recipient_email)' IN v_definition);
