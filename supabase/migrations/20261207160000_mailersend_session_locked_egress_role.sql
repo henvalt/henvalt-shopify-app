@@ -23,6 +23,13 @@ BEGIN
     RAISE EXCEPTION 'MAILERSEND_V2_FINAL_EGRESS_RPC_MUST_BE_SECURITY_DEFINER';
   END IF;
 
+  v_oid := to_regprocedure('henvalt.lock_customer_communication_identity(uuid,text)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'CUSTOMER_COMMUNICATION_IDENTITY_LOCK_MISSING'; END IF;
+  SELECT p.prosecdef INTO v_security_definer FROM pg_proc p WHERE p.oid = v_oid;
+  IF v_security_definer IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'CUSTOMER_COMMUNICATION_IDENTITY_LOCK_MUST_BE_SECURITY_DEFINER';
+  END IF;
+
   v_oid := to_regprocedure('henvalt.mark_mailersend_provider_egress_started(uuid,uuid)');
   IF v_oid IS NULL THEN RAISE EXCEPTION 'MAILERSEND_V2_PROVIDER_EGRESS_MARKER_MISSING'; END IF;
   SELECT p.prosecdef INTO v_security_definer FROM pg_proc p WHERE p.oid = v_oid;
