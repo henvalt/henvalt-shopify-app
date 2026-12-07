@@ -28,7 +28,7 @@ function makeClientHarness({ fenceAllowed = true, token = TOKEN, recipientChange
     async query(sql, params = []) {
       calls.push({ kind: "query", sql, params });
       if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK" || sql.includes("set_config(")) return { rows: [] };
-      if (sql.includes("SELECT lower(btrim(recipient_reference))")) {
+      if (sql.includes("get_mailersend_delivery_recipient_for_egress")) {
         identityReads++;
         const recipient = recipientChangesAfterLock && identityReads > 1
           ? "new-address@example.invalid"
