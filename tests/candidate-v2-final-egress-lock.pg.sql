@@ -191,7 +191,7 @@ $function$;
 -- Seed a deterministic v2 delivery request and attempt for the two-session race.
 INSERT INTO henvalt.recovery_interventions (id, tenant_id, status, delivery_frozen_at)
 VALUES (
-  '00000000-0000-0000-0000-000000000004',
+  '00000000-0000-0000-0000-000000000014',
   '00000000-0000-0000-0000-000000000001',
   'SENDING',
   NULL
@@ -204,16 +204,16 @@ INSERT INTO henvalt.delivery_requests (
   current_attempt_id, provider_claim_epoch, provider_claim_expires_at,
   provider_claim_token_hash
 ) VALUES (
-  '00000000-0000-0000-0000-000000000005',
+  '00000000-0000-0000-0000-000000000015',
   '00000000-0000-0000-0000-000000000001',
-  '00000000-0000-0000-0000-000000000004',
+  '00000000-0000-0000-0000-000000000014',
   'v2-egress-race@example.test',
   'PENDING',
   clock_timestamp(),
   NULL,
   'EMAIL',
   'mailersend',
-  '00000000-0000-0000-0000-000000000006',
+  '00000000-0000-0000-0000-000000000016',
   1,
   clock_timestamp() + interval '5 minutes',
   encode(extensions.digest('v2-race-claim-token', 'sha256'), 'hex')
@@ -235,9 +235,9 @@ INSERT INTO henvalt.delivery_attempts (
   id, tenant_id, delivery_request_id, claim_token_hash,
   fence_epoch, lease_expires_at, egress_started_at, state
 ) VALUES (
-  '00000000-0000-0000-0000-000000000006',
+  '00000000-0000-0000-0000-000000000016',
   '00000000-0000-0000-0000-000000000001',
-  '00000000-0000-0000-0000-000000000005',
+  '00000000-0000-0000-0000-000000000015',
   encode(extensions.digest('v2-race-claim-token', 'sha256'), 'hex'),
   1,
   clock_timestamp() + interval '5 minutes',
