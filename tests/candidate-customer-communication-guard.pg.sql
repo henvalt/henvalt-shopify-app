@@ -1,6 +1,4 @@
 \set ON_ERROR_STOP on
-BEGIN;
-
 CREATE ROLE anon NOLOGIN;
 CREATE ROLE authenticated NOLOGIN;
 CREATE ROLE service_role NOLOGIN;
@@ -188,8 +186,6 @@ BEGIN
 END;
 $function$;
 
-COMMIT;
-
 \i supabase/migrations/20261207120000_customer_communication_egress_lock.sql
 
 DO $assert$
@@ -244,4 +240,3 @@ BEGIN
 END;
 $assert$;
 
-ROLLBACK;
