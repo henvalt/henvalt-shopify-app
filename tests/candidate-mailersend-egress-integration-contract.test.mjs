@@ -1,0 +1,43 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const worker = readFileSync(new URL("../cloudflare/mailersend-egress-worker.js", import.meta.url), "utf8");
+const v2Handler = readFileSync(new URL("../supabase/functions/henvalt-mailersend-delivery/handler.mjs", import.meta.url), "utf8");
+const v2Index = readFileSync(new URL("../supabase/functions/henvalt-mailersend-delivery/index.ts", import.meta.url), "utf8");
+const legacyProxy = readFileSync(new URL("../supabase/functions/henvalt-mailersend-delivery/legacy-v1-session-proxy.ts", import.meta.url), "utf8");
+const roleMigration = readFileSync(new URL("../supabase/migrations/20261207160000_mailersend_session_locked_egress_role.sql", import.meta.url), "utf8");
+
+test("both Edge Function lineages delegate provider HTTP to the session-locked worker", () => {
+  assert.match(v2Handler, /MAILERSEND_EGRESS_PROXY_URL/);
+  assert.match(v2Handler, /MAILERSEND_EGRESS_PROXY_SECRET/);
+  assert.match(v2Handler, /mode: "v2"/);
+  assert.doesNotMatch(v2Handler, /https:\/\/api\.mailersend\.com\/v1\/email/);
+  assert.match(v2Index, /MAILERSEND_EGRESS_PROXY_URL/);
+  assert.match(v2Index, /MAILERSEND_EGRESS_PROXY_SECRET/);
+  assert.match(legacyProxy, /mode: "legacy"/);
+  assert.match(legacyProxy, /MAILERSEND_EGRESS_PROXY_URL/);
+  assert.match(legacyProxy, /MAILERSEND_EGRESS_PROXY_SECRET/);
+  assert.doesNotMatch(legacyProxy, /https:\/\/api\.mailersend\.com\/v1\/email/);
+});
+
+test("worker uses a session-level lock with the exact existing tenant-recipient key", () => {
+  assert.match(worker, /pg_advisory_lock\(hashtextextended\(\$1, 0\)\)/);
+  assert.match(worker, /pg_advisory_unlock\(hashtextextended\(\$1, 0\)\)/);
+  assert.match(worker, /henvalt:customer-communication:/);
+  assert.match(worker, /lower\(btrim\(recipient_reference\)\)/);
+  assert.match(worker, /henvalt\.get_mailersend_token_for_delivery/);
+  assert.match(worker, /henvalt\.begin_mailersend_delivery_egress_v2/);
+  assert.match(worker, /https:\/\/api\.mailersend\.com\/v1\/email/);
+  assert.match(worker, /finally/);
+});
+
+test("database role is restricted to identity reads and SECURITY DEFINER authorization RPCs", () => {
+  assert.match(roleMigration, /CREATE ROLE henvalt_mailersend_egress\s+LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION/);
+  assert.match(roleMigration, /GRANT SELECT \(id, tenant_id, recipient_reference\)/);
+  assert.match(roleMigration, /GRANT EXECUTE ON FUNCTION henvalt\.get_mailersend_token_for_delivery/);
+  assert.match(roleMigration, /GRANT EXECUTE ON FUNCTION henvalt\.begin_mailersend_delivery_egress_v2/);
+  assert.doesNotMatch(roleMigration, /GRANT ALL ON ALL TABLES/);
+  assert.doesNotMatch(roleMigration, /GRANT service_role TO henvalt_mailersend_egress/);
+  assert.match(roleMigration, /ALTER ROLE henvalt_mailersend_egress PASSWORD '<fresh random secret>'/);
+});
