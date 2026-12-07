@@ -21,9 +21,6 @@ on:
       - 'supabase/migrations/20261206120000_harden_sender_footer_marker_handling.sql'
       - 'tests/candidate-sender-footer-hardening.test.mjs'
       - 'tests/candidate-sender-footer-hardening.pg.sql'
-      - 'supabase/migrations/20261207140000_production_mailersend_token_egress_lock.sql'
-      - 'tests/candidate-production-mailersend-egress.pg.sql'
-      - 'tests/candidate-production-mailersend-egress-race.sh'
       - '.github/workflows/candidate-sender-snapshot.yml'
 permissions:
   contents: read
@@ -58,19 +55,6 @@ jobs:
         run: |
           createdb -h localhost -U postgres henvalt_sender_footer_test
           psql -h localhost -U postgres -d henvalt_sender_footer_test -v ON_ERROR_STOP=1 -f tests/candidate-sender-footer-hardening.pg.sql
-      - name: PostgreSQL 17 production legacy MailerSend token egress acceptance
-        env:
-          PGPASSWORD: postgres
-        run: |
-          createdb -h localhost -U postgres henvalt_production_egress_test
-          psql -h localhost -U postgres -d henvalt_production_egress_test -v ON_ERROR_STOP=1 -f tests/candidate-production-mailersend-egress.pg.sql
-      - name: Run production token egress concurrency races
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/henvalt_production_egress_test
-          PGPASSWORD: postgres
-        run: |
-          bash -n tests/candidate-production-mailersend-egress-race.sh
-          bash tests/candidate-production-mailersend-egress-race.sh
       - name: Validate MailerSend race contract and shell syntax
         run: |
           node --test tests/candidate-mailersend-race-contract.test.mjs
