@@ -31,9 +31,6 @@ CREATE TABLE henvalt.delivery_attempt_events (
   detail jsonb
 );
 
-CREATE OR REPLACE FUNCTION henvalt.lock_customer_communication_identity(uuid,text)
-RETURNS void LANGUAGE plpgsql AS $function$ BEGIN NULL; END $function$;
-
 CREATE OR REPLACE FUNCTION henvalt.renew_delivery_retry_job_lease(uuid,uuid,uuid,text,integer)
 RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
 
