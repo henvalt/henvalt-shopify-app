@@ -315,8 +315,14 @@ $function$;
 CREATE OR REPLACE FUNCTION henvalt.project_order_from_event(p_event_id uuid)
 RETURNS uuid LANGUAGE plpgsql AS $function$
 DECLARE
+  v_tenant_id uuid;
+  v_order_id text;
   v_existing uuid;
 BEGIN
+  IF v_tenant_id IS NULL THEN
+    RAISE EXCEPTION 'Canonical event not found';
+  END IF;
+  v_order_id := 'fixture-order';
   IF v_existing IS NOT NULL THEN
     UPDATE henvalt.orders SET financial_status='paid' WHERE id=v_existing;
   END IF;
@@ -524,8 +530,11 @@ BEGIN
     INTO v_definition;
   IF position('lock_customer_communication_identity_pair' IN v_definition) = 0
      OR position('lock_customer_communication_identity_pair' IN v_definition)
-        > position('UPDATE henvalt.orders' IN v_definition) THEN
-    RAISE EXCEPTION 'ASSERT_ORDER_PROJECTION_RECIPIENT_LOCK_MISSING_OR_LATE';
+        > position('UPDATE henvalt.orders' IN v_definition)
+     OR position('lock_tenant_mailersend_egress' IN v_definition) = 0
+     OR position('lock_tenant_mailersend_egress' IN v_definition)
+        > position('v_order_id :=' IN v_definition) THEN
+    RAISE EXCEPTION 'ASSERT_ORDER_PROJECTION_RECIPIENT_OR_TENANT_LOCK_MISSING_OR_LATE';
   END IF;
 
   SELECT pg_get_functiondef('henvalt.stop_recovery_after_order(uuid)'::regprocedure)
