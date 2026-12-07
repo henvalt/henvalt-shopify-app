@@ -8,19 +8,20 @@ const migration = readFileSync(
 );
 
 test('production-lineage candidate targets the legacy MailerSend token RPC', () => {
-  assert.match(migration, /to_regprocedure\('henvalt\.get_mailersend_token_for_delivery\(uuid,uuid\)'\)/);
+  assert.match(migration, /to_regprocedure\\('henvalt\\.get_mailersend_token_for_delivery\\(uuid,uuid\\)'\\)/);
   assert.match(migration, /PRODUCTION_MAILERSEND_TOKEN_RPC_MISSING/);
-  assert.doesNotMatch(migration, /to_regprocedure\('henvalt\.mark_mailersend_provider_egress_started/);
+  assert.doesNotMatch(migration, /to_regprocedure\\('henvalt\\.mark_mailersend_provider_egress_started/);
 });
 
 test('recipient serialization and customer row lock precede delivery claim', () => {
   const block = migration.slice(migration.indexOf("v_oid := to_regprocedure('henvalt.get_mailersend_token_for_delivery"));
-  const lock = block.indexOf('PERFORM henvalt.lock_customer_communication_identity');
-  const customerShare = block.indexOf('FOR SHARE OF c');
-  const claim = block.indexOf('UPDATE henvalt.delivery_requests dr');
+  const injected = block.slice(block.indexOf('$anchor$'));
+  const lock = injected.indexOf('PERFORM henvalt.lock_customer_communication_identity');
+  const customerShare = injected.indexOf('FOR SHARE OF c');
+  const claim = injected.indexOf('UPDATE henvalt.delivery_requests dr');
   assert.ok(lock >= 0 && customerShare > lock && claim > customerShare);
-  assert.match(block, /lower\(btrim\(dr\.recipient_reference\)\) = v_recipient_email/);
-  assert.match(block, /dr\.opportunity_id = v_opportunity_id/);
+  assert.match(injected, /lower\\(btrim\\(dr\\.recipient_reference\\)\\) = v_recipient_email/);
+  assert.match(injected, /dr\\.opportunity_id = v_opportunity_id/);
 });
 
 test('consent, suppression, and privacy writers share the same identity lock', () => {
