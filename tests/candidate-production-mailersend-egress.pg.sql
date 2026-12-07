@@ -463,5 +463,75 @@ BEGIN
         > position('FROM henvalt.delivery_requests' IN v_definition) THEN
     RAISE EXCEPTION 'ASSERT_ONE_OFF_REAUTHORIZE_LOCK_MISSING_OR_LATE';
   END IF;
+
+  IF to_regprocedure('henvalt.lock_tenant_mailersend_egress(uuid)') IS NULL
+     OR has_function_privilege('anon', 'henvalt.lock_tenant_mailersend_egress(uuid)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'henvalt.lock_tenant_mailersend_egress(uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'ASSERT_TENANT_EGRESS_LOCK_HELPER_OR_ACL_INVALID';
+  END IF;
+
+  SELECT pg_get_functiondef('henvalt.suppress_customer_recovery(uuid,uuid,text)'::regprocedure)
+    INTO v_definition;
+  IF position('lock_customer_communication_identity' IN v_definition) = 0
+     OR position('lock_customer_communication_identity' IN v_definition)
+        > position('UPDATE henvalt.opportunities' IN v_definition) THEN
+    RAISE EXCEPTION 'ASSERT_SUPPRESS_CUSTOMER_RECIPIENT_LOCK_MISSING_OR_LATE';
+  END IF;
+
+  SELECT pg_get_functiondef('henvalt.apply_eligibility(uuid,henvalt.opportunity_status)'::regprocedure)
+    INTO v_definition;
+  IF position('lock_customer_communication_identity' IN v_definition) = 0
+     OR position('lock_customer_communication_identity' IN v_definition)
+        > position('UPDATE henvalt.opportunities' IN v_definition) THEN
+    RAISE EXCEPTION 'ASSERT_APPLY_ELIGIBILITY_RECIPIENT_LOCK_MISSING_OR_LATE';
+  END IF;
+
+  SELECT pg_get_functiondef('henvalt.project_order_from_event(uuid)'::regprocedure)
+    INTO v_definition;
+  IF position('lock_customer_communication_identity_pair' IN v_definition) = 0
+     OR position('lock_customer_communication_identity_pair' IN v_definition)
+        > position('UPDATE henvalt.orders' IN v_definition) THEN
+    RAISE EXCEPTION 'ASSERT_ORDER_PROJECTION_RECIPIENT_LOCK_MISSING_OR_LATE';
+  END IF;
+
+  SELECT pg_get_functiondef('henvalt.stop_recovery_after_order(uuid)'::regprocedure)
+    INTO v_definition;
+  IF position('lock_customer_communication_identity' IN v_definition) = 0
+     OR position('lock_customer_communication_identity' IN v_definition)
+        > position('UPDATE henvalt.recovery_sequences' IN v_definition) THEN
+    RAISE EXCEPTION 'ASSERT_STOP_RECOVERY_RECIPIENT_LOCK_MISSING_OR_LATE';
+  END IF;
+
+  SELECT pg_get_functiondef('henvalt.reconcile_deferred_payment_webhooks(integer)'::regprocedure)
+    INTO v_definition;
+  IF position('lock_customer_communication_identity' IN v_definition) = 0
+     OR position('lock_customer_communication_identity' IN v_definition)
+        > position('UPDATE henvalt.orders' IN v_definition) THEN
+    RAISE EXCEPTION 'ASSERT_DEFERRED_PAYMENT_RECIPIENT_LOCK_MISSING_OR_LATE';
+  END IF;
+
+  SELECT pg_get_functiondef('henvalt.deactivate_shopify_connection_on_uninstall(uuid,text,uuid,uuid)'::regprocedure)
+    INTO v_definition;
+  IF position('lock_tenant_mailersend_egress' IN v_definition) = 0
+     OR position('lock_tenant_mailersend_egress' IN v_definition)
+        > position('update henvalt.shopify_connections' IN v_definition) THEN
+    RAISE EXCEPTION 'ASSERT_UNINSTALL_TENANT_LOCK_MISSING_OR_LATE';
+  END IF;
+
+  SELECT pg_get_functiondef('henvalt.control_plane_update_app_preferences(text,text,jsonb)'::regprocedure)
+    INTO v_definition;
+  IF position('lock_tenant_mailersend_egress' IN v_definition) = 0
+     OR position('lock_tenant_mailersend_egress' IN v_definition)
+        > position('for update' IN lower(v_definition)) THEN
+    RAISE EXCEPTION 'ASSERT_APP_PREFERENCES_TENANT_LOCK_MISSING_OR_LATE';
+  END IF;
+
+  SELECT pg_get_functiondef('henvalt.control_plane_update_sender_profile(text,jsonb)'::regprocedure)
+    INTO v_definition;
+  IF position('lock_tenant_mailersend_egress' IN v_definition) = 0
+     OR position('lock_tenant_mailersend_egress' IN v_definition)
+        > position('FOR UPDATE OF t' IN v_definition) THEN
+    RAISE EXCEPTION 'ASSERT_SENDER_PROFILE_TENANT_LOCK_MISSING_OR_LATE';
+  END IF;
 END;
 $assert$;
