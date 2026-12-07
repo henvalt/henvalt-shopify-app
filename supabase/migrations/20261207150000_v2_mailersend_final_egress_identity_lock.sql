@@ -40,6 +40,24 @@ DECLARE
         AND dr.tenant_id = p_tenant_id)
   );
 
+  -- Re-check that the immutable delivery recipient is still the current
+  -- customer email after both identity locks have been acquired.
+  IF NOT EXISTS (
+    SELECT 1
+      FROM henvalt.delivery_requests dr
+      JOIN henvalt.opportunities o
+        ON o.id = dr.opportunity_id
+       AND o.tenant_id = dr.tenant_id
+      JOIN henvalt.customers c
+        ON c.id = o.customer_id
+       AND c.tenant_id = o.tenant_id
+     WHERE dr.id = p_delivery_request_id
+       AND dr.tenant_id = p_tenant_id
+       AND lower(btrim(dr.recipient_reference)) = lower(btrim(c.email))
+  ) THEN
+    RETURN false;
+  END IF;
+
 $insert$;
 BEGIN
   IF to_regprocedure('henvalt.lock_customer_communication_customer(uuid,uuid)') IS NULL
