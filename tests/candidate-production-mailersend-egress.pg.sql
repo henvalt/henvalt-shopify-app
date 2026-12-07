@@ -29,6 +29,25 @@ CREATE TABLE henvalt.shopify_connections (
   shop_domain text,
   active boolean
 );
+CREATE TABLE henvalt.billing_accounts (
+  tenant_id uuid PRIMARY KEY,
+  status text
+);
+CREATE TABLE henvalt.email_usage_measurements (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid,
+  delivery_attempt_id uuid,
+  billable_units integer
+);
+CREATE TABLE henvalt.communication_jurisdiction_policies (
+  country_code text PRIMARY KEY,
+  policy_profile text,
+  enabled boolean
+);
+GRANT SELECT, INSERT, UPDATE, DELETE ON henvalt.billing_accounts TO service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON henvalt.email_usage_measurements TO service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON henvalt.communication_jurisdiction_policies TO service_role;
+
 CREATE TABLE henvalt.orders (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid,
