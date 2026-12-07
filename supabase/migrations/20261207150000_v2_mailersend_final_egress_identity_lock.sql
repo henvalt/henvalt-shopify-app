@@ -19,15 +19,9 @@ DECLARE
   v_oid regprocedure;
   v_definition text;
   v_patched text;
-  v_anchor text := $anchor$  SELECT dr.intervention_id
-    INTO v_intervention_id
-    FROM henvalt.delivery_requests dr
-   WHERE dr.id = p_delivery_request_id AND dr.tenant_id = p_tenant_id;
-  IF NOT FOUND OR v_intervention_id IS NULL THEN
-    RETURN false;
-  END IF;$anchor$;
-  v_insert text := $insert$  -- Serialize the final eligibility decision with all
-  -- communication-identity writers before taking parent/request row locks.
+  v_anchor text := $anchor$  IF p_retry_job_id IS NOT NULL OR p_retry_worker_id IS NOT NULL OR p_generation_number IS NOT NULL THEN$anchor$;
+  v_insert text := $insert$  -- Acquire the recipient key before retry lease renewal,
+  -- which takes intervention -> request -> job row locks.
   PERFORM henvalt.lock_customer_communication_identity(
     p_tenant_id,
     (SELECT dr.recipient_reference
