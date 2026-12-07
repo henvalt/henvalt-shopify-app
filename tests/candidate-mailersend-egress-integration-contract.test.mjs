@@ -34,7 +34,8 @@ test("worker uses a session-level lock with the exact existing tenant-recipient 
 
 test("database role is restricted to identity reads and SECURITY DEFINER authorization RPCs", () => {
   assert.match(roleMigration, /CREATE ROLE henvalt_mailersend_egress\s+LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION/);
-  assert.match(roleMigration, /GRANT SELECT \(id, tenant_id, recipient_reference\)/);
+  assert.match(roleMigration, /GRANT EXECUTE ON FUNCTION henvalt\.get_mailersend_delivery_recipient_for_egress/);
+  assert.doesNotMatch(roleMigration, /GRANT SELECT \(id, tenant_id, recipient_reference\)/);
   assert.match(roleMigration, /GRANT EXECUTE ON FUNCTION henvalt\.get_mailersend_token_for_delivery/);
   assert.match(roleMigration, /GRANT EXECUTE ON FUNCTION henvalt\.begin_mailersend_delivery_egress_v2/);
   assert.doesNotMatch(roleMigration, /GRANT ALL ON ALL TABLES/);
