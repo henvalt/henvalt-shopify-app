@@ -18,10 +18,11 @@ test('production-lineage candidate targets the legacy MailerSend token RPC', () 
 test('recipient serialization and customer row lock precede delivery claim', () => {
   const block = migration.slice(migration.indexOf("v_oid := COALESCE("));
   const injected = block.slice(block.indexOf('$anchor$'));
+  const customerLock = injected.indexOf('PERFORM henvalt.lock_customer_communication_customer');
   const lock = injected.indexOf('PERFORM henvalt.lock_customer_communication_identity');
   const customerShare = injected.indexOf('FOR SHARE OF c');
   const claim = injected.indexOf('UPDATE henvalt.delivery_requests dr');
-  assert.ok(lock >= 0 && customerShare > lock && claim > customerShare);
+  assert.ok(customerLock >= 0 && lock > customerLock && customerShare > lock && claim > customerShare);
   assert.ok(injected.includes('lower(btrim(dr.recipient_reference)) = v_recipient_email'));
   assert.ok(injected.includes('dr.opportunity_id = v_opportunity_id'));
 });
@@ -37,6 +38,8 @@ test('consent, suppression, and privacy writers share the same identity lock', (
   ]) {
     assert.ok(migration.includes(`henvalt.${signature}`), `missing writer patch: ${signature}`);
   }
+  assert.ok(migration.includes('lock_customer_communication_customer('));
+  assert.ok(migration.includes('lock_customer_communication_customer_set'));
   assert.ok(migration.includes('lock_customer_communication_identity_set'));
   assert.ok(migration.includes('lock_customer_communication_identity_pair'));
 });
@@ -59,8 +62,10 @@ test('v2 final egress takes the shared recipient lock before parent and request 
   assert.ok(v2EgressLockMigration.includes("to_regprocedure(\n    'henvalt.begin_mailersend_delivery_egress_v2("));
   assert.ok(v2EgressLockMigration.includes('uuid,uuid,uuid,text,bigint,uuid,text,integer'));
   assert.ok(v2EgressLockMigration.includes('V2_FINAL_EGRESS_RPC_MISSING'));
+  assert.ok(v2EgressLockMigration.includes('lock_customer_communication_customer'));
   assert.ok(v2EgressLockMigration.includes('lock_customer_communication_identity'));
   assert.ok(v2EgressLockMigration.includes('dr.recipient_reference'));
+  assert.ok(v2EgressLockMigration.includes('customer email is still the current'));
   assert.ok(v2EgressLockMigration.includes('v_anchor'));
   const start = v2Migration.indexOf('CREATE OR REPLACE FUNCTION henvalt.begin_mailersend_delivery_egress_v2');
   const end = v2Migration.indexOf('CREATE OR REPLACE FUNCTION henvalt.record_mailersend_delivery_result_v2', start);
