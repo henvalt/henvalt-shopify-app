@@ -22,6 +22,7 @@ on:
       - 'supabase/migrations/20261207120000_customer_communication_egress_lock.sql'
       - 'tests/candidate-customer-communication-guard.test.mjs'
       - 'tests/candidate-customer-communication-guard.pg.sql'
+      - 'tests/candidate-customer-communication-guard-race.sh'
       - 'tests/candidate-sender-footer-hardening.test.mjs'
       - 'tests/candidate-sender-footer-hardening.pg.sql'
       - '.github/workflows/candidate-sender-snapshot.yml'
@@ -65,6 +66,13 @@ jobs:
         run: |
           createdb -h localhost -U postgres henvalt_communication_guard_test
           psql -h localhost -U postgres -d henvalt_communication_guard_test -v ON_ERROR_STOP=1 -f tests/candidate-customer-communication-guard.pg.sql
+      - name: Two-session consent and suppression versus final-egress race acceptance
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/henvalt_communication_guard_test
+          PGPASSWORD: postgres
+        run: |
+          bash -n tests/candidate-customer-communication-guard-race.sh
+          bash tests/candidate-customer-communication-guard-race.sh
       - name: Validate MailerSend race contract and shell syntax
         run: |
           node --test tests/candidate-mailersend-race-contract.test.mjs
