@@ -222,7 +222,7 @@ BEGIN
 END;
 $function$;
 
-\i supabase/migrations/20261207140000_production_mailersend_token_egress_lock.sql
+\ir ../supabase/migrations/20261207140000_production_mailersend_token_egress_lock.sql
 
 DO $assert$
 DECLARE
