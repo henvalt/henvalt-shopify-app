@@ -1,0 +1,74 @@
+name: Candidate MailerSend session-locked egress
+
+concurrency:
+  group: mailersend-session-locked-egress-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+on:
+  pull_request:
+    branches:
+      - safety/shopify-canonical-lineage-fixture-2026-12-06
+      - candidate/production-mailersend-token-egress-lock-2026-12-07
+    paths:
+      - "cloudflare/**"
+      - "supabase/functions/**"
+      - "supabase/migrations/20261207160000_mailersend_session_locked_egress_role.sql"
+      - "tests/candidate-mailersend-*"
+      - "tests/henvalt-mailersend-delivery-handler.test.mjs"
+      - "docs/MAILERSEND_SESSION_LOCKED_EGRESS_WORKER.md"
+      - ".github/workflows/candidate-mailersend-session-locked-egress.yml"
+
+jobs:
+  worker-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install PostgreSQL driver for Node tests
+        run: npm install --no-save --no-audit --no-fund pg@8.16.3
+      - name: Install Cloudflare project dependencies
+        run: npm install --prefix cloudflare --no-audit --no-fund
+      - name: Run session-locked egress handler tests
+        run: node --test tests/candidate-mailersend-session-locked-egress.test.mjs tests/candidate-mailersend-egress-integration-contract.test.mjs tests/henvalt-mailersend-delivery-handler.test.mjs
+      - name: Build Cloudflare egress Worker without deploying
+        working-directory: cloudflare
+        run: ./node_modules/.bin/cf deploy --dry-run
+      - uses: denoland/setup-deno@v2
+      - name: Type-check legacy v1 proxy and isolated staging entrypoint
+        run: deno check supabase/functions/henvalt-mailersend-delivery/legacy-v1-session-proxy.ts supabase/functions/henvalt-mailersend-delivery-v1-session-locked/index.ts
+      - name: Type-check v2 isolated staging entrypoint
+        run: deno check supabase/functions/henvalt-mailersend-delivery-v2-session-locked/index.ts
+
+  postgres-17-session-lock-races:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: henvalt_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d henvalt_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run session-level versus transaction-level advisory lock races
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/henvalt_test
+        run: bash tests/candidate-mailersend-session-lock-race.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install PostgreSQL driver for live worker integration
+        run: npm install --no-save --no-audit --no-fund pg@8.16.3
+      - name: Run real PostgreSQL egress worker race tests
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/henvalt_test
+        run: node --test tests/candidate-mailersend-session-locked-egress-postgres.test.mjs

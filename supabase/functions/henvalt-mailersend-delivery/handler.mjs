@@ -31,7 +31,15 @@ function validEmail(value) {
     /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 
-export function createDeliveryHandler({ supabaseUrl, serviceRoleKey, fetchImpl = fetch }) {
+async function signEgressProxyRequest(secret, timestamp, rawBody) {
+  const key = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
+  );
+  const digest = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(timestamp + "." + rawBody));
+  return [...new Uint8Array(digest)].map((value) => value.toString(16).padStart(2, "0")).join("");
+}
+
+export function createDeliveryHandler({ supabaseUrl, serviceRoleKey, egressProxyUrl = "", egressProxySecret = "", fetchImpl = fetch }) {
   const db = (path, init = {}) => fetchImpl(supabaseUrl + path, {
     ...init,
     redirect: "error",
@@ -279,62 +287,48 @@ export function createDeliveryHandler({ supabaseUrl, serviceRoleKey, fetchImpl =
       if (typeof html === "string" && html.length > 0) message.html = html;
       if (typeof textBody === "string" && textBody.length > 0) message.text = textBody;
 
-      const egressFenceResponse = await db("/rest/v1/rpc/begin_mailersend_delivery_egress_v2", {
-        method: "POST",
-        body: JSON.stringify({
-          p_tenant_id: tenantId,
-          p_delivery_request_id: deliveryRequestId,
-          p_attempt_id: attemptId,
-          p_claim_token: claimToken,
-          p_fence_epoch: fenceEpoch,
-          p_retry_job_id: hasRetryContext ? retryJobId : null,
-          p_retry_worker_id: hasRetryContext ? retryWorkerId : null,
-          p_generation_number: hasRetryContext ? generationNumber : null,
-        }),
-      });
-      if (!egressFenceResponse.ok) {
-        return preProviderJson(egressFenceResponse.status >= 500 ? 503 : 409, "provider_egress_fence_unavailable", requestContext);
+      if (!egressProxyUrl || !egressProxySecret) {
+        return preProviderJson(503, "session_locked_egress_proxy_not_configured", requestContext);
       }
-      const egressFenceStarted = await egressFenceResponse.json().catch(() => false);
-      if (egressFenceStarted !== true) {
-        if (hasRetryContext) {
-          const leaseCheck = await db("/rest/v1/rpc/renew_delivery_retry_job_lease", {
-            method: "POST",
-            body: JSON.stringify({
-              p_tenant_id: tenantId,
-              p_delivery_request_id: deliveryRequestId,
-              p_retry_job_id: retryJobId,
-              p_retry_worker_id: retryWorkerId,
-              p_generation_number: generationNumber,
-            }),
-          });
-          const stillOwnsRetryLease = leaseCheck.ok ? await leaseCheck.json().catch(() => false) : false;
-          if (stillOwnsRetryLease !== true) {
-            return json(409, {
-              ...requestContext,
-              error: "retry_job_claim_lost",
-              retry_job_claim_lost: true,
-              henvalt_delivery_stage: "pre_provider",
-            });
-          }
-        }
-        return preProviderJson(409, "provider_egress_fence_rejected", requestContext);
-      }
-      egressStarted = true;
 
-      let providerResponse;
+      const proxyPayload = {
+        mode: "v2",
+        tenant_id: tenantId,
+        delivery_request_id: deliveryRequestId,
+        attempt_id: attemptId,
+        claim_token: claimToken,
+        fence_epoch: fenceEpoch,
+        retry_job_id: hasRetryContext ? retryJobId : null,
+        retry_worker_id: hasRetryContext ? retryWorkerId : null,
+        generation_number: hasRetryContext ? generationNumber : null,
+        provider_token: apiToken,
+        message,
+      };
+      const proxyRawBody = JSON.stringify(proxyPayload);
+      const proxyTimestamp = String(Math.floor(Date.now() / 1000));
+      const proxySignature = await signEgressProxyRequest(egressProxySecret, proxyTimestamp, proxyRawBody);
+
+      let proxyResponse;
+      let proxyBody;
       try {
-        providerResponse = await fetchImpl("https://api.mailersend.com/v1/email", {
+        proxyResponse = await fetchImpl(egressProxyUrl, {
           method: "POST",
           redirect: "error",
+          signal: AbortSignal.timeout(12000),
           headers: {
-            authorization: "Bearer " + apiToken,
             "content-type": "application/json",
-            "x-requested-with": "XMLHttpRequest",
+            "x-henvalt-egress-timestamp": proxyTimestamp,
+            "x-henvalt-egress-signature": proxySignature,
           },
-          body: JSON.stringify(message),
+          body: proxyRawBody,
         });
+        const proxyRawResponse = await proxyResponse.text().catch(() => "");
+        try { proxyBody = JSON.parse(proxyRawResponse); }
+        catch { proxyBody = null; }
       } catch {
+        // The proxy may have completed provider handoff before its response was lost.
+        // Preserve ambiguity; never make a second provider attempt from this handler.
+        egressStarted = true;
         return json(502, {
           ...requestContext,
           error: "provider_transport_ambiguous",
@@ -342,21 +336,31 @@ export function createDeliveryHandler({ supabaseUrl, serviceRoleKey, fetchImpl =
         });
       }
 
-      const raw = await providerResponse.text().catch(() => "");
-      let providerBody = {};
-      if (raw) {
-        try { providerBody = JSON.parse(raw); }
-        catch { providerBody = { message: raw.slice(0, 1000) }; }
+      if (!proxyBody || typeof proxyBody !== "object") {
+        egressStarted = true;
+        return json(502, {
+          ...requestContext,
+          error: "egress_proxy_response_ambiguous",
+          henvalt_delivery_stage: "provider_egress",
+        });
       }
+      if (proxyBody.stage !== "provider_egress" && proxyBody.stage !== "pre_provider") {
+        egressStarted = true;
+        return json(502, {
+          ...requestContext,
+          error: "egress_proxy_response_stage_invalid",
+          henvalt_delivery_stage: "provider_egress",
+        });
+      }
+      egressStarted = proxyBody.stage === "provider_egress";
       const responseHeaders = {};
-      const messageId = providerResponse.headers.get("x-message-id");
-      if (messageId) responseHeaders["x-message-id"] = messageId;
-      const normalizedProviderBody = providerBody && typeof providerBody === "object"
-        ? providerBody : { result: providerBody };
-      return json(providerResponse.status, {
+      if (typeof proxyBody.provider_message_id === "string") {
+        responseHeaders["x-message-id"] = proxyBody.provider_message_id;
+      }
+      return json(proxyResponse.status, {
         ...requestContext,
-        ...normalizedProviderBody,
-        henvalt_delivery_stage: "provider_egress",
+        ...proxyBody,
+        henvalt_delivery_stage: egressStarted ? "provider_egress" : "pre_provider",
       }, responseHeaders);
     } catch {
       return json(egressStarted ? 502 : 409, {

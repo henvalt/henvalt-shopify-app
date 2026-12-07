@@ -92,16 +92,15 @@ function harness(options = {}) {
     if (path === "/rest/v1/rpc/assert_mailersend_delivery_envelope") {
       return options.assertResponse || responseJson(true);
     }
-    if (path === "/rest/v1/rpc/begin_mailersend_delivery_egress_v2") {
-      return options.beginResponse || responseJson(true);
-    }
-    if (path === "https://api.mailersend.com/v1/email") {
-      if (options.providerThrows) throw new Error("synthetic provider transport reset");
-      return options.providerResponse || responseJson(
-        { message: "accepted" },
+    if (String(url) === "https://egress.invalid/send") {
+      if (options.proxyThrows) throw new Error("synthetic egress proxy transport reset");
+      return options.proxyResponse || responseJson(
+        { message: "accepted", stage: "provider_egress", provider_message_id: "synthetic-provider-message-id" },
         202,
-        { "x-message-id": "synthetic-provider-message-id" },
       );
+    }
+    if (String(url) === "https://api.mailersend.com/v1/email") {
+      throw new Error("Edge Function must never call MailerSend directly");
     }
     throw new Error("Unexpected network request: " + url);
   };
@@ -110,6 +109,8 @@ function harness(options = {}) {
     handler: createDeliveryHandler({
       supabaseUrl: SUPABASE_URL,
       serviceRoleKey: SERVICE_KEY,
+      egressProxyUrl: "https://egress.invalid/send",
+      egressProxySecret: "synthetic-egress-secret",
       fetchImpl,
     }),
   };
@@ -158,14 +159,17 @@ test("caller supplies identity only; stored request and authorization supply the
     p_recipient: storedRequest.recipient_reference,
     p_idempotency_key: storedRequest.idempotency_key,
   });
-  const providerCall = h.calls.find(c => c.url === "https://api.mailersend.com/v1/email");
-  assert.ok(providerCall);
-  const message = JSON.parse(providerCall.init.body);
-  assert.equal(message.to[0].email, authorized.to);
-  assert.equal(message.from.email, authorized.from_email);
-  assert.equal(message.subject, authorized.subject);
-  assert.equal(message.html, authorized.html_body);
-  assert.equal(providerCall.init.headers.authorization, "Bearer " + PROVIDER_TOKEN);
+  const proxyCall = h.calls.find(c => c.url === "https://egress.invalid/send");
+  assert.ok(proxyCall);
+  const proxyPayload = JSON.parse(proxyCall.init.body);
+  assert.equal(proxyPayload.mode, "v2");
+  assert.equal(proxyPayload.provider_token, PROVIDER_TOKEN);
+  assert.equal(proxyPayload.message.to[0].email, authorized.to);
+  assert.equal(proxyPayload.message.from.email, authorized.from_email);
+  assert.equal(proxyPayload.message.subject, authorized.subject);
+  assert.equal(proxyPayload.message.html, authorized.html_body);
+  assert.match(proxyCall.init.headers["x-henvalt-egress-signature"], /^[a-f0-9]{64}$/i);
+  assert.ok(!h.calls.some(c => c.url === "https://api.mailersend.com/v1/email"));
   const payload = await res.json();
   assert.equal(payload.attempt_id, ATTEMPT_ID);
   assert.equal(payload.fence_epoch, 4);
@@ -243,37 +247,32 @@ test("invalid stored envelope or failed assertion never reaches provider", async
 
 test("final attempt-bound egress fence is required before MailerSend", async (t) => {
   await t.test("fence denial", async () => {
-    const h = harness({ beginResponse: responseJson(false) });
+    const h = harness({ proxyResponse: responseJson({ error: "provider_egress_fence_rejected", stage: "pre_provider" }, 409) });
     const res = await h.handler(request(body()));
     const result = await res.json();
     assert.equal(res.status, 409);
     assert.equal(result.attempt_id, ATTEMPT_ID);
     assert.equal(result.henvalt_delivery_stage, "pre_provider");
     assert.ok(!h.calls.some(c => c.url === "https://api.mailersend.com/v1/email"));
-    const begin = h.calls.find(c => c.url.endsWith("/begin_mailersend_delivery_egress_v2"));
-    assert.deepEqual(JSON.parse(begin.init.body), {
-      p_tenant_id: TENANT_ID,
-      p_delivery_request_id: DELIVERY_ID,
-      p_attempt_id: ATTEMPT_ID,
-      p_claim_token: CLAIM_TOKEN,
-      p_fence_epoch: 4,
-      p_retry_job_id: null,
-      p_retry_worker_id: null,
-      p_generation_number: null,
-    });
+    const proxy = h.calls.find(c => c.url === "https://egress.invalid/send");
+    const proxyPayload = JSON.parse(proxy.init.body);
+    assert.equal(proxyPayload.attempt_id, ATTEMPT_ID);
+    assert.equal(proxyPayload.claim_token, CLAIM_TOKEN);
+    assert.equal(proxyPayload.fence_epoch, 4);
+    assert.ok(!h.calls.some(c => c.url === "https://api.mailersend.com/v1/email"));
   });
   await t.test("fence unavailable", async () => {
-    const h = harness({ beginResponse: new Response("{}", { status: 503 }) });
+    const h = harness({ proxyResponse: responseJson({ error: "egress_database_or_authorization_failed", stage: "pre_provider" }, 503) });
     const res = await h.handler(request(body()));
     assert.equal(res.status, 503);
     assert.ok(!h.calls.some(c => c.url === "https://api.mailersend.com/v1/email"));
   });
 });
 
-test("retry lease is rechecked at final egress and lost ownership stops the send", async () => {
+test("retry identity reaches the locked final-egress worker and a denied fence stops the send", async () => {
   const h = harness({
-    renewResults: [true, false],
-    beginResponse: responseJson(false),
+    renewResults: [true],
+    proxyResponse: responseJson({ error: "provider_egress_fence_rejected", stage: "pre_provider" }, 409),
   });
   const res = await h.handler(request(body({
     retry_job_id: RETRY_JOB_ID,
@@ -282,13 +281,18 @@ test("retry lease is rechecked at final egress and lost ownership stops the send
   })));
   const result = await res.json();
   assert.equal(res.status, 409);
-  assert.equal(result.retry_job_claim_lost, true);
-  assert.equal(h.calls.filter(c => c.url.endsWith("/renew_delivery_retry_job_lease")).length, 2);
+  assert.equal(result.henvalt_delivery_stage, "pre_provider");
+  assert.equal(h.calls.filter(c => c.url.endsWith("/renew_delivery_retry_job_lease")).length, 1);
+  const proxy = h.calls.find(c => c.url === "https://egress.invalid/send");
+  const proxyPayload = JSON.parse(proxy.init.body);
+  assert.equal(proxyPayload.retry_job_id, RETRY_JOB_ID);
+  assert.equal(proxyPayload.retry_worker_id, RETRY_WORKER_ID);
+  assert.equal(proxyPayload.generation_number, 2);
   assert.ok(!h.calls.some(c => c.url === "https://api.mailersend.com/v1/email"));
 });
 
 test("provider transport ambiguity is reported with the exact attempt identity", async () => {
-  const h = harness({ providerThrows: true });
+  const h = harness({ proxyThrows: true });
   const res = await h.handler(request(body()));
   const result = await res.json();
   assert.equal(res.status, 502);
@@ -313,7 +317,6 @@ test("successful provider response includes attempt identity and uses only serve
     SUPABASE_URL + "/rest/v1/rpc/claim_mailersend_delivery_v2",
     SUPABASE_URL + "/rest/v1/rpc/get_mailersend_reply_to_for_delivery",
     SUPABASE_URL + "/rest/v1/rpc/assert_mailersend_delivery_envelope",
-    SUPABASE_URL + "/rest/v1/rpc/begin_mailersend_delivery_egress_v2",
-    "https://api.mailersend.com/v1/email",
+    "https://egress.invalid/send",
   ]);
 });
