@@ -87,3 +87,18 @@ test('one-off preparation and retry reset serialize before opportunity/request r
   const retryCheck = retryBlock.indexOf('IF lower(btrim(COALESCE(p_recipient');
   assert.ok(retryStart >= 0 && retryLock >= 0 && retryCheck > retryLock);
 });
+
+test('all identified order, suppression, eligibility and tenant control writers join the shared egress lock', () => {
+  for (const signature of [
+    "to_regprocedure('henvalt.suppress_customer_recovery(uuid,uuid,text)')",
+    "to_regprocedure('henvalt.apply_eligibility(uuid,henvalt.opportunity_status)')",
+    "to_regprocedure('henvalt.project_order_from_event(uuid)')",
+    "to_regprocedure('henvalt.stop_recovery_after_order(uuid)')",
+    "to_regprocedure('henvalt.reconcile_deferred_payment_webhooks(integer)')",
+    "to_regprocedure('henvalt.deactivate_shopify_connection_on_uninstall(uuid,text,uuid,uuid)')",
+    "to_regprocedure('henvalt.control_plane_update_app_preferences(text,text,jsonb)')",
+    "to_regprocedure('henvalt.control_plane_update_sender_profile(text,jsonb)')",
+  ]) assert.ok(migration.includes(signature), signature);
+  assert.ok(migration.includes("henvalt:mailer-send-tenant:"));
+  assert.ok(migration.includes("lock_tenant_mailersend_egress"));
+});
