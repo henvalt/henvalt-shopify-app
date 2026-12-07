@@ -454,6 +454,49 @@ BEGIN
     E'  PERFORM henvalt.lock_tenant_mailersend_egress(v_tenant_id);\n\n  UPDATE henvalt.billing_accounts');
   IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_BILLING_PATCH_FAILED'; END IF;
   EXECUTE v_patched;
+
+  -- The public control-plane disconnect wrapper locks the connection row
+  -- before calling uninstall. Acquire tenant egress lock before that row lock.
+  v_oid := to_regprocedure('henvalt.control_plane_disconnect_shop(text,uuid,uuid)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_DISCONNECT_WRAPPER_MISSING'; END IF;
+  v_definition := pg_get_functiondef(v_oid);
+  v_patched := replace(v_definition,
+    '  v_connection record;',
+    '  v_connection record;\n  v_tenant_id uuid;');
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_DISCONNECT_DECLARE_FAILED'; END IF;
+  v_definition := v_patched;
+  v_patched := replace(v_definition,
+    E'  SELECT sc.id, sc.tenant_id, sc.active\n    INTO v_connection',
+    E'  SELECT sc.tenant_id INTO v_tenant_id\n    FROM henvalt.shopify_connections sc\n   WHERE lower(sc.shop_domain) = v_shop\n   LIMIT 1;\n  IF v_tenant_id IS NULL THEN\n    RAISE EXCEPTION ''Shopify connection not found'' USING ERRCODE = ''P0002'';\n  END IF;\n  PERFORM henvalt.lock_tenant_mailersend_egress(v_tenant_id);\n\n  SELECT sc.id, sc.tenant_id, sc.active\n    INTO v_connection');
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_DISCONNECT_PATCH_FAILED'; END IF;
+  EXECUTE v_patched;
+
+  -- Billing webhooks can change active/cancelled subscription state. Serialize
+  -- that transition against the same tenant send-start boundary.
+  v_oid := to_regprocedure('henvalt.control_plane_sync_billing_account(text,jsonb)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_BILLING_SYNC_MISSING'; END IF;
+  v_definition := pg_get_functiondef(v_oid);
+  v_patched := replace(v_definition,
+    E'  IF v_tenant_id IS NULL THEN RAISE EXCEPTION ''No active HENVALT tenant for shop'' USING ERRCODE = ''42501''; END IF;',
+    E'  IF v_tenant_id IS NULL THEN RAISE EXCEPTION ''No active HENVALT tenant for shop'' USING ERRCODE = ''42501''; END IF;\n  PERFORM henvalt.lock_tenant_mailersend_egress(v_tenant_id);');
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_BILLING_SYNC_PATCH_FAILED'; END IF;
+  EXECUTE v_patched;
+
+  -- Identity suggestions are not yet active sender identities, but the writer
+  -- updates the tenant row and must preserve the same lock-before-row ordering.
+  v_oid := to_regprocedure('henvalt.control_plane_store_shopify_identity_suggestion(text,jsonb)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_IDENTITY_SUGGESTION_MISSING'; END IF;
+  v_definition := pg_get_functiondef(v_oid);
+  v_patched := replace(v_definition,
+    'DECLARE v_tenant henvalt.tenants%ROWTYPE;',
+    'DECLARE v_tenant henvalt.tenants%ROWTYPE; v_tenant_id uuid;');
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_IDENTITY_SUGGESTION_DECLARE_FAILED'; END IF;
+  v_definition := v_patched;
+  v_patched := replace(v_definition,
+    E'  SELECT t.* INTO v_tenant\n  FROM henvalt.shopify_connections sc\n  JOIN henvalt.tenants t ON t.id=sc.tenant_id\n  WHERE lower(sc.shop_domain)=lower(trim(p_shop_domain))\n    AND sc.active IS TRUE AND t.status=''ACTIVE''\n  FOR UPDATE OF t;',
+    E'  SELECT t.id INTO v_tenant_id\n  FROM henvalt.shopify_connections sc\n  JOIN henvalt.tenants t ON t.id=sc.tenant_id\n  WHERE lower(sc.shop_domain)=lower(trim(p_shop_domain))\n    AND sc.active IS TRUE AND t.status=''ACTIVE'';\n  IF v_tenant_id IS NULL THEN\n    RETURN jsonb_build_object(''stored'',false,''reason'',''active_shop_connection_not_found'');\n  END IF;\n  PERFORM henvalt.lock_tenant_mailersend_egress(v_tenant_id);\n  SELECT t.* INTO v_tenant\n  FROM henvalt.shopify_connections sc\n  JOIN henvalt.tenants t ON t.id=sc.tenant_id\n  WHERE lower(sc.shop_domain)=lower(trim(p_shop_domain))\n    AND sc.active IS TRUE AND t.status=''ACTIVE''\n  FOR UPDATE OF t;');
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_IDENTITY_SUGGESTION_PATCH_FAILED'; END IF;
+  EXECUTE v_patched;
 END;
 $patch$;
 
