@@ -344,8 +344,8 @@ DECLARE
   v_event record;
   v_order record;
 BEGIN
-  IF v_order.checkout_id IS NOT NULL THEN
-    UPDATE henvalt.orders SET checkout_id=v_order.checkout_id WHERE id=v_order.id;
+      IF v_order.checkout_id IS NOT NULL THEN
+        UPDATE henvalt.orders SET checkout_id=v_order.checkout_id WHERE id=v_order.id;
   END IF;
   RETURN '{}'::jsonb;
 END;
