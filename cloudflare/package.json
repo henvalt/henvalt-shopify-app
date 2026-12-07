@@ -1,5 +1,8 @@
 {
   "name": "henvalt-mailersend-egress-worker",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "pg": "8.16.3"
+  }
 }
