@@ -1,6 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
-const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 
 const json = (status: number, body: Record<string, unknown>, extra: Record<string, string> = {}) =>
@@ -63,7 +62,7 @@ Deno.serve(async (req: Request) => {
   }
 
   if (req.method !== "POST") return json(405, { error: "method_not_allowed" });
-  if (!SUPABASE_URL || !SERVICE_ROLE_KEY) return json(503, { error: "delivery_service_not_configured" });
+  if (!SERVICE_ROLE_KEY) return json(503, { error: "delivery_service_not_configured" });
 
   const authorization = req.headers.get("authorization") ?? "";
   const bearer = authorization.match(/^Bearer\s+(.+)$/i)?.[1] ?? "";
