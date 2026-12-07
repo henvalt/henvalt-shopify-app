@@ -92,7 +92,7 @@ export function createMailerSendEgressHandler({ ClientImpl = Client, fetchImpl =
     try {
       await client.connect();
       const identityResult = await client.query(
-        "SELECT henvalt.get_mailersend_delivery_recipient_for_egress($1::uuid, $2::uuid) AS recipient",
+        "SELECT henvalt_egress.get_mailersend_delivery_recipient_for_egress($1::uuid, $2::uuid) AS recipient",
         [body.delivery_request_id, body.tenant_id],
       );
       const recipient = identityResult.rows?.[0]?.recipient;
@@ -110,7 +110,7 @@ export function createMailerSendEgressHandler({ ClientImpl = Client, fetchImpl =
       // initial lookup and lock acquisition, fail closed instead of sending to
       // an address that is no longer the delivery request's current recipient.
       const lockedIdentityResult = await client.query(
-        "SELECT henvalt.get_mailersend_delivery_recipient_for_egress($1::uuid, $2::uuid) AS recipient",
+        "SELECT henvalt_egress.get_mailersend_delivery_recipient_for_egress($1::uuid, $2::uuid) AS recipient",
         [body.delivery_request_id, body.tenant_id],
       );
       if (lockedIdentityResult.rows?.[0]?.recipient !== recipient) {
@@ -119,14 +119,14 @@ export function createMailerSendEgressHandler({ ClientImpl = Client, fetchImpl =
 
       if (body.mode === "legacy") {
         const tokenResult = await client.query(
-          "SELECT henvalt.get_mailersend_token_for_delivery($1::uuid, $2::uuid) AS provider_token",
+          "SELECT henvalt_egress.get_mailersend_token_for_delivery($1::uuid, $2::uuid) AS provider_token",
           [body.tenant_id, body.delivery_request_id],
         );
         providerToken = tokenResult.rows?.[0]?.provider_token || "";
       } else {
         providerToken = body.provider_token;
         const fence = await client.query(
-          "SELECT henvalt.begin_mailersend_delivery_egress_v2_for_egress($1::uuid,$2::uuid,$3::uuid,$4::text,$5::bigint,$6::uuid,$7::text,$8::integer) AS allowed",
+          "SELECT henvalt_egress.begin_mailersend_delivery_egress_v2($1::uuid,$2::uuid,$3::uuid,$4::text,$5::bigint,$6::uuid,$7::text,$8::integer) AS allowed",
           [
             body.tenant_id, body.delivery_request_id, body.attempt_id, body.claim_token,
             Number(body.fence_epoch), body.retry_job_id || null, body.retry_worker_id || null,
