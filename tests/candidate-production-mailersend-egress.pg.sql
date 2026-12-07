@@ -108,6 +108,15 @@ CREATE TABLE henvalt.recovery_interventions (
   status henvalt.intervention_status,
   updated_at timestamptz DEFAULT now()
 );
+CREATE TABLE henvalt.webhook_events (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid,
+  topic text,
+  processing_status text,
+  payload jsonb,
+  metadata jsonb,
+  received_at timestamptz DEFAULT now()
+);
 CREATE TABLE henvalt.orders (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid,
@@ -430,7 +439,17 @@ DECLARE
   v_order record;
   v_error text;
 BEGIN
-  FOR v_event IN SELECT 1 LOOP
+  FOR v_event IN
+    SELECT w.id, w.tenant_id, w.payload, w.metadata
+      FROM henvalt.webhook_events w
+     WHERE w.topic = 'order_transactions/create'
+       AND w.processing_status = 'FAILED'
+       AND COALESCE((w.metadata->>'payment_reconciliation_pending')::boolean, false) IS TRUE
+       AND COALESCE(NULLIF(w.metadata->>'payment_reconciliation_next_at','')::timestamptz, now()) <= now()
+     ORDER BY w.received_at ASC
+     FOR UPDATE SKIP LOCKED
+     LIMIT GREATEST(1, LEAST(COALESCE(p_limit,10),100))
+  LOOP
       IF v_order.checkout_id IS NOT NULL THEN
         UPDATE henvalt.orders SET checkout_id=v_order.checkout_id WHERE id=v_order.id;
       END IF;
