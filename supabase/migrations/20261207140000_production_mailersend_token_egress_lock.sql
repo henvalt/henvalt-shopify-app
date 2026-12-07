@@ -76,6 +76,64 @@ REVOKE ALL ON FUNCTION henvalt.lock_customer_communication_identity_set(uuid,tex
 REVOKE ALL ON FUNCTION henvalt.lock_customer_communication_identity_set(uuid,text[]) FROM anon, authenticated;
 GRANT EXECUTE ON FUNCTION henvalt.lock_customer_communication_identity_set(uuid,text[]) TO service_role;
 
+-- Customer-level lock serializes email/consent/privacy mutations for one
+-- customer even when the email address itself changes during concurrent writes.
+CREATE OR REPLACE FUNCTION henvalt.lock_customer_communication_customer(
+  p_tenant_id uuid,
+  p_customer_id uuid
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, henvalt, pg_temp
+AS $function$
+BEGIN
+  IF p_tenant_id IS NULL OR p_customer_id IS NULL THEN
+    RETURN;
+  END IF;
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended(
+      'henvalt:customer-communication-customer:' || p_tenant_id::text || ':' || p_customer_id::text,
+      0
+    )
+  );
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION henvalt.lock_customer_communication_customer(uuid,uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION henvalt.lock_customer_communication_customer(uuid,uuid) FROM anon, authenticated;
+GRANT EXECUTE ON FUNCTION henvalt.lock_customer_communication_customer(uuid,uuid) TO service_role;
+
+CREATE OR REPLACE FUNCTION henvalt.lock_customer_communication_customer_set(
+  p_tenant_id uuid,
+  p_customer_ids uuid[]
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, henvalt, pg_temp
+AS $function$
+DECLARE
+  v_customer_id uuid;
+BEGIN
+  IF p_tenant_id IS NULL THEN
+    RAISE EXCEPTION 'COMMUNICATION_TENANT_REQUIRED' USING ERRCODE = '22023';
+  END IF;
+  FOR v_customer_id IN
+    SELECT DISTINCT candidate.customer_id
+      FROM unnest(COALESCE(p_customer_ids, ARRAY[]::uuid[])) AS candidate(customer_id)
+     WHERE candidate.customer_id IS NOT NULL
+     ORDER BY candidate.customer_id
+  LOOP
+    PERFORM henvalt.lock_customer_communication_customer(p_tenant_id, v_customer_id);
+  END LOOP;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION henvalt.lock_customer_communication_customer_set(uuid,uuid[]) FROM PUBLIC;
+REVOKE ALL ON FUNCTION henvalt.lock_customer_communication_customer_set(uuid,uuid[]) FROM anon, authenticated;
+GRANT EXECUTE ON FUNCTION henvalt.lock_customer_communication_customer_set(uuid,uuid[]) TO service_role;
+
 CREATE OR REPLACE FUNCTION henvalt.lock_customer_communication_identity_pair(
   p_tenant_id uuid,
   p_email_a text,
