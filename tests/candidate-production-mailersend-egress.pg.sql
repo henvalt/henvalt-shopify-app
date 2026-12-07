@@ -709,10 +709,17 @@ DECLARE
   v_customer_lock_pos integer;
   v_update_pos integer;
 BEGIN
-  IF NOT has_table_privilege('service_role','henvalt.billing_accounts','INSERT')
-     OR NOT has_table_privilege('service_role','henvalt.billing_accounts','UPDATE')
-     OR NOT has_table_privilege('service_role','henvalt.billing_accounts','DELETE') THEN
-    RAISE EXCEPTION 'ASSERT_BILLING_ACCOUNTS_EXISTING_DML_GRANTS_CHANGED';
+  IF has_table_privilege('service_role','henvalt.billing_accounts','INSERT')
+     OR has_table_privilege('service_role','henvalt.billing_accounts','UPDATE')
+     OR has_table_privilege('service_role','henvalt.billing_accounts','DELETE')
+     OR NOT has_table_privilege('service_role','henvalt.billing_accounts','SELECT') THEN
+    RAISE EXCEPTION 'ASSERT_BILLING_ACCOUNTS_DIRECT_DML_NOT_REVOKED';
+  END IF;
+  IF has_table_privilege('service_role','henvalt.session_aliases','INSERT')
+     OR has_table_privilege('service_role','henvalt.session_aliases','UPDATE')
+     OR has_table_privilege('service_role','henvalt.session_aliases','DELETE')
+     OR NOT has_table_privilege('service_role','henvalt.session_aliases','SELECT') THEN
+    RAISE EXCEPTION 'ASSERT_SESSION_ALIAS_DIRECT_DML_NOT_REVOKED';
   END IF;
   IF NOT has_table_privilege('service_role','henvalt.email_usage_measurements','INSERT')
      OR NOT has_table_privilege('service_role','henvalt.email_usage_measurements','UPDATE')
@@ -724,22 +731,19 @@ BEGIN
      OR NOT has_table_privilege('service_role','henvalt.communication_jurisdiction_policies','DELETE') THEN
     RAISE EXCEPTION 'ASSERT_JURISDICTION_POLICY_EXISTING_DML_GRANTS_CHANGED';
   END IF;
-  IF NOT has_table_privilege('service_role','henvalt.session_aliases','INSERT')
-     OR NOT has_table_privilege('service_role','henvalt.session_aliases','UPDATE')
-     OR NOT has_table_privilege('service_role','henvalt.session_aliases','DELETE') THEN
-    RAISE EXCEPTION 'ASSERT_SESSION_ALIAS_EXISTING_DML_GRANTS_CHANGED';
-  END IF;
 
   IF (SELECT count(*) FROM pg_trigger
        WHERE NOT tgisinternal
-         AND tgname IN (
-           'billing_accounts_mailersend_egress_lock',
-           'email_usage_measurements_mailersend_egress_lock',
-           'session_aliases_mailersend_egress_lock'
-         )) <> 3
+         AND tgname IN ('email_usage_measurements_mailersend_egress_lock')) <> 1
      OR position('lock_tenant_mailersend_egress' IN
-          pg_get_functiondef('henvalt.guard_tenant_mailersend_egress()'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION 'ASSERT_TENANT_EGRESS_GUARD_TRIGGERS_MISSING';
+          pg_get_functiondef('henvalt.guard_tenant_mailersend_egress()'::regprocedure)) = 0
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_trigger
+        WHERE tgrelid='henvalt.email_usage_measurements'::regclass
+          AND tgname='email_usage_measurements_mailersend_egress_lock'
+          AND NOT tgisinternal
+     ) THEN
+    RAISE EXCEPTION 'ASSERT_TENANT_EGRESS_GUARD_TRIGGER_MISSING';
   END IF;
 
   IF NOT EXISTS (
