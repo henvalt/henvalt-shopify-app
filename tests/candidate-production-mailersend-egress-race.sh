@@ -278,6 +278,7 @@ wait_for_marker "$tmpdir/global-policy-egress-first.log" "GLOBAL_POLICY_EGRESS_L
 {
   printf '%s\\n' "BEGIN;"
   printf '%s\\n' "UPDATE henvalt.communication_jurisdiction_policies SET enabled=false WHERE country_code='US';"
+  printf '%s\\n' "UPDATE henvalt.country_code_registry SET enabled=false WHERE country_code='US';"
   printf '%s\\n' "SELECT 'GLOBAL_POLICY_WRITER_ACQUIRED';"
   printf '%s\\n' "COMMIT;"
 } | "${psql_cmd[@]}" >"$tmpdir/global-policy-writer-after.log" 2>&1 &
