@@ -34,6 +34,8 @@ CREATE TABLE henvalt.billing_accounts (
   tenant_id uuid PRIMARY KEY,
   status text
 );
+INSERT INTO henvalt.billing_accounts(tenant_id,status)
+VALUES('00000000-0000-0000-0000-000000000001','ACTIVE');
 CREATE TABLE henvalt.email_usage_measurements (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid,
