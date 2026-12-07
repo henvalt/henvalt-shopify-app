@@ -271,6 +271,34 @@ ON CONFLICT (id) DO UPDATE SET
   egress_started_at=NULL,
   state='PENDING';
 
+UPDATE henvalt.customers
+   SET email = 'changed-before-v2-egress@example.test'
+ WHERE id = '00000000-0000-0000-0000-000000000017';
+
+DO $customer_identity_assert$
+DECLARE
+  v_allowed boolean;
+BEGIN
+  SELECT henvalt.begin_mailersend_delivery_egress_v2(
+    '00000000-0000-0000-0000-000000000001',
+    '00000000-0000-0000-0000-000000000015',
+    '00000000-0000-0000-0000-000000000016',
+    'v2-race-claim-token',
+    1,
+    NULL,
+    NULL,
+    NULL
+  ) INTO v_allowed;
+  IF v_allowed IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'V2_FINAL_EGRESS_ALLOWED_STALE_CUSTOMER_EMAIL';
+  END IF;
+END;
+$customer_identity_assert$;
+
+UPDATE henvalt.customers
+   SET email = 'v2-egress-race@example.test'
+ WHERE id = '00000000-0000-0000-0000-000000000017';
+
 DO $assert$
 DECLARE
   v_definition text;
