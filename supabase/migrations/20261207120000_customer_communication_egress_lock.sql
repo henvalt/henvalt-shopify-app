@@ -162,7 +162,7 @@ BEGIN
   v_patched := replace(
     v_definition,
     '  v_request henvalt.delivery_requests%ROWTYPE;',
-    '  v_request henvalt.delivery_requests%ROWTYPE;\n  v_recipient_email text;\n  v_opportunity_id uuid;\n  v_customer_id uuid;'
+    E'  v_request henvalt.delivery_requests%ROWTYPE;\n  v_recipient_email text;\n  v_opportunity_id uuid;\n  v_customer_id uuid;'
   );
   IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_EGRESS_DECLARE_PATCH_FAILED'; END IF;
   v_definition := v_patched;
