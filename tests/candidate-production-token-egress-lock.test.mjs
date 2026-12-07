@@ -117,4 +117,6 @@ test('service role cannot directly mutate billing, email-usage or jurisdiction s
   assert.ok(migration.includes('henvalt.billing_accounts'));
   assert.ok(migration.includes('henvalt.email_usage_measurements'));
   assert.ok(migration.includes('henvalt.communication_jurisdiction_policies'));
+  assert.ok(migration.includes('guard_communication_jurisdiction_policy_egress'));
+  assert.ok(migration.includes('henvalt:communication-jurisdiction-policy'));
 });
