@@ -26,8 +26,8 @@ test("worker uses a session-level lock with the exact existing tenant-recipient 
   assert.match(worker, /pg_advisory_unlock\(hashtextextended\(\$1, 0\)\)/);
   assert.match(worker, /henvalt:customer-communication:/);
   assert.match(worker, /get_mailersend_delivery_recipient_for_egress/);
-  assert.match(worker, /henvalt\.get_mailersend_token_for_delivery/);
-  assert.match(worker, /henvalt\.begin_mailersend_delivery_egress_v2/);
+  assert.match(worker, /henvalt_egress\.get_mailersend_token_for_delivery/);
+  assert.match(worker, /henvalt_egress\.begin_mailersend_delivery_egress_v2/);
   assert.match(worker, /https:\/\/api\.mailersend\.com\/v1\/email/);
   assert.match(worker, /finally/);
 });
@@ -36,8 +36,11 @@ test("database role is restricted to identity reads and SECURITY DEFINER authori
   assert.match(roleMigration, /CREATE ROLE henvalt_mailersend_egress\s+LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION/);
   assert.match(roleMigration, /GRANT EXECUTE ON FUNCTION henvalt\.get_mailersend_delivery_recipient_for_egress/);
   assert.doesNotMatch(roleMigration, /GRANT SELECT \(id, tenant_id, recipient_reference\)/);
-  assert.match(roleMigration, /GRANT EXECUTE ON FUNCTION henvalt\.get_mailersend_token_for_delivery/);
-  assert.match(roleMigration, /GRANT EXECUTE ON FUNCTION henvalt\.begin_mailersend_delivery_egress_v2/);
+  assert.match(roleMigration, /CREATE SCHEMA henvalt_egress/);
+  assert.match(roleMigration, /GRANT USAGE ON SCHEMA henvalt_egress TO henvalt_mailersend_egress/);
+  assert.match(roleMigration, /GRANT EXECUTE ON FUNCTION henvalt_egress\.get_mailersend_token_for_delivery/);
+  assert.match(roleMigration, /GRANT EXECUTE ON FUNCTION henvalt_egress\.begin_mailersend_delivery_egress_v2/);
+  assert.doesNotMatch(roleMigration, /GRANT USAGE ON SCHEMA henvalt TO henvalt_mailersend_egress/);
   assert.doesNotMatch(roleMigration, /GRANT ALL ON ALL TABLES/);
   assert.doesNotMatch(roleMigration, /GRANT service_role TO henvalt_mailersend_egress/);
   assert.match(roleMigration, /ALTER ROLE henvalt_mailersend_egress PASSWORD '<fresh random secret>'/);
