@@ -135,6 +135,20 @@ REVOKE ALL ON FUNCTION henvalt.lock_tenant_mailersend_egress(uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION henvalt.lock_tenant_mailersend_egress(uuid) FROM anon, authenticated;
 GRANT EXECUTE ON FUNCTION henvalt.lock_tenant_mailersend_egress(uuid) TO service_role;
 
+-- Direct service-role table writes bypass the advisory-locking control-plane
+-- RPCs and can change send eligibility/limits while an egress session is active.
+-- Keep read access but route these mutations through SECURITY DEFINER RPCs or
+-- controlled migrations.
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER
+  ON TABLE henvalt.billing_accounts,
+            henvalt.email_usage_measurements,
+            henvalt.communication_jurisdiction_policies
+  FROM service_role;
+GRANT SELECT ON TABLE henvalt.billing_accounts,
+                         henvalt.email_usage_measurements,
+                         henvalt.communication_jurisdiction_policies
+  TO service_role;
+
 DO $patch$
 DECLARE
   v_oid regprocedure;
