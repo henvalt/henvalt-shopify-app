@@ -23,6 +23,8 @@ on:
       - "tests/candidate-production-mailersend-egress.pg.sql"
       - "tests/candidate-production-mailersend-egress-race.sh"
       - "tests/candidate-production-token-egress-lock.test.mjs"
+      - "tests/candidate-v2-final-egress-lock.pg.sql"
+      - "tests/candidate-v2-final-egress-lock-race.sh"
       - "tests/henvalt-mailersend-delivery-handler.test.mjs"
       - "docs/MAILERSEND_SESSION_LOCKED_EGRESS_WORKER.md"
       - ".github/workflows/candidate-mailersend-session-locked-egress.yml"
