@@ -81,7 +81,7 @@ export function createMailerSendEgressHandler({ ClientImpl = Client, fetchImpl =
 
     const client = new ClientImpl({
       connectionString: env.DATABASE_URL,
-      ssl: { rejectUnauthorized: true },
+      ssl: env.DATABASE_SSL === "disable" ? false : { rejectUnauthorized: true },
       connectionTimeoutMillis: 5_000,
       statement_timeout: 5_000,
       application_name: "henvalt-mailersend-egress-session-lock",
