@@ -169,15 +169,28 @@ BEGIN
   v_patched := replace(
     v_definition,
     'SELECT dr.intervention_id INTO v_intervention_id',
-    'SELECT dr.intervention_id, lower(btrim(dr.recipient_reference)) INTO v_intervention_id, v_recipient_email'
+    'SELECT dr.intervention_id, dr.opportunity_id, lower(btrim(dr.recipient_reference)) INTO v_intervention_id, v_opportunity_id, v_recipient_email'
   );
   IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_EGRESS_RECIPIENT_PATCH_FAILED'; END IF;
   v_definition := v_patched;
   v_patched := replace(
     v_definition,
-    $anchor$IF NOT FOUND THEN RAISE EXCEPTION 'DELIVERY_REQUEST_NOT_FOUND'; END IF;
+    $replacement$IF NOT FOUND THEN RAISE EXCEPTION 'DELIVERY_REQUEST_NOT_FOUND'; END IF;
 
-  SELECT * INTO v_intervention$anchor$,
+  PERFORM henvalt.lock_customer_communication_identity(p_tenant_id, v_recipient_email);
+
+  -- Serialize against customer email/consent updates even if an update raced
+  -- the initial non-locking identity lookup. Take this row lock before lifecycle
+  -- rows to preserve the writer lock order (identity -> customer -> lifecycle).
+  SELECT c.id INTO v_customer_id
+    FROM henvalt.opportunities o
+    JOIN henvalt.customers c ON c.id = o.customer_id AND c.tenant_id = o.tenant_id
+   WHERE o.id = v_opportunity_id
+     AND o.tenant_id = p_tenant_id
+   FOR SHARE OF c;
+  IF NOT FOUND THEN RAISE EXCEPTION 'DELIVERY_CUSTOMER_NOT_FOUND'; END IF;
+
+  SELECT * INTO v_intervention$replacement$,
     $replacement$IF NOT FOUND THEN RAISE EXCEPTION 'DELIVERY_REQUEST_NOT_FOUND'; END IF;
 
   PERFORM henvalt.lock_customer_communication_identity(p_tenant_id, v_recipient_email);
