@@ -145,18 +145,32 @@ SECURITY DEFINER
 SET search_path = pg_catalog, henvalt, pg_temp
 AS $function$
 DECLARE
-  v_tenant_id uuid;
+  v_old_tenant_id uuid;
+  v_new_tenant_id uuid;
 BEGIN
   IF TG_OP = 'DELETE' THEN
-    v_tenant_id := OLD.tenant_id;
-  ELSE
-    v_tenant_id := NEW.tenant_id;
-  END IF;
-  PERFORM henvalt.lock_tenant_mailersend_egress(v_tenant_id);
-  IF TG_OP = 'DELETE' THEN
+    v_old_tenant_id := OLD.tenant_id;
+    PERFORM henvalt.lock_tenant_mailersend_egress(v_old_tenant_id);
     RETURN OLD;
+  ELSIF TG_OP = 'UPDATE' THEN
+    v_old_tenant_id := OLD.tenant_id;
+    v_new_tenant_id := NEW.tenant_id;
+    IF v_old_tenant_id IS DISTINCT FROM v_new_tenant_id THEN
+      IF v_old_tenant_id < v_new_tenant_id THEN
+        PERFORM henvalt.lock_tenant_mailersend_egress(v_old_tenant_id);
+        PERFORM henvalt.lock_tenant_mailersend_egress(v_new_tenant_id);
+      ELSE
+        PERFORM henvalt.lock_tenant_mailersend_egress(v_new_tenant_id);
+        PERFORM henvalt.lock_tenant_mailersend_egress(v_old_tenant_id);
+      END IF;
+    ELSE
+      PERFORM henvalt.lock_tenant_mailersend_egress(v_new_tenant_id);
+    END IF;
+    RETURN NEW;
+  ELSE
+    PERFORM henvalt.lock_tenant_mailersend_egress(NEW.tenant_id);
+    RETURN NEW;
   END IF;
-  RETURN NEW;
 END;
 $function$;
 
