@@ -208,6 +208,13 @@ BEFORE INSERT OR UPDATE OR DELETE ON henvalt.communication_jurisdiction_policies
 FOR EACH ROW
 EXECUTE FUNCTION henvalt.guard_communication_jurisdiction_policy_egress();
 
+DROP TRIGGER IF EXISTS country_code_registry_mailersend_egress_lock
+  ON henvalt.country_code_registry;
+CREATE TRIGGER country_code_registry_mailersend_egress_lock
+BEFORE INSERT OR UPDATE OR DELETE ON henvalt.country_code_registry
+FOR EACH ROW
+EXECUTE FUNCTION henvalt.guard_communication_jurisdiction_policy_egress();
+
 DO $patch$
 DECLARE
   v_oid regprocedure;
