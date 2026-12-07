@@ -187,6 +187,70 @@ $function$;
 
 \ir ../supabase/migrations/20261207150000_v2_mailersend_final_egress_identity_lock.sql
 
+
+-- Seed a deterministic v2 delivery request and attempt for the two-session race.
+INSERT INTO henvalt.recovery_interventions (id, tenant_id, status, delivery_frozen_at)
+VALUES (
+  '00000000-0000-0000-0000-000000000004',
+  '00000000-0000-0000-0000-000000000001',
+  'SENDING',
+  NULL
+)
+ON CONFLICT (id) DO UPDATE SET status='SENDING', delivery_frozen_at=NULL;
+
+INSERT INTO henvalt.delivery_requests (
+  id, tenant_id, intervention_id, recipient_reference, status,
+  provider_claimed_at, provider_egress_started_at, channel, provider,
+  current_attempt_id, provider_claim_epoch, provider_claim_expires_at,
+  provider_claim_token_hash
+) VALUES (
+  '00000000-0000-0000-0000-000000000005',
+  '00000000-0000-0000-0000-000000000001',
+  '00000000-0000-0000-0000-000000000004',
+  'v2-egress-race@example.test',
+  'PENDING',
+  clock_timestamp(),
+  NULL,
+  'EMAIL',
+  'mailersend',
+  '00000000-0000-0000-0000-000000000006',
+  1,
+  clock_timestamp() + interval '5 minutes',
+  encode(extensions.digest('v2-race-claim-token', 'sha256'), 'hex')
+)
+ON CONFLICT (id) DO UPDATE SET
+  intervention_id=EXCLUDED.intervention_id,
+  recipient_reference=EXCLUDED.recipient_reference,
+  status='PENDING',
+  provider_claimed_at=clock_timestamp(),
+  provider_egress_started_at=NULL,
+  channel='EMAIL',
+  provider='mailersend',
+  current_attempt_id=EXCLUDED.current_attempt_id,
+  provider_claim_epoch=1,
+  provider_claim_expires_at=clock_timestamp()+interval '5 minutes',
+  provider_claim_token_hash=EXCLUDED.provider_claim_token_hash;
+
+INSERT INTO henvalt.delivery_attempts (
+  id, tenant_id, delivery_request_id, claim_token_hash,
+  fence_epoch, lease_expires_at, egress_started_at, state
+) VALUES (
+  '00000000-0000-0000-0000-000000000006',
+  '00000000-0000-0000-0000-000000000001',
+  '00000000-0000-0000-0000-000000000005',
+  encode(extensions.digest('v2-race-claim-token', 'sha256'), 'hex'),
+  1,
+  clock_timestamp() + interval '5 minutes',
+  NULL,
+  'PENDING'
+)
+ON CONFLICT (id) DO UPDATE SET
+  claim_token_hash=EXCLUDED.claim_token_hash,
+  fence_epoch=1,
+  lease_expires_at=clock_timestamp()+interval '5 minutes',
+  egress_started_at=NULL,
+  state='PENDING';
+
 DO $assert$
 DECLARE
   v_definition text;
