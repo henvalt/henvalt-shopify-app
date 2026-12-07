@@ -100,6 +100,10 @@ test("legacy egress holds the exact recipient session lock from token authorizat
   });
   assert.equal(res.status, 202, JSON.stringify(await res.clone().json()));
   const sql = db.calls.filter((c) => c.kind === "query");
+  const identityReads = sql.filter((c) => c.sql.includes("get_mailersend_delivery_recipient_for_egress"));
+  assert.equal(identityReads.length, 2);
+  assert.deepEqual(identityReads[0].params, [TENANT, REQUEST]);
+  assert.deepEqual(identityReads[1].params, [TENANT, REQUEST]);
   const lockIndex = sql.findIndex((c) => c.sql.includes("pg_advisory_lock"));
   const tokenIndex = sql.findIndex((c) => c.sql.includes("get_mailersend_token_for_delivery("));
   const unlockIndex = sql.findIndex((c) => c.sql.includes("pg_advisory_unlock"));
@@ -221,4 +225,24 @@ test("provider transport ambiguity is not retried and session lock is still rele
   assert.equal(res.status, 502);
   assert.equal(providerCalls, 1);
   assert.ok(db.calls.some((c) => c.kind === "query" && c.sql.includes("pg_advisory_unlock")));
+});
+
+test("production DB connection enforces TLS even when the supplied URL includes sslmode=require", async () => {
+  const db = makeClientHarness();
+  const handler = createMailerSendEgressHandler({
+    ClientImpl: db.Client,
+    now: () => NOW,
+    fetchImpl: async () => new Response(JSON.stringify({ message: "accepted" }), { status: 202 }),
+  });
+  const res = await handler(await makeRequest(legacyBody()), {
+    DATABASE_URL: "postgresql://egress:pw@aws-0-example.pooler.supabase.com:5432/postgres?sslmode=require&application_name=henvalt",
+    EGRESS_PROXY_SECRET: SECRET,
+    RUNTIME_ENV: "production",
+  });
+  assert.equal(res.status, 202);
+  const options = db.calls.find((call) => call.kind === "construct").options;
+  const connectionUrl = new URL(options.connectionString);
+  assert.equal(connectionUrl.searchParams.has("sslmode"), false);
+  assert.equal(connectionUrl.searchParams.get("application_name"), "henvalt");
+  assert.deepEqual(options.ssl, { rejectUnauthorized: true });
 });
