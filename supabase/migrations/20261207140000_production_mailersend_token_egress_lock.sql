@@ -207,7 +207,7 @@ SET search_path = pg_catalog, henvalt, pg_temp
 AS $function$
 BEGIN
   PERFORM pg_advisory_xact_lock(
-    hashtextextended('henvalt:communication-jurisdiction-policy', 0)
+    hashtextextended('henvalt:mailer-send-global-eligibility', 0)
   );
   IF TG_OP = 'DELETE' THEN
     RETURN OLD;
@@ -687,6 +687,18 @@ BEGIN
     E'  SELECT * INTO v_intervention\n    FROM henvalt.recovery_interventions\n   WHERE id = p_intervention_id\n   FOR UPDATE;',
     E'  SELECT ri.tenant_id, c.email INTO v_tenant_id, v_recipient_email\n    FROM henvalt.recovery_interventions ri\n    LEFT JOIN henvalt.opportunities o ON o.id = ri.opportunity_id AND o.tenant_id = ri.tenant_id\n    LEFT JOIN henvalt.customers c ON c.id = o.customer_id AND c.tenant_id = o.tenant_id\n   WHERE ri.id = p_intervention_id;\n\n  IF v_tenant_id IS NOT NULL THEN\n    PERFORM henvalt.lock_customer_communication_identity(v_tenant_id, v_recipient_email);\n  END IF;\n\n  SELECT * INTO v_intervention\n    FROM henvalt.recovery_interventions\n   WHERE id = p_intervention_id\n   FOR UPDATE;');
   IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_FAILURE_RESOLUTION_LOCK_PATCH_FAILED'; END IF;
+  EXECUTE v_patched;
+
+  -- Deferred payment reconciliation may project an order without a reliable
+  -- customer email. Serialize its entire batch at global eligibility scope
+  -- before it locks webhook rows or mutates order checkout linkage.
+  v_oid := to_regprocedure('henvalt.reconcile_deferred_payment_webhooks(integer)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'MAILERSEND_GLOBAL_LOCK_DEFERRED_RECONCILIATION_MISSING'; END IF;
+  v_definition := pg_get_functiondef(v_oid);
+  v_patched := replace(v_definition,
+    E'BEGIN\n  FOR v_event IN',
+    E'BEGIN\n  PERFORM pg_advisory_xact_lock(hashtextextended(''henvalt:mailer-send-global-eligibility'', 0));\n\n  FOR v_event IN');
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_GLOBAL_LOCK_DEFERRED_RECONCILIATION_PATCH_FAILED'; END IF;
   EXECUTE v_patched;
 END;
 $patch$;
