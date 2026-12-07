@@ -225,8 +225,7 @@ BEGIN
      AND dr.tenant_id = p_tenant_id
      AND dr.status = 'UNKNOWN'
      AND dr.channel = 'EMAIL'
-     AND lower(COALESCE(dr.provider, '')) = 'mailersend'
-     AND dr.provider_claimed_at IS NULL;
+     AND lower(COALESCE(dr.provider, '')) = 'mailersend';
 
   IF v_recipient_email IS NULL OR v_opportunity_id IS NULL THEN
     RAISE EXCEPTION 'DELIVERY_IDENTITY_REQUIRED' USING ERRCODE = '42501';
