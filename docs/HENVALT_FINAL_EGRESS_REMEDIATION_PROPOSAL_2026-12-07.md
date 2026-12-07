@@ -16,10 +16,12 @@ The current lifecycle has more than one lock order:
 
 - Final egress locks the recovery intervention, then delivery request, then delivery attempt.
 - The consent cascade updates delivery requests before recovery interventions.
-- The unsubscribe path updates the customer consent row before invoking the consent cascade.
+- The Shopify consent webhook RPC (`apply_shopify_email_consent_update`) locks the customer row, then updates opportunities, delivery requests, interventions, and sequences.
+- The HENVALT unsubscribe path updates the customer consent row before invoking the consent cascade.
 - MailerSend suppression processing inserts/activates an email-suppression row and may then update customer consent before invoking the cascade.
+- The shared consent cascade updates delivery requests before recovery interventions.
 
-Adding a customer or suppression-row lock only inside the current final marker would be unsafe: it would happen after parent/request/attempt locks and could create lock-order inversion or deadlocks with consent writers. A row lock on existing suppression rows also cannot prevent a concurrent insert (the phantom-row case).
+Adding a customer or suppression-row lock only inside the current final marker would be unsafe: it would happen after parent/request/attempt locks and could create lock-order inversion or deadlocks with consent writers. The current writers themselves do not all share one ordering. A row lock on existing suppression rows also cannot prevent a concurrent insert (the phantom-row case).
 
 ## Proposed invariant
 
