@@ -103,10 +103,6 @@ export function createMailerSendEgressHandler({ ClientImpl = Client, fetchImpl =
       const lockKey = "henvalt:customer-communication:" + body.tenant_id + ":" + recipient;
       await client.query("BEGIN");
       transactionOpen = true;
-      // The v2 final fence calls a nested RPC that checks auth.role().
-      // Set the service-role claim transaction-locally only for this dedicated
-      // login, which has EXECUTE on these narrow SECURITY DEFINER functions.
-      await client.query("SELECT set_config('request.jwt.claim.role', 'service_role', true)");
       await client.query("SELECT pg_advisory_lock(hashtextextended($1, 0))", [lockKey]);
       locked = true;
 
@@ -130,7 +126,7 @@ export function createMailerSendEgressHandler({ ClientImpl = Client, fetchImpl =
       } else {
         providerToken = body.provider_token;
         const fence = await client.query(
-          "SELECT henvalt.begin_mailersend_delivery_egress_v2($1::uuid,$2::uuid,$3::uuid,$4::text,$5::bigint,$6::uuid,$7::text,$8::integer) AS allowed",
+          "SELECT henvalt.begin_mailersend_delivery_egress_v2_for_egress($1::uuid,$2::uuid,$3::uuid,$4::text,$5::bigint,$6::uuid,$7::text,$8::integer) AS allowed",
           [
             body.tenant_id, body.delivery_request_id, body.attempt_id, body.claim_token,
             Number(body.fence_epoch), body.retry_job_id || null, body.retry_worker_id || null,
