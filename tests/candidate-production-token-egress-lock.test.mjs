@@ -32,6 +32,8 @@ test('consent, suppression, and privacy writers share the same identity lock', (
     'process_mailersend_inbound_reply(jsonb,text)',
     'process_mailersend_webhook_event(jsonb,text)',
     'unsubscribe_customer_by_token(text)',
+    'prepare_one_off_test_delivery(uuid,text)',
+    'reauthorize_one_off_test_delivery(uuid,text)',
   ]) {
     assert.ok(migration.includes(`henvalt.${signature}`), `missing writer patch: ${signature}`);
   }
@@ -70,4 +72,18 @@ test('v2 final egress takes the shared recipient lock before parent and request 
 test('v2 final-egress lock is documented as transaction-scoped, not held over HTTP', () => {
   assert.ok(v2EgressLockMigration.includes('released when this RPC commits'));
   assert.ok(v2EgressLockMigration.includes('does not hold a lock across MailerSend network I/O'));
+});
+
+test('one-off preparation and retry reset serialize before opportunity/request row locks', () => {
+  const prepareStart = migration.indexOf("to_regprocedure('henvalt.prepare_one_off_test_delivery(uuid,text)')");
+  const prepareBlock = migration.slice(prepareStart);
+  const prepareLock = prepareBlock.indexOf('lock_customer_communication_identity(v_tenant_id, v_allowed_recipient)');
+  const prepareCheck = prepareBlock.indexOf('IF p_opportunity_id IS DISTINCT FROM v_allowed_opportunity_id');
+  assert.ok(prepareStart >= 0 && prepareLock >= 0 && prepareCheck > prepareLock);
+
+  const retryStart = migration.indexOf("to_regprocedure('henvalt.reauthorize_one_off_test_delivery(uuid,text)')");
+  const retryBlock = migration.slice(retryStart);
+  const retryLock = retryBlock.indexOf('lock_customer_communication_identity(v_tenant_id, v_allowed_recipient)');
+  const retryCheck = retryBlock.indexOf('IF lower(btrim(COALESCE(p_recipient');
+  assert.ok(retryStart >= 0 && retryLock >= 0 && retryCheck > retryLock);
 });
