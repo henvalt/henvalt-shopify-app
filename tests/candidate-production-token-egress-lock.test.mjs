@@ -111,3 +111,10 @@ test('all identified order, suppression, eligibility and tenant control writers 
   assert.ok(migration.includes("henvalt:mailer-send-tenant:"));
   assert.ok(migration.includes("lock_tenant_mailersend_egress"));
 });
+
+test('service role cannot directly mutate billing, email-usage or jurisdiction send gates', () => {
+  assert.ok(migration.includes('REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER'));
+  assert.ok(migration.includes('henvalt.billing_accounts'));
+  assert.ok(migration.includes('henvalt.email_usage_measurements'));
+  assert.ok(migration.includes('henvalt.communication_jurisdiction_policies'));
+});
