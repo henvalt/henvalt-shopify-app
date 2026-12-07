@@ -973,5 +973,13 @@ BEGIN
         > position('INSERT INTO henvalt.canonical_events' IN v_definition) THEN
     RAISE EXCEPTION 'ASSERT_PIXEL_EVENT_TENANT_LOCK_MISSING_OR_LATE';
   END IF;
+
+  SELECT pg_get_functiondef('henvalt.resolve_intervention_send_failure(uuid,henvalt.intervention_status,text)'::regprocedure)
+    INTO v_definition;
+  IF position('lock_customer_communication_identity' IN v_definition) = 0
+     OR position('lock_customer_communication_identity' IN v_definition)
+        > position('FOR UPDATE' IN v_definition) THEN
+    RAISE EXCEPTION 'ASSERT_FAILURE_RESOLUTION_RECIPIENT_LOCK_MISSING_OR_LATE';
+  END IF;
 END;
 $assert$;
