@@ -730,7 +730,7 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'ASSERT_GLOBAL_JURISDICTION_POLICY_TRIGGER_MISSING';
   END IF;
-  IF position('henvalt:communication-jurisdiction-policy' IN
+  IF position('henvalt:mailer-send-global-eligibility' IN
        pg_get_functiondef('henvalt.guard_communication_jurisdiction_policy_egress()'::regprocedure)) = 0 THEN
     RAISE EXCEPTION 'ASSERT_GLOBAL_JURISDICTION_POLICY_LOCK_KEY_MISSING';
   END IF;
