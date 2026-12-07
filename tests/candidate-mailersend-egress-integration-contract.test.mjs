@@ -63,12 +63,15 @@ test("worker uses a session-level lock with the exact existing tenant-recipient 
 
 test("database role is restricted to identity reads and SECURITY DEFINER authorization RPCs", () => {
   assert.match(roleMigration, /CREATE ROLE henvalt_mailersend_egress\s+LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION/);
-  assert.match(roleMigration, /GRANT EXECUTE ON FUNCTION henvalt\.get_mailersend_delivery_recipient_for_egress/);
+  assert.match(roleMigration, /GRANT EXECUTE ON FUNCTION henvalt_egress\.get_mailersend_delivery_recipient_for_egress/);
   assert.doesNotMatch(roleMigration, /GRANT SELECT \(id, tenant_id, recipient_reference\)/);
   assert.match(roleMigration, /CREATE SCHEMA henvalt_egress/);
   assert.match(roleMigration, /GRANT USAGE ON SCHEMA henvalt_egress TO henvalt_mailersend_egress/);
   assert.match(roleMigration, /GRANT EXECUTE ON FUNCTION henvalt_egress\.get_mailersend_token_for_delivery/);
   assert.match(roleMigration, /GRANT EXECUTE ON FUNCTION henvalt_egress\.begin_mailersend_delivery_egress_v2/);
+  assert.match(roleMigration, /PERFORM set_config\('request\.jwt\.claim\.role', 'service_role', true\)/);
+  assert.match(roleMigration, /IF session_user <> 'henvalt_mailersend_egress'/);
+  assert.doesNotMatch(worker, /set_config\('request\.jwt\.claim\.role'/);
   assert.doesNotMatch(roleMigration, /GRANT USAGE ON SCHEMA henvalt TO henvalt_mailersend_egress/);
   assert.doesNotMatch(roleMigration, /GRANT ALL ON ALL TABLES/);
   assert.doesNotMatch(roleMigration, /GRANT service_role TO henvalt_mailersend_egress/);
