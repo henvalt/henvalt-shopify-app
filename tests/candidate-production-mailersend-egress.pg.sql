@@ -8,6 +8,7 @@ CREATE SCHEMA auth;
 CREATE SCHEMA extensions;
 CREATE TYPE henvalt.opportunity_status AS ENUM ('DETECTED','ELIGIBLE','INELIGIBLE','SUPPRESSED','EXPIRED','CLOSED');
 CREATE TYPE henvalt.event_class AS ENUM ('ABANDONMENT','BROWSE','CHECKOUT','ORDER','PAYMENT');
+CREATE TYPE henvalt.intervention_status AS ENUM ('SCHEDULED','READY','SENDING','SENT','DELIVERED','SKIPPED','FAILED');
 CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
 CREATE OR REPLACE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT 'service_role'::text $$;
 
@@ -100,6 +101,13 @@ CREATE TABLE henvalt.session_aliases (
   PRIMARY KEY(tenant_id,alias_reference)
 );
 GRANT SELECT, INSERT, UPDATE, DELETE ON henvalt.session_aliases TO service_role;
+CREATE TABLE henvalt.recovery_interventions (
+  id uuid PRIMARY KEY,
+  tenant_id uuid,
+  opportunity_id uuid,
+  status henvalt.intervention_status,
+  updated_at timestamptz DEFAULT now()
+);
 CREATE TABLE henvalt.orders (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid,
@@ -648,6 +656,25 @@ BEGIN
   RETURNING id INTO event_id;
   is_duplicate := false;
   RETURN NEXT;
+END;
+$function$;
+
+
+CREATE OR REPLACE FUNCTION henvalt.resolve_intervention_send_failure(
+  p_intervention_id uuid, p_final_status henvalt.intervention_status, p_reason text
+) RETURNS boolean LANGUAGE plpgsql AS $function$
+DECLARE
+  v_intervention henvalt.recovery_interventions%ROWTYPE;
+BEGIN
+  SELECT * INTO v_intervention
+    FROM henvalt.recovery_interventions
+   WHERE id = p_intervention_id
+   FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Intervention not found: %', p_intervention_id; END IF;
+  IF v_intervention.status <> 'SENDING' THEN RETURN v_intervention.status = p_final_status; END IF;
+  UPDATE henvalt.recovery_interventions SET status=p_final_status,updated_at=now()
+   WHERE id=p_intervention_id;
+  RETURN true;
 END;
 $function$;
 
