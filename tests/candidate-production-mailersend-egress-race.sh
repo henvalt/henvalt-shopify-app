@@ -201,13 +201,13 @@ grep -q "SESSION_SUPPRESSION_WRITER_ACQUIRED" "$tmpdir/session-suppression-after
 
 echo "PASS: production token claim and strict session-level egress lock serialize suppression through provider handoff."
 
-# 6. Tenant-wide eligibility switches use an exclusive transaction lock. The
-# sender holds a shared session lock across the committed claim and provider
-# handoff, so an uninstall/recovery-settings writer must wait without blocking
-# other concurrent senders that hold the shared tenant lock.
+# 6. Direct service-role billing writes are preserved, but the BEFORE trigger
+# takes the exclusive tenant key. The sender holds a shared session lock across
+# the committed claim and provider handoff, so the write must wait.
 "${psql_cmd[@]}" -c "
 UPDATE henvalt.customers SET email_consent=true WHERE id='$customer';
 DELETE FROM henvalt.email_suppressions WHERE tenant_id='$tenant';
+UPDATE henvalt.billing_accounts SET status='ACTIVE' WHERE tenant_id='$tenant';
 UPDATE henvalt.delivery_requests
    SET status='UNKNOWN', provider_claimed_at=NULL
  WHERE id='$request' AND tenant_id='$tenant';
@@ -227,7 +227,7 @@ wait_for_marker "$tmpdir/tenant-egress-first.log" "TENANT_EGRESS_LOCK_HELD"
 
 {
   printf '%s\\n' "BEGIN;"
-  printf "SELECT henvalt.lock_tenant_mailersend_egress('%s');\\n" "$tenant"
+  printf "UPDATE henvalt.billing_accounts SET status='CANCELLED' WHERE tenant_id='%s';\\n" "$tenant"
   printf '%s\\n' "SELECT 'TENANT_SETTINGS_WRITER_ACQUIRED';"
   printf '%s\\n' "COMMIT;"
 } | "${psql_cmd[@]}" >"$tmpdir/tenant-settings-after.log" 2>&1 &
@@ -244,7 +244,7 @@ wait "$writer_pid"
 writer_pid=""
 grep -q "TENANT_SETTINGS_WRITER_ACQUIRED" "$tmpdir/tenant-settings-after.log"
 
-echo "PASS: tenant-wide eligibility writers serialize against the in-flight provider handoff."
+echo "PASS: direct billing-table writes serialize against the in-flight provider handoff."
 
 
 # 7. Jurisdiction policies are global, not tenant-scoped. The BEFORE trigger
