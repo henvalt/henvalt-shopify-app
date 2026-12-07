@@ -1,5 +1,0 @@
-name = "henvalt-mailersend-egress-session-lock"
-main = "mailersend-egress-worker.js"
-compatibility_date = "2026-12-07"
-compatibility_flags = ["nodejs_compat"]
-workers_dev = true
