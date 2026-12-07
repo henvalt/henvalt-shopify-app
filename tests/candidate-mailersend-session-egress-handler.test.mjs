@@ -69,6 +69,8 @@ test('holds the session advisory lock across committed claim and provider HTTP h
 
   const response = await handler(request());
   assert.equal(response.status, 202);
+  assert.equal(response.headers.get('x-message-id'), 'msg-test-1');
+  assert.deepEqual(await response.json(), { message: 'accepted' });
   assert.equal(providerCalls, 1);
   const kinds = events.map((event) => event.kind === 'sql'
     ? (event.query.includes('mailer-send-global-eligibility') && event.query.startsWith('SELECT pg_advisory_lock_shared') ? 'policy-lock'
