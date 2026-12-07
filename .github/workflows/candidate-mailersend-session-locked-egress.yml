@@ -26,12 +26,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Install PostgreSQL driver dependency
-        run: npm install --no-save --no-audit --no-fund pg@8.16.3 wrangler@4.53.0
+      - name: Install PostgreSQL driver for Node tests
+        run: npm install --no-save --no-audit --no-fund pg@8.16.3
+      - name: Install Cloudflare project dependencies
+        run: npm install --prefix cloudflare --no-audit --no-fund
       - name: Run session-locked egress handler tests
         run: node --test tests/candidate-mailersend-session-locked-egress.test.mjs tests/candidate-mailersend-egress-integration-contract.test.mjs tests/henvalt-mailersend-delivery-handler.test.mjs
-      - name: Bundle Cloudflare egress Worker without deploying
-        run: npx wrangler deploy --config cloudflare/wrangler.mailersend-egress.toml --dry-run --outdir /tmp/henvalt-mailersend-egress-build
+      - name: Build Cloudflare egress Worker without deploying
+        working-directory: cloudflare
+        run: ./node_modules/.bin/cf deploy --dry-run
       - uses: denoland/setup-deno@v2
       - name: Type-check legacy v1 proxy and isolated staging entrypoint
         run: deno check supabase/functions/henvalt-mailersend-delivery/legacy-v1-session-proxy.ts supabase/functions/henvalt-mailersend-delivery-v1-session-locked/index.ts
