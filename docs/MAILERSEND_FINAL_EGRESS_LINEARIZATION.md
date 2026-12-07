@@ -1,0 +1,69 @@
+# MailerSend final-egress linearization review
+
+Status: candidate architecture note only. No database, Edge Function, provider, or deployment changes are made by this document.
+
+## Executive finding
+
+There are two different delivery implementations in the repository:
+
+1. **Deployed production baseline**: `supabase/audit-baselines/deployed-2026-11-22/henvalt-mailersend-delivery-v1.ts`. It calls `get_mailersend_token_for_delivery(uuid,uuid)`, receives a token, and then posts to MailerSend.
+2. **Un-deployed refactor**: `supabase/functions/henvalt-mailersend-delivery/index.ts` + `handler.mjs`. It calls `claim_mailersend_delivery_v2`, then `begin_mailersend_delivery_egress_v2`, then posts to MailerSend.
+
+These are not interchangeable. The deployed baseline does not execute the refactored claim/egress sequence.
+
+## Critical lineage mismatch
+
+The production-lineage candidate migration `20261207140000_production_mailersend_token_egress_lock.sql` patches `henvalt.get_mailersend_token_for_delivery(uuid,uuid)`.
+
+The refactored `claim_mailersend_delivery_v2` implementation shown in `20261205180000_mailersend_delivery_claim_leases.sql` instead calls `henvalt.get_mailersend_token_for_delivery_legacy_v1(uuid,uuid)`.
+
+Therefore PR #55's token-RPC patch protects the legacy deployed caller path it was designed for; it does **not**, by itself, protect the refactored v2 claim path. A future cutover must patch and test the exact helper invoked by the v2 claim function, or replace that credential-release path with a single reviewed authorization primitive. Do not infer protection from similarly named functions.
+
+## What the refactored final fence does
+
+The handler order is:
+
+1. Load stored delivery identity.
+2. Call `authorize_delivery_request`.
+3. Validate the server-returned envelope.
+4. Call `claim_mailersend_delivery_v2` (which releases the provider token and creates a fenced attempt).
+5. Assert the envelope.
+6. Call `begin_mailersend_delivery_egress_v2`.
+7. If and only if that RPC returns true, call `POST https://api.mailersend.com/v1/email`.
+
+The v2 egress RPC locks the intervention, delivery request, and attempt, checks claim token/epoch/lease, then calls `mark_mailersend_provider_egress_started` and records the attempt's egress-started state. This is a durable, one-way authorization boundary.
+
+However, the PostgREST RPC transaction commits before the handler starts the external HTTP request. No database row or transaction lock remains held across the network call. A consent/suppression/privacy update that commits after the egress RPC commits but before the HTTP request reaches MailerSend can therefore occur after the authorization boundary and before physical provider receipt.
+
+## Correct guarantee to specify
+
+The practical database-only contract should be an explicit **linearized send-start policy**:
+
+- The final egress RPC and every consent, suppression, unsubscribe, and privacy writer affecting the same normalized recipient acquire the same tenant-scoped recipient lock.
+- The egress RPC rechecks eligibility while holding that lock and atomically records the durable egress-start marker.
+- A revocation writer that commits first makes the egress RPC reject.
+- An egress-start transaction that commits first is treated as an already-authorized in-flight send; a later revocation prevents future sends but does not retroactively cancel that already-authorized attempt.
+- The HTTP request may physically leave the Edge Function after the egress-start transaction commits. The system must not describe the marker as proof that MailerSend has already received the request.
+
+This is a defensible ordering contract only if the complete set of relevant writers is proven to use the exact same lock key and lock order. The current v2 egress function must be inspected/updated to take that recipient lock itself; relying on the earlier token claim lock is insufficient because that lock is transaction-scoped and has already been released.
+
+## If policy requires no provider request after revocation commit
+
+A strict physical-egress guarantee is stronger than a PostgREST RPC can provide. The authorization lock would need to remain held until the provider request has been handed off, for example through a trusted egress service with a dedicated PostgreSQL session/advisory session lock held over a bounded HTTP operation. A normal Supabase REST RPC cannot preserve one PostgreSQL session lock across separate calls. Holding a database transaction open over an external network request also introduces connection exhaustion, long-transaction, timeout, and failure-recovery risks and must not be improvised inside the current Edge Function.
+
+Provider-side cancellation or a provider-supported idempotent send lease could offer another route, but must be verified against actual MailerSend capabilities before relying on it.
+
+## Required acceptance tests before any cutover
+
+1. Prove the deployed baseline hash and active production version; do not deploy the repository refactor merely because it exists.
+2. Test the exact credential helper called by the selected delivery handler. For v2 this currently means `get_mailersend_token_for_delivery_legacy_v1`, not merely `get_mailersend_token_for_delivery`.
+3. Run two-session races for consent revocation, suppression, unsubscribe, privacy erasure, and recipient/email mutation against the **final egress RPC**, not only against token claim.
+4. Assert both serial orders: revocation-first rejects egress; egress-start-first creates one authorized in-flight attempt and later revocation blocks subsequent attempts.
+5. Assert that a rejected or unavailable final fence makes zero provider HTTP calls.
+6. Assert that once the durable egress marker exists, transport ambiguity is never blindly retried as a new send.
+7. Verify the n8n caller inventory and cutover order before changing the deployed Edge Function or retiring legacy RPCs.
+8. Run the complete production-lineage migration acceptance against a verified schema/ledger clone before proposing any live migration.
+
+## Release boundary
+
+This review is not production approval. Keep PR #55 draft and isolated from `main`. Do not apply its migration, deploy the refactored Edge Function, alter n8n, or call MailerSend as part of this candidate review.
