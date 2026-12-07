@@ -118,6 +118,8 @@ test("worker rejects extra to/cc/bcc recipients outside the locked identity", as
     (message) => { message.to.push({ email: "other@example.invalid" }); },
     (message) => { message.cc = [{ email: "other@example.invalid" }]; },
     (message) => { message.bcc = [{ email: "other@example.invalid" }]; },
+    (message) => { message.cc = { email: "other@example.invalid" }; },
+    (message) => { message.bcc = { email: "other@example.invalid" }; },
   ]) {
     await t.test("extra recipient rejected", async () => {
       const db = makeClientHarness();
