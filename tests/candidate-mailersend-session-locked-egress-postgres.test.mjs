@@ -150,9 +150,6 @@ before(async () => {
     SET search_path = pg_catalog, henvalt, pg_temp AS $$
     DECLARE v_email text;
     BEGIN
-      IF auth.role() IS DISTINCT FROM 'service_role' THEN
-        RAISE EXCEPTION 'SERVICE_ROLE_REQUIRED';
-      END IF;
       SELECT lower(btrim(recipient_reference)) INTO v_email
       FROM henvalt.delivery_requests WHERE id=p_delivery_request_id AND tenant_id=p_tenant_id;
       IF v_email IS NULL THEN RETURN false; END IF;
@@ -161,6 +158,22 @@ before(async () => {
         SELECT 1 FROM henvalt.email_suppressions WHERE tenant_id=p_tenant_id AND email=v_email
       );
     END; $$;
+    CREATE FUNCTION henvalt.begin_mailersend_delivery_egress_v2_for_egress(
+      p_tenant_id uuid, p_delivery_request_id uuid, p_attempt_id uuid, p_claim_token text,
+      p_fence_epoch bigint, p_retry_job_id uuid, p_retry_worker_id text, p_generation_number integer
+    ) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path = pg_catalog, henvalt, pg_temp AS $wrapper$
+    BEGIN
+      IF session_user <> 'henvalt_mailersend_egress' THEN
+        RAISE EXCEPTION 'MAILERSEND_EGRESS_LOGIN_REQUIRED';
+      END IF;
+      PERFORM set_config('request.jwt.claim.role', 'service_role', true);
+      RETURN henvalt.begin_mailersend_delivery_egress_v2(
+        p_tenant_id, p_delivery_request_id, p_attempt_id, p_claim_token,
+        p_fence_epoch, p_retry_job_id, p_retry_worker_id, p_generation_number
+      );
+    END; $wrapper$;
+
     CREATE FUNCTION henvalt.begin_mailersend_delivery_egress_v2_for_egress(
       p_tenant_id uuid, p_delivery_request_id uuid, p_attempt_id uuid, p_claim_token text,
       p_fence_epoch bigint, p_retry_job_id uuid, p_retry_worker_id text, p_generation_number integer
