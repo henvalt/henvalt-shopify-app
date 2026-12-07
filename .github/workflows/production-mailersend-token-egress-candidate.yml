@@ -9,6 +9,9 @@ on:
       - 'tests/candidate-v2-final-egress-lock-race.sh'
       - 'tests/candidate-production-mailersend-egress-race.sh'
       - 'tests/candidate-production-token-egress-lock.test.mjs'
+      - 'tests/candidate-mailersend-session-egress-handler.test.mjs'
+      - 'supabase/functions/henvalt-mailersend-delivery/index.ts'
+      - 'supabase/functions/henvalt-mailersend-delivery/strict-handler.mjs'
       - '.github/workflows/production-mailersend-token-egress-candidate.yml'
   push:
     branches:
@@ -35,6 +38,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Static production authorization contract
         run: node --test tests/candidate-production-token-egress-lock.test.mjs
+      - name: Strict session-locked provider handoff contract
+        run: node --test tests/candidate-mailersend-session-egress-handler.test.mjs
       - name: Apply production-shaped candidate fixture
         env:
           PGPASSWORD: postgres
