@@ -1,0 +1,154 @@
+-- Candidate-only serialization of customer communication eligibility with provider egress.
+-- Every consent/suppression writer and the final MailerSend egress marker must take
+-- the same tenant + normalized-recipient advisory transaction lock before any
+-- customer or delivery-lifecycle row lock. This prevents both stale consent reads
+-- and the intervention/request lock inversion.
+-- Do not apply to production or integrated staging without the approved lineage plan.
+
+BEGIN;
+
+CREATE OR REPLACE FUNCTION henvalt.lock_customer_communication_identity(
+  p_tenant_id uuid,
+  p_email text
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, henvalt, pg_temp
+AS $function$
+DECLARE
+  v_email text := lower(NULLIF(btrim(COALESCE(p_email, '')), ''));
+BEGIN
+  IF p_tenant_id IS NULL OR v_email IS NULL THEN
+    RAISE EXCEPTION 'COMMUNICATION_IDENTITY_REQUIRED'
+      USING ERRCODE = '22023';
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended(
+      'henvalt:customer-communication:' || p_tenant_id::text || ':' || v_email,
+      0
+    )
+  );
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION henvalt.lock_customer_communication_identity(uuid,text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION henvalt.lock_customer_communication_identity(uuid,text) FROM anon, authenticated;
+GRANT EXECUTE ON FUNCTION henvalt.lock_customer_communication_identity(uuid,text) TO service_role;
+
+DO $patch$
+DECLARE
+  v_oid regprocedure;
+  v_definition text;
+  v_patched text;
+BEGIN
+  -- Shopify consent: acquire the communication key before the existing customer
+  -- SELECT ... FOR UPDATE and before its delivery/intervention cascade.
+  v_oid := to_regprocedure('henvalt.apply_shopify_email_consent_update(uuid,text,text,boolean,jsonb)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_SHOPIFY_CONSENT_RPC_MISSING'; END IF;
+  v_definition := pg_get_functiondef(v_oid);
+  v_patched := regexp_replace(
+    v_definition,
+    'BEGIN',
+    E'BEGIN\n  PERFORM henvalt.lock_customer_communication_identity(\n    p_tenant_id,\n    COALESCE(NULLIF(btrim(p_email), ''''), (\n      SELECT c.email FROM henvalt.customers c\n       WHERE c.tenant_id = p_tenant_id\n         AND c.shopify_customer_id = NULLIF(btrim(p_shopify_customer_id), '''')\n       ORDER BY c.created_at DESC LIMIT 1\n    ))\n  );',
+    ''
+  );
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_SHOPIFY_CONSENT_PATCH_FAILED'; END IF;
+  EXECUTE v_patched;
+
+  -- Generic customer upsert: same key before any customer mutation, including
+  -- webhook-driven identity/email/consent changes.
+  v_oid := to_regprocedure('henvalt.upsert_customer(uuid,text,text,text,text,text,boolean,boolean,boolean,jsonb)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_UPSERT_RPC_MISSING'; END IF;
+  v_definition := pg_get_functiondef(v_oid);
+  v_patched := regexp_replace(
+    v_definition,
+    'BEGIN',
+    E'BEGIN\n  PERFORM henvalt.lock_customer_communication_identity(\n    p_tenant_id,\n    COALESCE(NULLIF(btrim(p_email), ''''), (\n      SELECT c.email FROM henvalt.customers c\n       WHERE c.tenant_id = p_tenant_id\n         AND c.shopify_customer_id = NULLIF(btrim(p_shopify_customer_id), '''')\n       ORDER BY c.created_at DESC LIMIT 1\n    ))\n  );',
+    ''
+  );
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_UPSERT_PATCH_FAILED'; END IF;
+  EXECUTE v_patched;
+
+  -- Inbound reply opt-out: lock the sender identity before customer consent or
+  -- suppression writes. Locking for ordinary matched replies is safe and keeps
+  -- the operation order uniform.
+  v_oid := to_regprocedure('henvalt.process_mailersend_inbound_reply(jsonb,text)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_INBOUND_RPC_MISSING'; END IF;
+  v_definition := pg_get_functiondef(v_oid);
+  v_patched := replace(
+    v_definition,
+    'INSERT INTO henvalt.conversation_messages (',
+    E'PERFORM henvalt.lock_customer_communication_identity(v_tenant, v_sender);\n\n  INSERT INTO henvalt.conversation_messages ('
+  );
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_INBOUND_PATCH_FAILED'; END IF;
+  EXECUTE v_patched;
+
+  -- Provider webhook: take the same lock before result settlement (which locks
+  -- intervention/request rows) and before any bounce/unsubscribe suppression.
+  v_oid := to_regprocedure('henvalt.process_mailersend_webhook_event(jsonb,text)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_WEBHOOK_RPC_MISSING'; END IF;
+  v_definition := pg_get_functiondef(v_oid);
+  v_patched := replace(
+    v_definition,
+    'IF v_tenant IS NOT NULL AND v_mid IS NOT NULL THEN',
+    E'IF v_tenant IS NOT NULL AND v_email IS NOT NULL\n     AND v_type IN (''activity.hard_bounced'', ''activity.unsubscribed'', ''activity.spam_complaint'', ''activity.suppressed'') THEN\n    PERFORM henvalt.lock_customer_communication_identity(v_tenant, v_email);\n  END IF;\n\n  IF v_tenant IS NOT NULL AND v_mid IS NOT NULL THEN'
+  );
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_WEBHOOK_PATCH_FAILED'; END IF;
+  EXECUTE v_patched;
+
+  -- Public unsubscribe: lock the token first, then the shared communication key,
+  -- then the customer row. Do not take the customer row lock before the key.
+  v_oid := to_regprocedure('henvalt.unsubscribe_customer_by_token(text)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_UNSUBSCRIBE_RPC_MISSING'; END IF;
+  v_definition := pg_get_functiondef(v_oid);
+  v_patched := replace(v_definition, 'FOR UPDATE OF ut, c;', 'FOR UPDATE OF ut;');
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_UNSUBSCRIBE_LOCK_PATCH_FAILED'; END IF;
+  v_definition := v_patched;
+  v_patched := replace(
+    v_definition,
+    E'IF v_token_id IS NULL THEN\n    RETURN false;\n  END IF;\n\n  IF v_used_at IS NOT NULL THEN',
+    E'IF v_token_id IS NULL THEN\n    RETURN false;\n  END IF;\n\n  IF v_used_at IS NOT NULL THEN\n    RETURN true;\n  END IF;\n\n  PERFORM henvalt.lock_customer_communication_identity(v_tenant_id, v_email);\n  PERFORM 1 FROM henvalt.customers c\n   WHERE c.id = v_customer_id AND c.tenant_id = v_tenant_id\n   FOR UPDATE;\n  IF NOT FOUND THEN RETURN false; END IF;\n\n  IF v_used_at IS NOT NULL THEN'
+  );
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_UNSUBSCRIBE_KEY_PATCH_FAILED'; END IF;
+  EXECUTE v_patched;
+
+  -- Final provider boundary: take the communication key before the canonical
+  -- intervention -> request locks, then re-read consent and suppression while
+  -- all participating writers are excluded by that key.
+  v_oid := to_regprocedure('henvalt.mark_mailersend_provider_egress_started(uuid,uuid)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_EGRESS_RPC_MISSING'; END IF;
+  v_definition := pg_get_functiondef(v_oid);
+  v_patched := replace(
+    v_definition,
+    '  v_request henvalt.delivery_requests%ROWTYPE;',
+    '  v_request henvalt.delivery_requests%ROWTYPE;\n  v_recipient_email text;'
+  );
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_EGRESS_DECLARE_PATCH_FAILED'; END IF;
+  v_definition := v_patched;
+  v_patched := replace(
+    v_definition,
+    'SELECT dr.intervention_id INTO v_intervention_id',
+    'SELECT dr.intervention_id, lower(btrim(dr.recipient_reference)) INTO v_intervention_id, v_recipient_email'
+  );
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_EGRESS_RECIPIENT_PATCH_FAILED'; END IF;
+  v_definition := v_patched;
+  v_patched := replace(
+    v_definition,
+    E"IF NOT FOUND THEN RAISE EXCEPTION 'DELIVERY_REQUEST_NOT_FOUND'; END IF;",
+    E"IF NOT FOUND THEN RAISE EXCEPTION 'DELIVERY_REQUEST_NOT_FOUND'; END IF;\n\n  PERFORM henvalt.lock_customer_communication_identity(p_tenant_id, v_recipient_email);"
+  );
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_EGRESS_LOCK_PATCH_FAILED'; END IF;
+  v_definition := v_patched;
+  v_patched := replace(
+    v_definition,
+    E"IF NOT FOUND THEN RAISE EXCEPTION 'DELIVERY_REQUEST_NOT_FOUND'; END IF;\n\n  IF v_intervention.status <> 'SENDING'",
+    E"IF NOT FOUND THEN RAISE EXCEPTION 'DELIVERY_REQUEST_NOT_FOUND'; END IF;\n\n  IF NOT EXISTS (\n    SELECT 1\n      FROM henvalt.opportunities o\n      JOIN henvalt.customers c ON c.id = o.customer_id AND c.tenant_id = o.tenant_id\n     WHERE o.id = v_request.opportunity_id\n       AND o.tenant_id = p_tenant_id\n       AND c.email_consent IS TRUE\n       AND lower(btrim(c.email)) = lower(btrim(v_request.recipient_reference))\n       AND NOT EXISTS (\n         SELECT 1 FROM henvalt.email_suppressions es\n          WHERE es.tenant_id = p_tenant_id AND es.active IS TRUE\n            AND (es.customer_id = c.id OR lower(es.email_normalized) = lower(v_request.recipient_reference))\n       )\n  ) OR COALESCE((henvalt.evaluate_opportunity_communication_eligibility(\n    p_tenant_id, v_request.opportunity_id\n  )->>'allowed')::boolean, false) IS NOT TRUE THEN\n    RAISE EXCEPTION 'DELIVERY_COMMUNICATION_NOT_ELIGIBLE';\n  END IF;\n\n  IF v_intervention.status <> 'SENDING'"
+  );
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_EGRESS_RECHECK_PATCH_FAILED'; END IF;
+  EXECUTE v_patched;
+END;
+$patch$;
+
+COMMIT;
