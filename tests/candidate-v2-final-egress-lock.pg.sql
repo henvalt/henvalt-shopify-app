@@ -198,8 +198,26 @@ VALUES (
 )
 ON CONFLICT (id) DO UPDATE SET status='SENDING', delivery_frozen_at=NULL;
 
+INSERT INTO henvalt.customers(id, tenant_id, shopify_customer_id, email, email_consent)
+VALUES (
+  '00000000-0000-0000-0000-000000000017',
+  '00000000-0000-0000-0000-000000000001',
+  'v2-egress-race-customer',
+  'v2-egress-race@example.test',
+  true
+)
+ON CONFLICT (id) DO UPDATE SET email=EXCLUDED.email, email_consent=true;
+
+INSERT INTO henvalt.opportunities(id, tenant_id, customer_id)
+VALUES (
+  '00000000-0000-0000-0000-000000000018',
+  '00000000-0000-0000-0000-000000000001',
+  '00000000-0000-0000-0000-000000000017'
+)
+ON CONFLICT (id) DO UPDATE SET customer_id=EXCLUDED.customer_id;
+
 INSERT INTO henvalt.delivery_requests (
-  id, tenant_id, intervention_id, recipient_reference, status,
+  id, tenant_id, intervention_id, opportunity_id, recipient_reference, status,
   provider_claimed_at, provider_egress_started_at, channel, provider,
   current_attempt_id, provider_claim_epoch, provider_claim_expires_at,
   provider_claim_token_hash
@@ -207,6 +225,7 @@ INSERT INTO henvalt.delivery_requests (
   '00000000-0000-0000-0000-000000000015',
   '00000000-0000-0000-0000-000000000001',
   '00000000-0000-0000-0000-000000000014',
+  '00000000-0000-0000-0000-000000000018',
   'v2-egress-race@example.test',
   'PENDING',
   clock_timestamp(),
@@ -220,6 +239,7 @@ INSERT INTO henvalt.delivery_requests (
 )
 ON CONFLICT (id) DO UPDATE SET
   intervention_id=EXCLUDED.intervention_id,
+  opportunity_id=EXCLUDED.opportunity_id,
   recipient_reference=EXCLUDED.recipient_reference,
   status='PENDING',
   provider_claimed_at=clock_timestamp(),
