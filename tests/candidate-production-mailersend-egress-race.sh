@@ -201,3 +201,49 @@ grep -q "SESSION_SUPPRESSION_WRITER_ACQUIRED" "$tmpdir/session-suppression-after
 
 echo "PASS: production token claim and strict session-level egress lock serialize suppression through provider handoff."
 
+# 6. Tenant-wide eligibility switches use an exclusive transaction lock. The
+# sender holds a shared session lock across the committed claim and provider
+# handoff, so an uninstall/recovery-settings writer must wait without blocking
+# other concurrent senders that hold the shared tenant lock.
+"${psql_cmd[@]}" -c "
+UPDATE henvalt.customers SET email_consent=true WHERE id='$customer';
+DELETE FROM henvalt.email_suppressions WHERE tenant_id='$tenant';
+UPDATE henvalt.delivery_requests
+   SET status='UNKNOWN', provider_claimed_at=NULL
+ WHERE id='$request' AND tenant_id='$tenant';
+"
+
+{
+  printf "SELECT pg_advisory_lock_shared(hashtextextended('henvalt:mailer-send-tenant:%s', 0));\\n" "$tenant"
+  printf '%s\\n' "BEGIN;"
+  printf "SELECT henvalt.get_mailersend_token_for_delivery('%s', '%s');\\n" "$tenant" "$request"
+  printf '%s\\n' "COMMIT;"
+  printf '%s\\n' "SELECT 'TENANT_EGRESS_LOCK_HELD';"
+  printf '%s\\n' "SELECT pg_sleep(1.5);"
+  printf "SELECT pg_advisory_unlock_shared(hashtextextended('henvalt:mailer-send-tenant:%s', 0));\\n" "$tenant"
+} | "${psql_cmd[@]}" >"$tmpdir/tenant-egress-first.log" 2>&1 &
+egress_pid=$!
+wait_for_marker "$tmpdir/tenant-egress-first.log" "TENANT_EGRESS_LOCK_HELD"
+
+{
+  printf '%s\\n' "BEGIN;"
+  printf "SELECT henvalt.lock_tenant_mailersend_egress('%s');\\n" "$tenant"
+  printf '%s\\n' "SELECT 'TENANT_SETTINGS_WRITER_ACQUIRED';"
+  printf '%s\\n' "COMMIT;"
+} | "${psql_cmd[@]}" >"$tmpdir/tenant-settings-after.log" 2>&1 &
+writer_pid=$!
+sleep 0.25
+if grep -q "TENANT_SETTINGS_WRITER_ACQUIRED" "$tmpdir/tenant-settings-after.log" 2>/dev/null; then
+  echo "Tenant eligibility writer crossed the in-flight MailerSend handoff" >&2
+  cat "$tmpdir/tenant-settings-after.log" >&2
+  exit 1
+fi
+wait "$egress_pid"
+egress_pid=""
+wait "$writer_pid"
+writer_pid=""
+grep -q "TENANT_SETTINGS_WRITER_ACQUIRED" "$tmpdir/tenant-settings-after.log"
+
+echo "PASS: tenant-wide eligibility writers serialize against the in-flight provider handoff."
+
+
