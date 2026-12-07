@@ -352,7 +352,7 @@ test("customer email change committed first blocks a stale delivery before provi
   const result = await sendPromise;
   assert.equal(result.status, 409);
   assert.equal(providerCalls, 0);
-  assert.equal((await result.json()).error, "delivery_identity_or_message_mismatch");
+  assert.equal((await result.json()).error, "delivery_recipient_changed_before_egress");
 });
 
 test("customer consent revocation committed first is observed before provider HTTP", async () => {
