@@ -68,6 +68,10 @@ The nested transaction-level advisory lock inside the existing SECURITY DEFINER 
 5. Deploy a separate staging Worker and Edge Function version, then run the two-session PostgreSQL race tests plus no-send/denied-fence HTTP tests.
 6. Verify the actual deployed Worker version and actual deployed Edge Function source. No production cutover until every item is evidenced.
 
+## Why this Worker uses a direct session connection
+
+Cloudflare Workers support direct outbound TCP and the `node-postgres` driver. Hyperdrive is deliberately not used here: its pooler is transaction-mode and does not support PostgreSQL session-level advisory locks. The egress guarantee depends on retaining the same database session while the provider HTTP request is in flight, so this Worker uses the Supabase session pooler instead. This trades some connection setup latency for correct lock lifetime.
+
 ## Staging connection configuration
 
 - Use the Supabase shared **session** pooler connection string on port `5432`, database `postgres`, with the username format `henvalt_mailersend_egress.<project-ref>`. Do not use transaction-pooler port `6543`.
