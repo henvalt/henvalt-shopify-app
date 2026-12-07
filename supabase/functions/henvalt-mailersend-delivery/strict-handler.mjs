@@ -42,13 +42,13 @@ const RECIPIENT_SQL = `
 
 const POLICY_LOCK_SQL = `
   SELECT pg_advisory_lock_shared(
-    hashtextextended('henvalt:communication-jurisdiction-policy', 0)
+    hashtextextended('henvalt:mailer-send-global-eligibility', 0)
   ) AS locked
 `;
 
 const POLICY_UNLOCK_SQL = `
   SELECT pg_advisory_unlock_shared(
-    hashtextextended('henvalt:communication-jurisdiction-policy', 0)
+    hashtextextended('henvalt:mailer-send-global-eligibility', 0)
   ) AS unlocked
 `;
 
