@@ -76,7 +76,7 @@ Cloudflare Workers support direct outbound TCP and the `node-postgres` driver. H
 
 - Use the Supabase shared **session** pooler connection string on port `5432`, database `postgres`, with the username format `henvalt_mailersend_egress.<project-ref>`. Do not use transaction-pooler port `6543`.
 - Store the full connection string only as the Worker secret `DATABASE_URL`; do not commit it or place it in Edge Function source.
-- The Worker strips connection-string SSL query parameters that can override node-postgres TLS settings, then explicitly sets `rejectUnauthorized: true`. The only test-only exception is the local PostgreSQL fixture with `RUNTIME_ENV=test` and `DATABASE_SSL=disable`.
+- The Worker strips connection-string SSL query parameters that can override node-postgres TLS settings, then explicitly sets `rejectUnauthorized: true`. If the project uses a Supabase-specific root CA, set `DATABASE_CA_CERT` to the PEM certificate; the Worker passes it as the TLS trust anchor. The only test-only exception is the local PostgreSQL fixture with `RUNTIME_ENV=test` and `DATABASE_SSL=disable`.
 - Connection attempts and statements are bounded; connection/pool exhaustion returns a pre-provider failure and must not trigger an email send.
 
 ## Important limits
