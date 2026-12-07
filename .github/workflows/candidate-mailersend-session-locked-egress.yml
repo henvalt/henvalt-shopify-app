@@ -13,9 +13,6 @@ on:
       - "tests/henvalt-mailersend-delivery-handler.test.mjs"
       - "docs/MAILERSEND_SESSION_LOCKED_EGRESS_WORKER.md"
       - ".github/workflows/candidate-mailersend-session-locked-egress.yml"
-  push:
-    branches:
-      - candidate/mailersend-session-locked-egress-2026-12-07
 
 jobs:
   worker-contract:
