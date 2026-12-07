@@ -6,6 +6,7 @@ CREATE ROLE service_role NOLOGIN;
 CREATE SCHEMA henvalt;
 CREATE SCHEMA auth;
 CREATE SCHEMA extensions;
+CREATE TYPE henvalt.opportunity_status AS ENUM ('DETECTED','ELIGIBLE','INELIGIBLE','SUPPRESSED','EXPIRED','CLOSED');
 CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
 CREATE OR REPLACE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT 'service_role'::text $$;
 
@@ -16,6 +17,35 @@ CREATE TABLE henvalt.customers (
   email text,
   email_consent boolean,
   created_at timestamptz DEFAULT now()
+);
+CREATE TABLE henvalt.tenants (
+  id uuid PRIMARY KEY,
+  status text,
+  settings jsonb
+);
+CREATE TABLE henvalt.shopify_connections (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid,
+  shop_domain text,
+  active boolean
+);
+CREATE TABLE henvalt.orders (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid,
+  customer_id uuid,
+  checkout_id uuid,
+  financial_status text,
+  cancelled_at timestamptz,
+  ordered_at timestamptz
+);
+CREATE TABLE henvalt.webhook_events (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid,
+  payload jsonb,
+  metadata jsonb,
+  topic text,
+  processing_status text,
+  received_at timestamptz
 );
 CREATE TABLE henvalt.email_suppressions (
   tenant_id uuid NOT NULL,
@@ -255,6 +285,108 @@ BEGIN
      OR p_delivery_request_id IS NULL THEN
     RETURN jsonb_build_object('can_send',false);
   END IF;
+  RETURN '{}'::jsonb;
+END;
+$function$;
+
+
+CREATE OR REPLACE FUNCTION henvalt.suppress_customer_recovery(
+  p_tenant_id uuid, p_customer_id uuid, p_reason text DEFAULT 'email_consent_revoked'
+) RETURNS jsonb LANGUAGE plpgsql AS $function$
+DECLARE
+  v_rejected_deliveries integer := 0;
+BEGIN
+  UPDATE henvalt.opportunities o SET status='SUPPRESSED' WHERE o.tenant_id=p_tenant_id;
+  RETURN '{}'::jsonb;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION henvalt.apply_eligibility(
+  p_opportunity_id uuid, p_status henvalt.opportunity_status
+) RETURNS boolean LANGUAGE plpgsql AS $function$
+DECLARE
+  v_updated integer;
+BEGIN
+  UPDATE henvalt.opportunities SET id=id WHERE id=p_opportunity_id;
+  RETURN true;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION henvalt.project_order_from_event(p_event_id uuid)
+RETURNS uuid LANGUAGE plpgsql AS $function$
+DECLARE
+  v_existing uuid;
+BEGIN
+  IF v_existing IS NOT NULL THEN
+    UPDATE henvalt.orders SET financial_status='paid' WHERE id=v_existing;
+  END IF;
+  RETURN v_existing;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION henvalt.stop_recovery_after_order(p_attribution_id uuid)
+RETURNS boolean LANGUAGE plpgsql AS $function$
+DECLARE
+  v_order_id uuid;
+  v_tenant_id uuid;
+BEGIN
+  IF v_order_id IS NULL THEN
+    RETURN false;
+  END IF;
+  RETURN true;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION henvalt.reconcile_deferred_payment_webhooks(p_limit integer DEFAULT 10)
+RETURNS jsonb LANGUAGE plpgsql AS $function$
+DECLARE
+  v_event record;
+  v_order record;
+BEGIN
+  IF v_order.checkout_id IS NOT NULL THEN
+    UPDATE henvalt.orders SET checkout_id=v_order.checkout_id WHERE id=v_order.id;
+  END IF;
+  RETURN '{}'::jsonb;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION henvalt.deactivate_shopify_connection_on_uninstall(
+  p_tenant_id uuid, p_shop_domain text, p_webhook_event_id uuid, p_correlation_id uuid
+) RETURNS jsonb LANGUAGE plpgsql AS $function$
+BEGIN
+  update henvalt.shopify_connections
+     set active = false, updated_at = now()
+   where tenant_id = p_tenant_id;
+  RETURN '{}'::jsonb;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION henvalt.control_plane_update_app_preferences(
+  p_shop_domain text, p_section text, p_patch jsonb
+) RETURNS jsonb LANGUAGE plpgsql AS $function$
+DECLARE
+  v_conn record;
+  v_tenant record;
+BEGIN
+  select * into v_conn from henvalt.shopify_connections
+  where shop_domain = lower(trim(p_shop_domain)) and active = true limit 1;
+  if not found then return jsonb_build_object('updated',false); end if;
+  select * into v_tenant from henvalt.tenants where id = v_conn.tenant_id and status = 'ACTIVE' for update;
+  return '{}'::jsonb;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION henvalt.control_plane_update_sender_profile(
+  p_shop_domain text, p_profile jsonb
+) RETURNS jsonb LANGUAGE plpgsql AS $function$
+DECLARE
+  v_shop text := lower(trim(p_shop_domain));
+  v_tenant henvalt.tenants%ROWTYPE;
+BEGIN
+  SELECT t.* INTO v_tenant
+  FROM henvalt.shopify_connections sc JOIN henvalt.tenants t ON t.id=sc.tenant_id
+  WHERE lower(sc.shop_domain)=v_shop AND sc.active IS TRUE AND t.status='ACTIVE'
+  FOR UPDATE OF t;
   RETURN '{}'::jsonb;
 END;
 $function$;
