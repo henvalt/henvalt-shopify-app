@@ -159,7 +159,7 @@ test('implementation uses global, tenant and recipient locks plus a session-pool
   assert.ok(entry.includes('HENVALT_EGRESS_DB_URL'));
   assert.ok(entry.includes('.pooler.supabase.com'));
   assert.ok(entry.includes('parsed.port === "5432"'));
-  assert.ok(entry.includes('SUPABASE_DB_URL'));
+  assert.equal(entry.includes('SUPABASE_DB_URL'), false);
   assert.ok(entry.includes('new Client(DATABASE_URL)'));
   assert.ok(entry.includes('client.end()'));
   assert.ok(entry.includes('cannot return a session with a stale advisory lock'));
