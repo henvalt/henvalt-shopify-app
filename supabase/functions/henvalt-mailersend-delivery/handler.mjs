@@ -344,6 +344,14 @@ export function createDeliveryHandler({ supabaseUrl, serviceRoleKey, egressProxy
           henvalt_delivery_stage: "provider_egress",
         });
       }
+      if (proxyBody.stage !== "provider_egress" && proxyBody.stage !== "pre_provider") {
+        egressStarted = true;
+        return json(502, {
+          ...requestContext,
+          error: "egress_proxy_response_stage_invalid",
+          henvalt_delivery_stage: "provider_egress",
+        });
+      }
       egressStarted = proxyBody.stage === "provider_egress";
       const responseHeaders = {};
       if (typeof proxyBody.provider_message_id === "string") {
