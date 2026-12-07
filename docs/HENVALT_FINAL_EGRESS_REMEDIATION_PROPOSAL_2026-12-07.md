@@ -6,9 +6,11 @@ Status: design proposal only; not an implementation or production authorization.
 
 ## Why this is a separate gate
 
-The candidate MailerSend path performs communication eligibility and suppression checks in preflight (`assert_mailersend_delivery_envelope`). The final egress path enters `begin_mailersend_delivery_egress_v2`, which locks the intervention, request, and attempt, then calls `mark_mailersend_provider_egress_started`. The inspected marker rechecks connection, sender identity/profile, envelope fingerprint, and the global provider interlock, but does not visibly re-evaluate customer communication eligibility or active email suppressions.
+The candidate MailerSend path performs communication eligibility and suppression checks in preflight (`assert_mailersend_delivery_envelope`). The claim path also invokes `get_mailersend_token_for_delivery_legacy_v1`, which is an earlier credential/preflight step. The final egress path enters `begin_mailersend_delivery_egress_v2`, which locks the intervention, request, and attempt, then calls `mark_mailersend_provider_egress_started`.
 
-A customer opt-out or suppression update between preflight and the final marker is therefore not ruled out by the current final-marker source. This is a candidate source-level gap, not evidence of an unauthorized production email.
+The final marker does **not** call `assert_mailersend_delivery_envelope` or `evaluate_opportunity_communication_eligibility`. It calls `build_mailersend_delivery_envelope`, whose inspected query joins the message, opportunity, customer-independent sender lineage, and connection, but does not join the customer or inspect `email_consent` / `email_suppressions`. It also does not compare the live customer email to the stored recipient. The comment inside `begin_mailersend_delivery_egress_v2` claiming that the marker rechecks consent/suppression is therefore not borne out by the called function bodies.
+
+A customer opt-out, suppression update, or customer-email change between preflight and the final marker is therefore not ruled out by the current final-marker source. This is a candidate source-level gap, not evidence of an unauthorized production email.
 
 ## Additional concurrency issue to resolve before coding
 
@@ -16,10 +18,11 @@ The current lifecycle has more than one lock order:
 
 - Final egress locks the recovery intervention, then delivery request, then delivery attempt.
 - The consent cascade updates delivery requests before recovery interventions.
-- The Shopify consent webhook RPC (`apply_shopify_email_consent_update`) locks the customer row, then updates opportunities, delivery requests, interventions, and sequences.
-- The HENVALT unsubscribe path updates the customer consent row before invoking the consent cascade.
-- MailerSend suppression processing inserts/activates an email-suppression row and may then update customer consent before invoking the cascade.
-- The shared consent cascade updates delivery requests before recovery interventions.
+- The Shopify consent webhook RPC (`apply_shopify_email_consent_update`) locks a matched customer row, calls `upsert_customer`, then updates opportunities, delivery requests, interventions, and sequences.
+- The HENVALT unsubscribe path locks the unsubscribe-token row, updates the customer consent row, then invokes the consent cascade.
+- MailerSend suppression processing inserts/activates an email-suppression row, may then update customer consent, and invokes the consent cascade.
+- The shared consent cascade updates opportunities, then delivery requests, then recovery interventions.
+- This is also a concrete lifecycle lock-order inversion: consent revocation updates delivery requests before interventions, while final egress locks the intervention before the delivery request. The existing parent-first delivery migration does not make these consent writers parent-first.
 
 Adding a customer or suppression-row lock only inside the current final marker would be unsafe: it would happen after parent/request/attempt locks and could create lock-order inversion or deadlocks with consent writers. The current writers themselves do not all share one ordering. A row lock on existing suppression rows also cannot prevent a concurrent insert (the phantom-row case).
 
