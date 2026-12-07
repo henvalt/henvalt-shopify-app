@@ -226,10 +226,17 @@ BEGIN
   SELECT pg_get_functiondef('henvalt.mark_mailersend_provider_egress_started(uuid,uuid)'::regprocedure)
     INTO v_definition;
   IF position('lock_customer_communication_identity(p_tenant_id, v_recipient_email)' IN v_definition) = 0
+     OR position('FOR SHARE OF c' IN v_definition) = 0
      OR position('c.email_consent IS TRUE' IN v_definition) = 0
      OR position('FROM henvalt.email_suppressions es' IN v_definition) = 0
-     OR position('evaluate_opportunity_communication_eligibility' IN v_definition) = 0 THEN
-    RAISE EXCEPTION 'ASSERT_FINAL_EGRESS_ELIGIBILITY_RECHECK_MISSING';
+     OR position('evaluate_opportunity_communication_eligibility' IN v_definition) = 0
+     OR NOT (
+       position('lock_customer_communication_identity(p_tenant_id, v_recipient_email)' IN v_definition)
+       < position('FOR SHARE OF c' IN v_definition)
+       AND position('FOR SHARE OF c' IN v_definition)
+       < position('SELECT * INTO v_intervention' IN v_definition)
+     ) THEN
+    RAISE EXCEPTION 'ASSERT_FINAL_EGRESS_ELIGIBILITY_OR_LOCK_ORDER_MISSING';
   END IF;
 
   IF has_function_privilege('anon', 'henvalt.lock_customer_communication_identity(uuid,text)', 'EXECUTE')
