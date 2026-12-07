@@ -6,6 +6,9 @@ const worker = readFileSync(new URL("../cloudflare/mailersend-egress-worker.js",
 const v2Handler = readFileSync(new URL("../supabase/functions/henvalt-mailersend-delivery/handler.mjs", import.meta.url), "utf8");
 const v2Index = readFileSync(new URL("../supabase/functions/henvalt-mailersend-delivery/index.ts", import.meta.url), "utf8");
 const legacyProxy = readFileSync(new URL("../supabase/functions/henvalt-mailersend-delivery/legacy-v1-session-proxy.ts", import.meta.url), "utf8");
+const legacyStaging = readFileSync(new URL("../supabase/functions/henvalt-mailersend-delivery-v1-session-locked/index.ts", import.meta.url), "utf8");
+const v2StagingIndex = readFileSync(new URL("../supabase/functions/henvalt-mailersend-delivery-v2-session-locked/index.ts", import.meta.url), "utf8");
+const v2StagingHandler = readFileSync(new URL("../supabase/functions/henvalt-mailersend-delivery-v2-session-locked/handler.mjs", import.meta.url), "utf8");
 const roleMigration = readFileSync(new URL("../supabase/migrations/20261207160000_mailersend_session_locked_egress_role.sql", import.meta.url), "utf8");
 
 test("both Edge Function lineages delegate provider HTTP to the session-locked worker", () => {
@@ -19,6 +22,9 @@ test("both Edge Function lineages delegate provider HTTP to the session-locked w
   assert.match(legacyProxy, /egressProxyUrl/);
   assert.match(legacyProxy, /egressProxySecret/);
   assert.doesNotMatch(legacyProxy, /https:\/\/api\.mailersend\.com\/v1\/email/);
+  assert.equal(legacyStaging, legacyProxy, "legacy staging entrypoint must match the reviewed proxy source");
+  assert.equal(v2StagingIndex, v2Index, "v2 staging entrypoint must match the reviewed index");
+  assert.equal(v2StagingHandler, v2Handler, "v2 staging handler must match the reviewed handler");
 });
 
 test("worker uses a session-level lock with the exact existing tenant-recipient key", () => {
