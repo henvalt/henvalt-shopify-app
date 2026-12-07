@@ -137,7 +137,7 @@ fi
 # Case 4: privacy erasure owns the identity lock, removes the customer and
 # suppression, and commits before egress can inspect the recipient.
 {
-  printf '%s\\n' "SELECT henvalt.redact_shopify_customer_data('$tenant', 'shopify-customer-1', '$email');"
+  printf '%s\n' "SELECT henvalt.redact_shopify_customer_data('$tenant', 'shopify-customer-1', '$email');"
 } | "${psql_cmd[@]}" >"$tmpdir/redaction.log" 2>&1 &
 suppression_pid=$!
 wait_for_marker "$tmpdir/redaction.log" "REDACTION_LOCK_HELD"
@@ -146,8 +146,16 @@ set +e
 redaction_result=$("${psql_cmd[@]}" -c "SELECT henvalt.mark_mailersend_provider_egress_started('$tenant', '$request');" 2>&1)
 redaction_status=$?
 set -e
+set +e
 wait "$suppression_pid"
+redaction_call_status=$?
+set -e
 suppression_pid=""
+if [[ "$redaction_call_status" -ne 0 ]]; then
+  echo "Customer privacy erasure fixture failed:" >&2
+  cat "$tmpdir/redaction.log" >&2
+  exit 1
+fi
 if [[ "$redaction_status" -eq 0 ]] || ! grep -q "DELIVERY_CUSTOMER_NOT_FOUND" <<<"$redaction_result"; then
   echo "Final egress did not reject after serialized customer privacy erasure:" >&2
   echo "$redaction_result" >&2
