@@ -147,7 +147,7 @@ BEGIN
   v_definition := v_patched;
   v_patched := replace(
     v_definition,
-    E'IF v_token_id IS NULL THEN\n    RETURN false;\n  END IF;\n\n  IF v_used_at IS NOT NULL THEN',
+    E'IF v_token_id IS NULL THEN\n    RETURN false;\n  END IF;\n\n  IF v_used_at IS NOT NULL THEN\n    RETURN true;\n  END IF;',
     E'IF v_token_id IS NULL THEN\n    RETURN false;\n  END IF;\n\n  IF v_used_at IS NOT NULL THEN\n    RETURN true;\n  END IF;\n\n  PERFORM henvalt.lock_customer_communication_identity(v_tenant_id, v_email);\n  PERFORM 1 FROM henvalt.customers c\n   WHERE c.id = v_customer_id AND c.tenant_id = v_tenant_id\n   FOR UPDATE;\n  IF NOT FOUND THEN RETURN false; END IF;'
   );
   IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_UNSUBSCRIBE_KEY_PATCH_FAILED'; END IF;
