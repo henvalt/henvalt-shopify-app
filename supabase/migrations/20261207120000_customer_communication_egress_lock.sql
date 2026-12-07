@@ -19,9 +19,12 @@ AS $function$
 DECLARE
   v_email text := lower(NULLIF(btrim(COALESCE(p_email, '')), ''));
 BEGIN
-  IF p_tenant_id IS NULL OR v_email IS NULL THEN
-    RAISE EXCEPTION 'COMMUNICATION_IDENTITY_REQUIRED'
+  IF p_tenant_id IS NULL THEN
+    RAISE EXCEPTION 'COMMUNICATION_TENANT_REQUIRED'
       USING ERRCODE = '22023';
+  END IF;
+  IF v_email IS NULL THEN
+    RETURN;
   END IF;
 
   PERFORM pg_advisory_xact_lock(
@@ -37,6 +40,42 @@ REVOKE ALL ON FUNCTION henvalt.lock_customer_communication_identity(uuid,text) F
 REVOKE ALL ON FUNCTION henvalt.lock_customer_communication_identity(uuid,text) FROM anon, authenticated;
 GRANT EXECUTE ON FUNCTION henvalt.lock_customer_communication_identity(uuid,text) TO service_role;
 
+CREATE OR REPLACE FUNCTION henvalt.lock_customer_communication_identity_pair(
+  p_tenant_id uuid,
+  p_email_a text,
+  p_email_b text
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, henvalt, pg_temp
+AS $function$
+DECLARE
+  v_a text := lower(NULLIF(btrim(COALESCE(p_email_a, '')), ''));
+  v_b text := lower(NULLIF(btrim(COALESCE(p_email_b, '')), ''));
+BEGIN
+  IF p_tenant_id IS NULL THEN
+    RAISE EXCEPTION 'COMMUNICATION_TENANT_REQUIRED' USING ERRCODE = '22023';
+  END IF;
+  IF v_a IS NULL AND v_b IS NULL THEN RETURN; END IF;
+  IF v_a IS NULL THEN
+    PERFORM henvalt.lock_customer_communication_identity(p_tenant_id, v_b);
+  ELSIF v_b IS NULL OR v_a = v_b THEN
+    PERFORM henvalt.lock_customer_communication_identity(p_tenant_id, v_a);
+  ELSIF v_a < v_b THEN
+    PERFORM henvalt.lock_customer_communication_identity(p_tenant_id, v_a);
+    PERFORM henvalt.lock_customer_communication_identity(p_tenant_id, v_b);
+  ELSE
+    PERFORM henvalt.lock_customer_communication_identity(p_tenant_id, v_b);
+    PERFORM henvalt.lock_customer_communication_identity(p_tenant_id, v_a);
+  END IF;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION henvalt.lock_customer_communication_identity_pair(uuid,text,text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION henvalt.lock_customer_communication_identity_pair(uuid,text,text) FROM anon, authenticated;
+GRANT EXECUTE ON FUNCTION henvalt.lock_customer_communication_identity_pair(uuid,text,text) TO service_role;
+
 DO $patch$
 DECLARE
   v_oid regprocedure;
@@ -51,7 +90,7 @@ BEGIN
   v_patched := regexp_replace(
     v_definition,
     'BEGIN',
-    E'BEGIN\n  PERFORM henvalt.lock_customer_communication_identity(\n    p_tenant_id,\n    COALESCE(NULLIF(btrim(p_email), ''''), (\n      SELECT c.email FROM henvalt.customers c\n       WHERE c.tenant_id = p_tenant_id\n         AND c.shopify_customer_id = NULLIF(btrim(p_shopify_customer_id), '''')\n       ORDER BY c.created_at DESC LIMIT 1\n    ))\n  );',
+    E'BEGIN\n  PERFORM henvalt.lock_customer_communication_identity_pair(\n    p_tenant_id,\n    p_email,\n    (SELECT c.email FROM henvalt.customers c\n      WHERE c.tenant_id = p_tenant_id\n        AND c.shopify_customer_id = NULLIF(btrim(p_shopify_customer_id), '''')\n      ORDER BY c.created_at DESC LIMIT 1)\n  );',
     ''
   );
   IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_SHOPIFY_CONSENT_PATCH_FAILED'; END IF;
@@ -65,7 +104,7 @@ BEGIN
   v_patched := regexp_replace(
     v_definition,
     'BEGIN',
-    E'BEGIN\n  PERFORM henvalt.lock_customer_communication_identity(\n    p_tenant_id,\n    COALESCE(NULLIF(btrim(p_email), ''''), (\n      SELECT c.email FROM henvalt.customers c\n       WHERE c.tenant_id = p_tenant_id\n         AND c.shopify_customer_id = NULLIF(btrim(p_shopify_customer_id), '''')\n       ORDER BY c.created_at DESC LIMIT 1\n    ))\n  );',
+    E'BEGIN\n  PERFORM henvalt.lock_customer_communication_identity_pair(\n    p_tenant_id,\n    p_email,\n    (SELECT c.email FROM henvalt.customers c\n      WHERE c.tenant_id = p_tenant_id\n        AND c.shopify_customer_id = NULLIF(btrim(p_shopify_customer_id), '''')\n      ORDER BY c.created_at DESC LIMIT 1)\n  );',
     ''
   );
   IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_UPSERT_PATCH_FAILED'; END IF;
@@ -109,7 +148,7 @@ BEGIN
   v_patched := replace(
     v_definition,
     E'IF v_token_id IS NULL THEN\n    RETURN false;\n  END IF;\n\n  IF v_used_at IS NOT NULL THEN',
-    E'IF v_token_id IS NULL THEN\n    RETURN false;\n  END IF;\n\n  IF v_used_at IS NOT NULL THEN\n    RETURN true;\n  END IF;\n\n  PERFORM henvalt.lock_customer_communication_identity(v_tenant_id, v_email);\n  PERFORM 1 FROM henvalt.customers c\n   WHERE c.id = v_customer_id AND c.tenant_id = v_tenant_id\n   FOR UPDATE;\n  IF NOT FOUND THEN RETURN false; END IF;\n\n  IF v_used_at IS NOT NULL THEN'
+    E'IF v_token_id IS NULL THEN\n    RETURN false;\n  END IF;\n\n  IF v_used_at IS NOT NULL THEN\n    RETURN true;\n  END IF;\n\n  PERFORM henvalt.lock_customer_communication_identity(v_tenant_id, v_email);\n  PERFORM 1 FROM henvalt.customers c\n   WHERE c.id = v_customer_id AND c.tenant_id = v_tenant_id\n   FOR UPDATE;\n  IF NOT FOUND THEN RETURN false; END IF;'
   );
   IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_UNSUBSCRIBE_KEY_PATCH_FAILED'; END IF;
   EXECUTE v_patched;
@@ -136,10 +175,14 @@ BEGIN
   v_definition := v_patched;
   v_patched := replace(
     v_definition,
-    $anchor$IF NOT FOUND THEN RAISE EXCEPTION 'DELIVERY_REQUEST_NOT_FOUND'; END IF;$anchor$,
+    $anchor$IF NOT FOUND THEN RAISE EXCEPTION 'DELIVERY_REQUEST_NOT_FOUND'; END IF;
+
+  SELECT * INTO v_intervention$anchor$,
     $replacement$IF NOT FOUND THEN RAISE EXCEPTION 'DELIVERY_REQUEST_NOT_FOUND'; END IF;
 
-  PERFORM henvalt.lock_customer_communication_identity(p_tenant_id, v_recipient_email);$replacement$
+  PERFORM henvalt.lock_customer_communication_identity(p_tenant_id, v_recipient_email);
+
+  SELECT * INTO v_intervention$replacement$
   );
   IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_EGRESS_LOCK_PATCH_FAILED'; END IF;
   v_definition := v_patched;
