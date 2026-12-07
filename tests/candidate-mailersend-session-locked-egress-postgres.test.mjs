@@ -175,6 +175,7 @@ before(async () => {
     "utf8",
   );
   await admin.query(migrationSql);
+  await admin.query("ALTER ROLE henvalt_mailersend_egress PASSWORD 'egress-test'");
 });
 
 after(async () => {
