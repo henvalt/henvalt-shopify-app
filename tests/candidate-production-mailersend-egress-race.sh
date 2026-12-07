@@ -152,3 +152,52 @@ if [[ "$status" -eq 0 ]] || ! grep -q "DELIVERY_CUSTOMER_NOT_FOUND" <<<"$result"
 fi
 
 echo "PASS: production token RPC serializes consent revocation, suppression, and privacy erasure against provider-token release."
+
+# 5. The strict Edge handler uses a SESSION advisory lock. The provider claim
+# transaction commits before the simulated HTTP handoff, but the session lock
+# must remain held until the handoff finishes. A suppression writer must not
+# commit in that post-COMMIT interval.
+"${psql_cmd[@]}" -c "
+INSERT INTO henvalt.customers (id, tenant_id, shopify_customer_id, email, email_consent)
+VALUES ('$customer', '$tenant', 'shopify-customer-1', '$email', true)
+ON CONFLICT (id) DO UPDATE SET email='$email', email_consent=true;
+DELETE FROM henvalt.email_suppressions WHERE tenant_id='$tenant';
+UPDATE henvalt.delivery_requests
+   SET status='UNKNOWN', provider_claimed_at=NULL
+ WHERE id='$request' AND tenant_id='$tenant';
+"
+
+{
+  printf "SELECT pg_advisory_lock(hashtextextended('henvalt:customer-communication:%s:%s', 0));\\n" "$tenant" "$email"
+  printf '%s\\n' "BEGIN;"
+  printf "SELECT henvalt.get_mailersend_token_for_delivery('%s', '%s');\\n" "$tenant" "$request"
+  printf '%s\\n' "COMMIT;"
+  printf '%s\\n' "SELECT 'SESSION_EGRESS_LOCK_HELD';"
+  printf '%s\\n' "SELECT pg_sleep(1.5);"
+  printf "SELECT pg_advisory_unlock(hashtextextended('henvalt:customer-communication:%s:%s', 0));\\n" "$tenant" "$email"
+} | "${psql_cmd[@]}" >"$tmpdir/session-egress-first.log" 2>&1 &
+egress_pid=$!
+wait_for_marker "$tmpdir/session-egress-first.log" "SESSION_EGRESS_LOCK_HELD"
+
+{
+  printf '%s\\n' "BEGIN;"
+  printf "SELECT henvalt.lock_customer_communication_identity('%s', '%s');\\n" "$tenant" "$email"
+  printf '%s\\n' "SELECT 'SESSION_SUPPRESSION_WRITER_ACQUIRED';"
+  printf "INSERT INTO henvalt.email_suppressions (tenant_id, customer_id, email_normalized, active) VALUES ('%s', '%s', '%s', true);\\n" "$tenant" "$customer" "$email"
+  printf '%s\\n' "COMMIT;"
+} | "${psql_cmd[@]}" >"$tmpdir/session-suppression-after.log" 2>&1 &
+writer_pid=$!
+sleep 0.25
+if grep -q "SESSION_SUPPRESSION_WRITER_ACQUIRED" "$tmpdir/session-suppression-after.log" 2>/dev/null; then
+  echo "Suppression writer crossed the committed-claim / in-flight HTTP handoff interval" >&2
+  cat "$tmpdir/session-suppression-after.log" >&2
+  exit 1
+fi
+wait "$egress_pid"
+egress_pid=""
+wait "$writer_pid"
+writer_pid=""
+grep -q "SESSION_SUPPRESSION_WRITER_ACQUIRED" "$tmpdir/session-suppression-after.log"
+
+echo "PASS: production token claim and strict session-level egress lock serialize suppression through provider handoff."
+
