@@ -47,6 +47,30 @@ The practical database-only contract should be an explicit **linearized send-sta
 
 This is a defensible ordering contract only if the complete set of relevant writers is proven to use the exact same lock key and lock order. The current v2 egress function must be inspected/updated to take that recipient lock itself; relying on the earlier token claim lock is insufficient because that lock is transaction-scoped and has already been released.
 
+## Strict session-lock handoff candidate (2026-12-07)
+
+A candidate implementation now exists in:
+
+- `supabase/functions/henvalt-mailersend-delivery/index.ts`
+- `supabase/functions/henvalt-mailersend-delivery/strict-handler.mjs`
+
+It uses a pinned direct PostgreSQL session from the Supabase Edge Function runtime. Supabase documents direct PostgreSQL client support in Edge Functions; the session must not be routed through transaction-mode pooling because the design relies on a session-level lock surviving transaction commit.
+
+The candidate sequence is:
+
+1. Read the stored normalized recipient without taking lifecycle row locks.
+2. Acquire `pg_advisory_lock(hashtextextended('henvalt:customer-communication:' || tenant_id || ':' || normalized_email, 0))` on that same PostgreSQL session. This is the exact key used by `lock_customer_communication_identity`'s transaction-level lock.
+3. Begin a short transaction, re-read the request identity, and call the production legacy `get_mailersend_token_for_delivery(uuid,uuid)` RPC.
+4. Commit the token RPC's durable one-shot `provider_claimed_at` claim.
+5. Keep the session-level advisory lock held while the handler performs the bounded MailerSend HTTP request and reads its response.
+6. Release the advisory lock and return the connection. If the process/connection dies, PostgreSQL releases the session lock automatically; the already-committed one-shot claim prevents blind re-send.
+
+This avoids holding a database transaction open over HTTP. The transaction is committed before network I/O, but the session-level advisory lock remains held. A writer using the matching transaction-level advisory lock cannot commit its consent/suppression/privacy change until the provider handoff finishes or the DB session is lost. The handler caps the provider request at 8 seconds and uses a 3-second advisory lock wait timeout.
+
+The candidate also extends lock coverage to the two allowlisted one-off test RPCs: preparation and retry reauthorization. The retry RPC can reset `provider_claimed_at`; without the shared lock it could reopen a request during an in-flight handoff.
+
+**Current state:** candidate code and PostgreSQL race coverage only. The deployed production Edge Function remains version 1, and the candidate migration/writer patches have not been applied. A complete writer inventory and connection-capacity review are still required before this can be called a pass. The session lock only serializes writers that acquire the shared key; any eligibility-changing writer that does not use it remains a bypass.
+
 ## If policy requires no provider request after revocation commit
 
 A strict physical-egress guarantee is stronger than a PostgREST RPC can provide. The authorization lock would need to remain held until the provider request has been handed off, for example through a trusted egress service with a dedicated PostgreSQL session/advisory session lock held over a bounded HTTP operation. A normal Supabase REST RPC cannot preserve one PostgreSQL session lock across separate calls. Holding a database transaction open over an external network request also introduces connection exhaustion, long-transaction, timeout, and failure-recovery risks and must not be improvised inside the current Edge Function.
