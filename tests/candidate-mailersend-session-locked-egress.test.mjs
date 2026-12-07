@@ -27,6 +27,7 @@ function makeClientHarness({ fenceAllowed = true, token = TOKEN, recipientChange
     async connect() { calls.push({ kind: "connect" }); }
     async query(sql, params = []) {
       calls.push({ kind: "query", sql, params });
+      if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK" || sql.includes("set_config(")) return { rows: [] };
       if (sql.includes("SELECT lower(btrim(recipient_reference))")) {
         identityReads++;
         const recipient = recipientChangesAfterLock && identityReads > 1
@@ -134,6 +135,7 @@ test("v2 accepted fence sends only while session lock is held", async () => {
       providerCalls++;
       const queries = db.calls.filter((c) => c.kind === "query");
       assert.ok(queries.some((c) => c.sql.includes("pg_advisory_lock")));
+      assert.ok(queries.some((c) => c.sql === "COMMIT"));
       assert.ok(!queries.some((c) => c.sql.includes("pg_advisory_unlock")));
       return new Response(JSON.stringify({ message: "accepted" }), { status: 202 });
     },
