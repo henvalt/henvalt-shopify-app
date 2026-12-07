@@ -19,7 +19,7 @@ const MESSAGE = {
 };
 const NOW = 1_797_000_000_000;
 
-function makeClientHarness({ fenceAllowed = true, token = TOKEN } = {}) {
+function makeClientHarness({ fenceAllowed = true, token = TOKEN, recipientChangesAfterLock = false } = {}) {
   const calls = [];
   let identityReads = 0;
   class FakeClient {
@@ -29,7 +29,7 @@ function makeClientHarness({ fenceAllowed = true, token = TOKEN } = {}) {
       calls.push({ kind: "query", sql, params });
       if (sql.includes("SELECT lower(btrim(recipient_reference))")) {
         identityReads++;
-        const recipient = options.recipientChangesAfterLock && identityReads > 1
+        const recipient = recipientChangesAfterLock && identityReads > 1
           ? "new-address@example.invalid"
           : "customer@example.invalid";
         return { rows: [{ recipient }] };
