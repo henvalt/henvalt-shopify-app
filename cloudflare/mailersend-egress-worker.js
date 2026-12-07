@@ -74,7 +74,7 @@ export function createMailerSendEgressHandler({ ClientImpl = Client, fetchImpl =
 
     const declaredLength = Number(request.headers.get("content-length") || "0");
     if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) return response(413, { error: "request_too_large" });
-    const rawBody = await request.text();
+    let rawBody = await request.text();
     if (new TextEncoder().encode(rawBody).byteLength > MAX_BODY_BYTES) return response(413, { error: "request_too_large" });
     if (!await verifyRequest(request, rawBody, env.EGRESS_PROXY_SECRET, Math.floor(now() / 1000))) {
       return response(401, { error: "invalid_egress_signature" });
@@ -82,6 +82,7 @@ export function createMailerSendEgressHandler({ ClientImpl = Client, fetchImpl =
 
     let body;
     try { body = JSON.parse(rawBody); } catch { return response(400, { error: "invalid_json" }); }
+    rawBody = "";
     if (!validIdentity(body)) return response(400, { error: "invalid_delivery_identity" });
     if (!body.message || typeof body.message !== "object") return response(400, { error: "invalid_message" });
     if (body.mode === "v2" && (!UUID_RE.test(body.attempt_id || "") ||
@@ -142,6 +143,7 @@ export function createMailerSendEgressHandler({ ClientImpl = Client, fetchImpl =
         providerToken = tokenResult.rows?.[0]?.provider_token || "";
       } else {
         providerToken = body.provider_token;
+        body.provider_token = "";
         const fence = await client.query(
           "SELECT henvalt_egress.begin_mailersend_delivery_egress_v2($1::uuid,$2::uuid,$3::uuid,$4::text,$5::bigint,$6::uuid,$7::text,$8::integer) AS allowed",
           [
