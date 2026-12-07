@@ -1,0 +1,52 @@
+-- Candidate-only least-privilege login for the session-locked MailerSend egress worker.
+-- Set this role's password manually after review; never store it in migrations or Git.
+-- Connect through the Supabase SESSION pooler on port 5432, never transaction mode 6543.
+
+BEGIN;
+
+DO $role$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'henvalt_mailersend_egress') THEN
+    RAISE EXCEPTION 'MAILERSEND_EGRESS_ROLE_ALREADY_EXISTS_REVIEW_PRIVILEGES';
+  END IF;
+
+  CREATE ROLE henvalt_mailersend_egress
+    LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
+END;
+$role$;
+
+ALTER ROLE henvalt_mailersend_egress
+  SET statement_timeout = '5s';
+ALTER ROLE henvalt_mailersend_egress
+  SET lock_timeout = '10s';
+ALTER ROLE henvalt_mailersend_egress
+  SET idle_session_timeout = '20s';
+ALTER ROLE henvalt_mailersend_egress
+  SET idle_in_transaction_session_timeout = '5s';
+ALTER ROLE henvalt_mailersend_egress
+  SET search_path = pg_catalog, henvalt;
+
+GRANT CONNECT ON DATABASE postgres TO henvalt_mailersend_egress;
+GRANT USAGE ON SCHEMA henvalt TO henvalt_mailersend_egress;
+
+-- The worker needs only the delivery identity required to derive the same
+-- advisory-lock key as consent/suppression/privacy writers.
+GRANT SELECT (id, tenant_id, recipient_reference)
+  ON TABLE henvalt.delivery_requests
+  TO henvalt_mailersend_egress;
+
+-- Both routines are SECURITY DEFINER authorization boundaries. The worker
+-- receives no direct write grants on delivery, customer, consent, or Vault data.
+GRANT EXECUTE ON FUNCTION henvalt.get_mailersend_token_for_delivery(uuid, uuid)
+  TO henvalt_mailersend_egress;
+
+GRANT EXECUTE ON FUNCTION henvalt.begin_mailersend_delivery_egress_v2(
+  uuid, uuid, uuid, text, bigint, uuid, text, integer
+) TO henvalt_mailersend_egress;
+
+COMMIT;
+
+-- Operator step, outside this migration:
+-- ALTER ROLE henvalt_mailersend_egress PASSWORD '<fresh random secret>';
+-- Store the resulting Supabase SESSION-pooler URL (port 5432) as the
+-- Cloudflare Worker DATABASE_URL secret. Never use the postgres superuser.
