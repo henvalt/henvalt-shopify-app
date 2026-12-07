@@ -253,6 +253,7 @@ echo "PASS: direct billing-table writes serialize against the in-flight provider
 "${psql_cmd[@]}" -c "
 UPDATE henvalt.customers SET email_consent=true WHERE id='$customer';
 DELETE FROM henvalt.email_suppressions WHERE tenant_id='$tenant';
+UPDATE henvalt.billing_accounts SET status='ACTIVE' WHERE tenant_id='$tenant';
 UPDATE henvalt.delivery_requests
    SET status='UNKNOWN', provider_claimed_at=NULL
  WHERE id='$request' AND tenant_id='$tenant';
