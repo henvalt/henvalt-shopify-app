@@ -40,6 +40,27 @@ const RECIPIENT_SQL = `
    LIMIT 1
 `;
 
+const SENDER_SQL = `
+  SELECT lower(NULLIF(btrim(si.sender_reference), '')) AS sender_reference
+    FROM henvalt.delivery_requests dr
+    JOIN henvalt.sending_identities si
+      ON si.tenant_id = dr.tenant_id
+     AND si.channel = dr.channel
+     AND si.delivery_mode = dr.delivery_mode
+     AND si.active IS TRUE
+    JOIN henvalt.provider_configs pc
+      ON pc.id = si.provider_config_id
+     AND pc.tenant_id = dr.tenant_id
+     AND pc.channel = dr.channel
+     AND pc.active IS TRUE
+     AND lower(pc.provider) = lower(si.provider)
+   WHERE dr.id = $1::uuid
+     AND dr.tenant_id = $2::uuid
+     AND lower(si.provider) = 'mailersend'
+   ORDER BY si.updated_at DESC NULLS LAST, si.created_at DESC
+   LIMIT 1
+`;
+
 const POLICY_LOCK_SQL = `
   SELECT pg_advisory_lock_shared(
     hashtextextended('henvalt:mailer-send-global-eligibility', 0)
@@ -194,6 +215,17 @@ export function createStrictDeliveryHandler({
         await db.queryObject("ROLLBACK");
         transactionOpen = false;
         return json(409, { error: "delivery_recipient_changed", henvalt_delivery_stage: "pre_provider" });
+      }
+
+      // The token RPC validates the sender's verified domain, but the
+      // provider payload must also use the exact active tenant sender identity.
+      // The tenant session lock prevents identity rotation until handoff ends.
+      const senderResult = await db.queryObject(SENDER_SQL, [deliveryRequestId, tenantId]);
+      const authorizedSender = normalizeEmail(senderResult.rows?.[0]?.sender_reference);
+      if (!authorizedSender || normalizeEmail(sender) !== authorizedSender) {
+        await db.queryObject("ROLLBACK");
+        transactionOpen = false;
+        return json(409, { error: "delivery_sender_mismatch", henvalt_delivery_stage: "pre_provider" });
       }
 
       // The production RPC atomically claims the request and returns the tenant
