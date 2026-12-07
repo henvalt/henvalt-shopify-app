@@ -88,6 +88,7 @@ CREATE TABLE henvalt.session_aliases (
   session_reference text,
   PRIMARY KEY(tenant_id,alias_reference)
 );
+GRANT SELECT, INSERT, UPDATE, DELETE ON henvalt.session_aliases TO service_role;
 CREATE TABLE henvalt.orders (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid,
@@ -678,6 +679,13 @@ BEGIN
   IF position('henvalt:communication-jurisdiction-policy' IN
        pg_get_functiondef('henvalt.guard_communication_jurisdiction_policy_egress()'::regprocedure)) = 0 THEN
     RAISE EXCEPTION 'ASSERT_GLOBAL_JURISDICTION_POLICY_LOCK_KEY_MISSING';
+  END IF;
+
+  IF has_table_privilege('service_role','henvalt.session_aliases','INSERT')
+     OR has_table_privilege('service_role','henvalt.session_aliases','UPDATE')
+     OR has_table_privilege('service_role','henvalt.session_aliases','DELETE')
+     OR NOT has_table_privilege('service_role','henvalt.session_aliases','SELECT') THEN
+    RAISE EXCEPTION 'ASSERT_SESSION_ALIAS_DIRECT_DML_NOT_REVOKED';
   END IF;
 
   SELECT pg_get_functiondef('henvalt.get_mailersend_token_for_delivery(uuid,uuid)'::regprocedure)
