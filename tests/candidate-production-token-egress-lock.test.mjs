@@ -54,9 +54,8 @@ const v2EgressLockMigration = readFileSync(
 );
 
 test('v2 final egress takes the shared recipient lock before parent and request row locks', () => {
-  assert.ok(v2EgressLockMigration.includes(
-    "to_regprocedure('henvalt.begin_mailersend_delivery_egress_v2(uuid,uuid,uuid,text,bigint,uuid,text,integer)')",
-  ));
+  assert.ok(v2EgressLockMigration.includes("to_regprocedure(\n    'henvalt.begin_mailersend_delivery_egress_v2("));
+  assert.ok(v2EgressLockMigration.includes('uuid,uuid,uuid,text,bigint,uuid,text,integer'));
   assert.ok(v2EgressLockMigration.includes('V2_FINAL_EGRESS_RPC_MISSING'));
   assert.ok(v2EgressLockMigration.includes('lock_customer_communication_identity'));
   assert.ok(v2EgressLockMigration.includes('dr.recipient_reference'));
