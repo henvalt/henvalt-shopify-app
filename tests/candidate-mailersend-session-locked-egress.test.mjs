@@ -95,6 +95,7 @@ test("legacy egress holds the exact recipient session lock from token authorizat
   const res = await handler(await makeRequest(legacyBody()), {
     DATABASE_URL: "postgresql://egress:pw@aws-0-example.pooler.supabase.com:5432/postgres",
     EGRESS_PROXY_SECRET: SECRET,
+    RUNTIME_ENV: "test",
   });
   assert.equal(res.status, 202, JSON.stringify(await res.clone().json()));
   const sql = db.calls.filter((c) => c.kind === "query");
@@ -117,6 +118,7 @@ test("v2 final-fence rejection produces zero provider calls and releases the ses
   const res = await handler(await makeRequest(v2Body()), {
     DATABASE_URL: "postgresql://egress:pw@aws-0-example.pooler.supabase.com:5432/postgres",
     EGRESS_PROXY_SECRET: SECRET,
+    RUNTIME_ENV: "test",
   });
   assert.equal(res.status, 409);
   assert.equal(providerCalls, 0);
@@ -139,6 +141,7 @@ test("v2 accepted fence sends only while session lock is held", async () => {
   const res = await handler(await makeRequest(v2Body()), {
     DATABASE_URL: "postgresql://egress:pw@aws-0-example.pooler.supabase.com:5432/postgres",
     EGRESS_PROXY_SECRET: SECRET,
+    RUNTIME_ENV: "test",
   });
   assert.equal(res.status, 202);
   assert.equal(providerCalls, 1);
@@ -159,6 +162,7 @@ test("invalid signature, transaction-pooler port, and denied legacy token fail c
     const handler = createMailerSendEgressHandler({ ClientImpl: db.Client, now: () => NOW });
     const res = await handler(await makeRequest(legacyBody()), {
       DATABASE_URL: "postgresql://x:y@pooler:6543/postgres", EGRESS_PROXY_SECRET: SECRET,
+    RUNTIME_ENV: "test",
     });
     assert.equal(res.status, 503);
     assert.equal(db.calls.length, 0);
@@ -171,6 +175,7 @@ test("invalid signature, transaction-pooler port, and denied legacy token fail c
     });
     const res = await handler(await makeRequest(legacyBody()), {
       DATABASE_URL: "postgresql://x:y@pooler:5432/postgres", EGRESS_PROXY_SECRET: SECRET,
+    RUNTIME_ENV: "test",
     });
     assert.equal(res.status, 409);
     assert.equal(providerCalls, 0);
@@ -188,6 +193,7 @@ test("recipient identity changing before lock acquisition fails closed", async (
   const res = await handler(await makeRequest(legacyBody()), {
     DATABASE_URL: "postgresql://egress:pw@aws-0-example.pooler.supabase.com:5432/postgres",
     EGRESS_PROXY_SECRET: SECRET,
+    RUNTIME_ENV: "test",
   });
   assert.equal(res.status, 409);
   assert.equal(providerCalls, 0);
@@ -208,6 +214,7 @@ test("provider transport ambiguity is not retried and session lock is still rele
   });
   const res = await handler(await makeRequest(legacyBody()), {
     DATABASE_URL: "postgresql://x:y@pooler:5432/postgres", EGRESS_PROXY_SECRET: SECRET,
+    RUNTIME_ENV: "test",
   });
   assert.equal(res.status, 502);
   assert.equal(providerCalls, 1);
