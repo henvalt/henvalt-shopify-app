@@ -654,6 +654,22 @@ BEGIN
     'v_correlation := COALESCE(');
   IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_CANONICAL_EVENT_PATCH_FAILED'; END IF;
   EXECUTE v_patched;
+
+  -- Failure resolution can re-open an intervention for retry. It must wait for
+  -- any in-flight provider handoff before changing the intervention lifecycle.
+  v_oid := to_regprocedure('henvalt.resolve_intervention_send_failure(uuid,henvalt.intervention_status,text)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_FAILURE_RESOLUTION_MISSING'; END IF;
+  v_definition := pg_get_functiondef(v_oid);
+  v_patched := replace(v_definition,
+    '  v_intervention henvalt.recovery_interventions%ROWTYPE;',
+    '  v_intervention henvalt.recovery_interventions%ROWTYPE;\n  v_tenant_id uuid;\n  v_recipient_email text;');
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_FAILURE_RESOLUTION_DECLARE_FAILED'; END IF;
+  v_definition := v_patched;
+  v_patched := replace(v_definition,
+    E'  SELECT * INTO v_intervention\n    FROM henvalt.recovery_interventions\n   WHERE id = p_intervention_id\n   FOR UPDATE;',
+    E'  SELECT ri.tenant_id, c.email INTO v_tenant_id, v_recipient_email\n    FROM henvalt.recovery_interventions ri\n    LEFT JOIN henvalt.opportunities o ON o.id = ri.opportunity_id AND o.tenant_id = ri.tenant_id\n    LEFT JOIN henvalt.customers c ON c.id = o.customer_id AND c.tenant_id = o.tenant_id\n   WHERE ri.id = p_intervention_id;\n\n  IF v_tenant_id IS NOT NULL THEN\n    PERFORM henvalt.lock_customer_communication_identity(v_tenant_id, v_recipient_email);\n  END IF;\n\n  SELECT * INTO v_intervention\n    FROM henvalt.recovery_interventions\n   WHERE id = p_intervention_id\n   FOR UPDATE;');
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_FAILURE_RESOLUTION_LOCK_PATCH_FAILED'; END IF;
+  EXECUTE v_patched;
 END;
 $patch$;
 
