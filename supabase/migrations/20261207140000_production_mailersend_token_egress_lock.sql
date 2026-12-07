@@ -1,8 +1,9 @@
 -- Production-lineage candidate: serialize customer eligibility with the legacy MailerSend token-returning egress RPC.
--- Every consent/suppression writer and the final MailerSend egress marker must take
--- the same tenant + normalized-recipient advisory transaction lock before any
--- customer or delivery-lifecycle row lock. This prevents both stale consent reads
--- and the intervention/request lock inversion.
+-- Consent/suppression writers and the production token-authorization RPC take
+-- the same tenant + normalized-recipient advisory transaction lock before their
+-- customer or delivery-lifecycle row locks. This prevents stale authorization
+-- reads and reduces lock-order inversion inside the database transaction.
+-- It does NOT hold a lock across the subsequent external MailerSend HTTP request.
 -- Candidate only. Do not apply to either live database without the approved migration-lineage and caller review.
 
 BEGIN;
