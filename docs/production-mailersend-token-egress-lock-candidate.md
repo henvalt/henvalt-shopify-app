@@ -17,17 +17,18 @@ the integrated-staging-only `mark_mailersend_provider_egress_started` function.
 
 ## Critical limitation
 
-The lock is released when the database RPC transaction ends. The MailerSend HTTP
-request happens later in the n8n workflow. Therefore this candidate closes the
+The lock is released when the database RPC transaction ends. The deployed Supabase Edge Function calls this RPC, receives the provider token,
+then makes the MailerSend HTTP request. Therefore this candidate closes the
 race where revocation/suppression/privacy erasure commits **before token
 authorization**, but it cannot prove that a revocation occurring **after token
 return and before the HTTP request** prevents that request.
 
 Do not describe this as a complete final-network-egress fence. To close that
-remaining interval, the actual active n8n delivery graph must be inspected and
-the sender must be moved behind a single controlled egress service/proxy that
-performs the final eligibility check and owns the provider request. The live n8n
-workflow read failed during this work, so the active caller graph is unverified.
+remaining interval, the deployed Edge Function must be changed so the provider
+request is made only through a controlled egress path that performs the final
+eligibility check immediately before sending. The deployed Edge Function's
+read-only audit baseline confirms the RPC-then-HTTP sequence; the separate active
+n8n workflow graph remains unverified.
 
 ## Safety boundary
 
