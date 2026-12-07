@@ -8,9 +8,9 @@ const migration = readFileSync(
 );
 
 test('production-lineage candidate targets the legacy MailerSend token RPC', () => {
-  assert.match(migration, /to_regprocedure\\('henvalt\\.get_mailersend_token_for_delivery\\(uuid,uuid\\)'\\)/);
-  assert.match(migration, /PRODUCTION_MAILERSEND_TOKEN_RPC_MISSING/);
-  assert.doesNotMatch(migration, /to_regprocedure\\('henvalt\\.mark_mailersend_provider_egress_started/);
+  assert.ok(migration.includes("to_regprocedure('henvalt.get_mailersend_token_for_delivery(uuid,uuid)')"));
+  assert.ok(migration.includes('PRODUCTION_MAILERSEND_TOKEN_RPC_MISSING'));
+  assert.ok(!migration.includes("to_regprocedure('henvalt.mark_mailersend_provider_egress_started"));
 });
 
 test('recipient serialization and customer row lock precede delivery claim', () => {
@@ -20,8 +20,8 @@ test('recipient serialization and customer row lock precede delivery claim', () 
   const customerShare = injected.indexOf('FOR SHARE OF c');
   const claim = injected.indexOf('UPDATE henvalt.delivery_requests dr');
   assert.ok(lock >= 0 && customerShare > lock && claim > customerShare);
-  assert.match(injected, /lower\\(btrim\\(dr\\.recipient_reference\\)\\) = v_recipient_email/);
-  assert.match(injected, /dr\\.opportunity_id = v_opportunity_id/);
+  assert.ok(injected.includes('lower(btrim(dr.recipient_reference)) = v_recipient_email'));
+  assert.ok(injected.includes('dr.opportunity_id = v_opportunity_id'));
 });
 
 test('consent, suppression, and privacy writers share the same identity lock', () => {
@@ -35,11 +35,11 @@ test('consent, suppression, and privacy writers share the same identity lock', (
   ]) {
     assert.ok(migration.includes(`henvalt.${signature}`), `missing writer patch: ${signature}`);
   }
-  assert.match(migration, /lock_customer_communication_identity_set/);
-  assert.match(migration, /lock_customer_communication_identity_pair/);
+  assert.ok(migration.includes('lock_customer_communication_identity_set'));
+  assert.ok(migration.includes('lock_customer_communication_identity_pair'));
 });
 
 test('candidate explicitly does not claim to hold a database lock across external HTTP send', () => {
-  assert.match(migration, /token-returning RPC/);
-  assert.match(migration, /Candidate only/);
+  assert.ok(migration.includes('token-returning RPC'));
+  assert.ok(migration.includes('Candidate only'));
 });
