@@ -875,7 +875,8 @@ BEGIN
         > position('UPDATE henvalt.orders' IN v_definition)
      OR position('lock_tenant_mailersend_egress' IN v_definition) = 0
      OR position('lock_tenant_mailersend_egress' IN v_definition)
-        > position('FOR v_event IN' IN v_definition) THEN
+        > position('FOR v_event IN' IN v_definition)
+     OR position('ANY(v_locked_tenant_ids)' IN v_definition) = 0 THEN
     RAISE EXCEPTION 'ASSERT_DEFERRED_PAYMENT_TENANT_OR_RECIPIENT_LOCK_MISSING_OR_LATE';
   END IF;
 
