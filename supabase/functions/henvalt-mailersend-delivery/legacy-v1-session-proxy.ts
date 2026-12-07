@@ -155,6 +155,9 @@ Deno.serve(async (req: Request) => {
       return json(502, { error: "egress_proxy_response_ambiguous", henvalt_delivery_stage: "provider_egress" });
     }
     const proxyResult = proxyBody as Record<string, unknown>;
+    if (proxyResult.stage !== "provider_egress" && proxyResult.stage !== "pre_provider") {
+      return json(502, { error: "egress_proxy_response_stage_invalid", henvalt_delivery_stage: "provider_egress" });
+    }
     const responseHeaders: Record<string, string> = {};
     if (typeof proxyResult.provider_message_id === "string") {
       responseHeaders["x-message-id"] = proxyResult.provider_message_id;
