@@ -44,12 +44,9 @@ AS $function$
 BEGIN
   UPDATE henvalt.messages m
   SET body=regexp_replace(m.body, '<div[^>]*data-henvalt-sender-footer="v1"[^>]*>.*?</div>', '', 'gis')
-  WHERE EXISTS (
-    SELECT 1
-    FROM henvalt.delivery_requests dr
-    WHERE dr.id=m.delivery_request_id
-      AND dr.status='PENDING' AND dr.provider_claimed_at IS NULL
-  );
+  FROM henvalt.delivery_requests dr
+  WHERE dr.id=m.delivery_request_id
+    AND dr.status='PENDING' AND dr.provider_claimed_at IS NULL;
 END;
 $function$;
 
