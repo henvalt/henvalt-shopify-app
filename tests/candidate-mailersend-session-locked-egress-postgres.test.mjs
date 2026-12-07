@@ -14,7 +14,6 @@ const EMAIL = "customer@example.invalid";
 const SECRET = "local-integration-secret";
 const TOKEN = "synthetic-mailersend-provider-token-123";
 const CLAIM = "b".repeat(64);
-const NOW = Date.now();
 const EGRESS_URL = "https://api.mailersend.com/v1/email";
 const DB_URL = ADMIN_URL.replace(/postgres(ql)?:\/\/[^@]+@/, "postgresql://henvalt_mailersend_egress:egress-test@");
 
@@ -84,10 +83,13 @@ before(async () => {
   assert.ok(ADMIN_URL, "DATABASE_URL must point to the PostgreSQL 17 test service");
   admin = new Client({ connectionString: ADMIN_URL });
   await admin.connect();
+  await admin.query("DROP SCHEMA IF EXISTS henvalt_egress CASCADE");
   await admin.query("DROP SCHEMA IF EXISTS henvalt CASCADE");
+  await admin.query("DROP SCHEMA IF EXISTS auth CASCADE");
   await admin.query("DROP ROLE IF EXISTS henvalt_mailersend_egress");
   await admin.query("CREATE ROLE henvalt_mailersend_egress LOGIN PASSWORD 'egress-test' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION");
   await admin.query("CREATE SCHEMA henvalt");
+  await admin.query("CREATE SCHEMA henvalt_egress");
   await admin.query("CREATE SCHEMA auth");
   await admin.query(`
     CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE
@@ -104,34 +106,21 @@ before(async () => {
       email text NOT NULL,
       PRIMARY KEY (tenant_id, email)
     );
-    CREATE FUNCTION henvalt.get_mailersend_delivery_recipient_for_egress(
-      p_tenant_id uuid, p_delivery_request_id uuid
-    ) RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER
-    SET search_path = pg_catalog, henvalt, pg_temp AS $lookup$
-    DECLARE v_email text;
-    BEGIN
-      IF session_user <> 'henvalt_mailersend_egress' THEN
-        RAISE EXCEPTION 'MAILERSEND_EGRESS_LOGIN_REQUIRED';
-      END IF;
-      SELECT lower(btrim(recipient_reference)) INTO v_email
-      FROM henvalt.delivery_requests WHERE id=p_delivery_request_id AND tenant_id=p_tenant_id;
-      RETURN v_email;
-    END; $lookup$;
     INSERT INTO henvalt.delivery_requests(id, tenant_id, recipient_reference)
     VALUES ('${REQUEST}', '${TENANT}', '${EMAIL}');
-  `);
-  await admin.query(`
+
     CREATE FUNCTION henvalt.lock_customer_communication_identity(p_tenant_id uuid, p_email text)
     RETURNS void LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path = pg_catalog, henvalt, pg_temp AS $$
+    SET search_path = pg_catalog, henvalt, pg_temp AS $lock$
     BEGIN
       PERFORM pg_advisory_xact_lock(hashtextextended(
         'henvalt:customer-communication:' || p_tenant_id::text || ':' || lower(btrim(p_email)), 0
       ));
-    END; $$;
+    END; $lock$;
+
     CREATE FUNCTION henvalt.get_mailersend_token_for_delivery(p_tenant_id uuid, p_delivery_request_id uuid)
     RETURNS text LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path = pg_catalog, henvalt, pg_temp AS $$
+    SET search_path = pg_catalog, henvalt, pg_temp AS $token$
     DECLARE v_email text;
     BEGIN
       SELECT lower(btrim(recipient_reference)) INTO v_email
@@ -142,14 +131,18 @@ before(async () => {
         RETURN NULL;
       END IF;
       RETURN '${TOKEN}';
-    END; $$;
+    END; $token$;
+
     CREATE FUNCTION henvalt.begin_mailersend_delivery_egress_v2(
       p_tenant_id uuid, p_delivery_request_id uuid, p_attempt_id uuid, p_claim_token text,
       p_fence_epoch bigint, p_retry_job_id uuid, p_retry_worker_id text, p_generation_number integer
     ) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path = pg_catalog, henvalt, pg_temp AS $$
+    SET search_path = pg_catalog, henvalt, pg_temp AS $begin$
     DECLARE v_email text;
     BEGIN
+      IF auth.role() IS DISTINCT FROM 'service_role' THEN
+        RAISE EXCEPTION 'SERVICE_ROLE_REQUIRED';
+      END IF;
       SELECT lower(btrim(recipient_reference)) INTO v_email
       FROM henvalt.delivery_requests WHERE id=p_delivery_request_id AND tenant_id=p_tenant_id;
       IF v_email IS NULL THEN RETURN false; END IF;
@@ -157,12 +150,40 @@ before(async () => {
       RETURN NOT EXISTS (
         SELECT 1 FROM henvalt.email_suppressions WHERE tenant_id=p_tenant_id AND email=v_email
       );
-    END; $$;
-    CREATE FUNCTION henvalt.begin_mailersend_delivery_egress_v2_for_egress(
+    END; $begin$;
+  `);
+
+  await admin.query(`
+    CREATE FUNCTION henvalt_egress.get_mailersend_delivery_recipient_for_egress(
+      p_tenant_id uuid, p_delivery_request_id uuid
+    ) RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path = pg_catalog, henvalt, pg_temp AS $identity$
+    DECLARE v_email text;
+    BEGIN
+      IF session_user <> 'henvalt_mailersend_egress' THEN
+        RAISE EXCEPTION 'MAILERSEND_EGRESS_LOGIN_REQUIRED';
+      END IF;
+      SELECT lower(btrim(recipient_reference)) INTO v_email
+      FROM henvalt.delivery_requests WHERE id=p_delivery_request_id AND tenant_id=p_tenant_id;
+      RETURN v_email;
+    END; $identity$;
+
+    CREATE FUNCTION henvalt_egress.get_mailersend_token_for_delivery(
+      p_tenant_id uuid, p_delivery_request_id uuid
+    ) RETURNS text LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path = pg_catalog, henvalt, pg_temp AS $legacy$
+    BEGIN
+      IF session_user <> 'henvalt_mailersend_egress' THEN
+        RAISE EXCEPTION 'MAILERSEND_EGRESS_LOGIN_REQUIRED';
+      END IF;
+      RETURN henvalt.get_mailersend_token_for_delivery(p_tenant_id, p_delivery_request_id);
+    END; $legacy$;
+
+    CREATE FUNCTION henvalt_egress.begin_mailersend_delivery_egress_v2(
       p_tenant_id uuid, p_delivery_request_id uuid, p_attempt_id uuid, p_claim_token text,
       p_fence_epoch bigint, p_retry_job_id uuid, p_retry_worker_id text, p_generation_number integer
     ) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER
-    SET search_path = pg_catalog, henvalt, pg_temp AS $wrapper$
+    SET search_path = pg_catalog, henvalt, pg_temp AS $v2$
     BEGIN
       IF session_user <> 'henvalt_mailersend_egress' THEN
         RAISE EXCEPTION 'MAILERSEND_EGRESS_LOGIN_REQUIRED';
@@ -172,21 +193,21 @@ before(async () => {
         p_tenant_id, p_delivery_request_id, p_attempt_id, p_claim_token,
         p_fence_epoch, p_retry_job_id, p_retry_worker_id, p_generation_number
       );
-    END; $wrapper$;
-
-
-
+    END; $v2$;
   `);
-  await admin.query("GRANT USAGE ON SCHEMA henvalt TO henvalt_mailersend_egress");
-  await admin.query("GRANT EXECUTE ON FUNCTION henvalt.get_mailersend_delivery_recipient_for_egress(uuid,uuid) TO henvalt_mailersend_egress");
-  await admin.query("GRANT EXECUTE ON FUNCTION henvalt.get_mailersend_token_for_delivery(uuid,uuid) TO henvalt_mailersend_egress");
+
   await admin.query("REVOKE ALL ON FUNCTION henvalt.begin_mailersend_delivery_egress_v2(uuid,uuid,uuid,text,bigint,uuid,text,integer) FROM PUBLIC");
-  await admin.query("GRANT EXECUTE ON FUNCTION henvalt.begin_mailersend_delivery_egress_v2_for_egress(uuid,uuid,uuid,text,bigint,uuid,text,integer) TO henvalt_mailersend_egress");
+  await admin.query("GRANT USAGE ON SCHEMA henvalt_egress TO henvalt_mailersend_egress");
+  await admin.query("GRANT EXECUTE ON FUNCTION henvalt_egress.get_mailersend_delivery_recipient_for_egress(uuid,uuid) TO henvalt_mailersend_egress");
+  await admin.query("GRANT EXECUTE ON FUNCTION henvalt_egress.get_mailersend_token_for_delivery(uuid,uuid) TO henvalt_mailersend_egress");
+  await admin.query("GRANT EXECUTE ON FUNCTION henvalt_egress.begin_mailersend_delivery_egress_v2(uuid,uuid,uuid,text,bigint,uuid,text,integer) TO henvalt_mailersend_egress");
 });
 
 after(async () => {
   if (admin) {
+    await admin.query("DROP SCHEMA IF EXISTS henvalt_egress CASCADE");
     await admin.query("DROP SCHEMA IF EXISTS henvalt CASCADE");
+    await admin.query("DROP SCHEMA IF EXISTS auth CASCADE");
     await admin.query("DROP ROLE IF EXISTS henvalt_mailersend_egress");
     await admin.end();
   }
