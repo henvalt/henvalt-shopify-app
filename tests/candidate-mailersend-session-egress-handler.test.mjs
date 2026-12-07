@@ -137,7 +137,7 @@ test('transport ambiguity never retries and releases the lock after the durable 
   assert.ok(commitIndex >= 0 && unlockIndex > commitIndex);
 });
 
-test('implementation uses the shared tenant-recipient lock key and bounded provider timeout', () => {
+test('implementation uses global, tenant and recipient locks plus a session-pooler connection', () => {
   const handler = readFileSync(
     new URL('../supabase/functions/henvalt-mailersend-delivery/strict-handler.mjs', import.meta.url),
     'utf8',
@@ -155,6 +155,9 @@ test('implementation uses the shared tenant-recipient lock key and bounded provi
   assert.ok(handler.includes('pg_advisory_unlock('));
   assert.ok(handler.includes('AbortSignal.timeout(providerTimeoutMs)'));
   assert.ok(handler.includes('get_mailersend_token_for_delivery'));
+  assert.ok(entry.includes('HENVALT_EGRESS_DB_URL'));
+  assert.ok(entry.includes('.pooler.supabase.com'));
+  assert.ok(entry.includes('parsed.port === "5432"'));
   assert.ok(entry.includes('SUPABASE_DB_URL'));
   assert.ok(entry.includes('new Pool(DATABASE_URL, 1, true)'));
   assert.ok(entry.includes('jsr:@db/postgres@0.19.5'));
