@@ -40,6 +40,41 @@ REVOKE ALL ON FUNCTION henvalt.lock_customer_communication_identity(uuid,text) F
 REVOKE ALL ON FUNCTION henvalt.lock_customer_communication_identity(uuid,text) FROM anon, authenticated;
 GRANT EXECUTE ON FUNCTION henvalt.lock_customer_communication_identity(uuid,text) TO service_role;
 
+CREATE OR REPLACE FUNCTION henvalt.lock_customer_communication_identity_set(
+  p_tenant_id uuid,
+  p_emails text[]
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, henvalt, pg_temp
+AS $function$
+DECLARE
+  v_emails text[];
+  v_email text;
+BEGIN
+  IF p_tenant_id IS NULL THEN
+    RAISE EXCEPTION 'COMMUNICATION_TENANT_REQUIRED' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT array_agg(normalized.email ORDER BY normalized.email)
+    INTO v_emails
+    FROM (
+      SELECT DISTINCT lower(NULLIF(btrim(candidate.email), '')) AS email
+        FROM unnest(COALESCE(p_emails, ARRAY[]::text[])) AS candidate(email)
+       WHERE NULLIF(btrim(candidate.email), '') IS NOT NULL
+    ) normalized;
+
+  FOREACH v_email IN ARRAY COALESCE(v_emails, ARRAY[]::text[]) LOOP
+    PERFORM henvalt.lock_customer_communication_identity(p_tenant_id, v_email);
+  END LOOP;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION henvalt.lock_customer_communication_identity_set(uuid,text[]) FROM PUBLIC;
+REVOKE ALL ON FUNCTION henvalt.lock_customer_communication_identity_set(uuid,text[]) FROM anon, authenticated;
+GRANT EXECUTE ON FUNCTION henvalt.lock_customer_communication_identity_set(uuid,text[]) TO service_role;
+
 CREATE OR REPLACE FUNCTION henvalt.lock_customer_communication_identity_pair(
   p_tenant_id uuid,
   p_email_a text,
@@ -108,6 +143,20 @@ BEGIN
     ''
   );
   IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_UPSERT_PATCH_FAILED'; END IF;
+  EXECUTE v_patched;
+
+  -- Customer privacy erasure removes suppression rows and deletes the customer.
+  -- Lock the supplied email and every current email for this Shopify customer ID
+  -- before any destructive or lifecycle updates.
+  v_oid := to_regprocedure('henvalt.redact_shopify_customer_data(uuid,text,text)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_REDACTION_RPC_MISSING'; END IF;
+  v_definition := pg_get_functiondef(v_oid);
+  v_patched := replace(
+    v_definition,
+    E'\\nbegin\\n',
+    E'\\nbegin\\n  PERFORM henvalt.lock_customer_communication_identity_set(\\n    p_tenant_id,\\n    ARRAY[v_email] || COALESCE((\\n      SELECT array_agg(c.email) FROM henvalt.customers c\\n       WHERE c.tenant_id = p_tenant_id\\n         AND c.shopify_customer_id = NULLIF(btrim(p_shopify_customer_id), '''')\\n    ), ARRAY[]::text[])\\n  );\\n'
+  );
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_REDACTION_PATCH_FAILED'; END IF;
   EXECUTE v_patched;
 
   -- Inbound reply opt-out: lock the sender identity before customer consent or
