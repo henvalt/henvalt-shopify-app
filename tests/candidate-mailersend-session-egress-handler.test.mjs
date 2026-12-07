@@ -16,14 +16,17 @@ const payload = {
   text_body: 'Synthetic body',
 };
 
-function createDb({ token = 'x'.repeat(40) } = {}) {
+function createDb({ token = 'x'.repeat(40), sender = payload.from_email } = {}) {
   const events = [];
   const db = {
     async queryObject(query, args = []) {
       const normalized = query.replace(/\s+/g, ' ').trim();
       events.push({ kind: 'sql', query: normalized, args });
-      if (normalized.includes('FROM henvalt.delivery_requests')) {
+      if (normalized.includes('recipient_reference')) {
         return { rows: [{ recipient }] };
+      }
+      if (normalized.includes('sending_identities')) {
+        return { rows: sender ? [{ sender_reference: sender }] : [] };
       }
       if (normalized.includes('pg_advisory_lock_shared(') || normalized.includes('pg_advisory_lock(')) return { rows: [{ locked: null }] };
       if (normalized.includes('pg_advisory_unlock_shared(') || normalized.includes('pg_advisory_unlock(')) return { rows: [{ unlocked: true }] };
@@ -84,6 +87,26 @@ test('holds the session advisory lock across committed claim and provider HTTP h
   assert.ok(kinds.indexOf('recipient-unlock') < kinds.indexOf('tenant-unlock'));
   assert.ok(kinds.indexOf('tenant-unlock') < kinds.indexOf('policy-unlock'));
   assert.equal(kinds.at(-1), 'release');
+});
+
+test('rejects a payload sender that differs from the active tenant identity before token claim', async () => {
+  const { db, events } = createDb({ sender: 'other@example.test' });
+  let providerCalls = 0;
+  let tokenCalls = 0;
+  const handler = createStrictDeliveryHandler({
+    serviceRoleKey: 'service-secret',
+    acquireDbSession: async () => db,
+    fetchImpl: async () => { providerCalls++; return new Response('{}', { status: 202 }); },
+  });
+  const response = await handler(request());
+  const body = await response.json();
+  tokenCalls = events.filter((event) => event.kind === 'sql' && event.query.includes('get_mailersend_token_for_delivery')).length;
+  assert.equal(response.status, 409);
+  assert.equal(body.error, 'delivery_sender_mismatch');
+  assert.equal(providerCalls, 0);
+  assert.equal(tokenCalls, 0);
+  assert.ok(events.some((event) => event.kind === 'sql' && event.query.includes('ROLLBACK')));
+  assert.ok(events.some((event) => event.kind === 'release'));
 });
 
 test('rejects recipient mismatch before acquiring a lock or calling MailerSend', async () => {
@@ -156,6 +179,8 @@ test('implementation uses global, tenant and recipient locks plus a session-pool
   assert.ok(handler.includes('pg_advisory_unlock('));
   assert.ok(handler.includes('AbortSignal.timeout(providerTimeoutMs)'));
   assert.ok(handler.includes('get_mailersend_token_for_delivery'));
+  assert.ok(handler.includes('henvalt.sending_identities'));
+  assert.ok(handler.includes('si.sender_reference'));
   assert.ok(entry.includes('HENVALT_EGRESS_DB_URL'));
   assert.ok(entry.includes('.pooler.supabase.com'));
   assert.ok(entry.includes('parsed.port === "5432"'));
