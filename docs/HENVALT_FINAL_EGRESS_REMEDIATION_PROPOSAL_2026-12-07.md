@@ -126,3 +126,13 @@ This is not a normal small PR against the default branch. The safety branch is a
 A full catalog scan of deployed routine bodies found another opt-out writer: `process_mailersend_inbound_reply`. In staging (and present in production's routine inventory), it handles customer reply opt-out by setting `customers.email_consent=false`, inserting an active `email_suppressions` row, and calling `suppress_customer_recovery`. It must participate in the same guard protocol. Staging also exposes `upsert_customer_fenced`, which delegates to `upsert_customer`; the wrapper is a replay-lease fence, not a communication-eligibility lock.
 
 The database function inventory therefore includes the inbound-reply opt-out path in addition to Shopify consent, MailerSend webhook suppression, unsubscribe-token, and general customer upsert. A complete application-level inventory still requires the current active n8n export and any external dashboard/operator callers; database routine scans cannot prove the current workflow graph or external callers.
+
+### Exact migration ledger counts
+
+A second read-only listing confirmed the migration ledgers contain:
+- Production database: 178 recorded migrations, first version 2026-10-14, latest 2026-11-14.
+- Integrated staging database: 63 recorded migrations, baseline begins 2026-11-26, latest 2026-11-29.
+- GitHub `main`: 14 migration files.
+- PR #54 safety base: 78 migration files.
+
+These counts are not directly comparable as a simple missing-migrations delta because the production ledger uses a different historical version sequence and staging begins from a generated baseline. They establish that no safe linear replay or cherry-pick assumption is justified. The next engineering artifact should be a schema-object reconciliation (tables/columns/enums/indexes/constraints/functions/triggers/policies/grants) against both database projects and the exact Git commit intended for release.
