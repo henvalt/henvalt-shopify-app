@@ -88,6 +88,11 @@ before(async () => {
   await admin.query("DROP ROLE IF EXISTS henvalt_mailersend_egress");
   await admin.query("CREATE ROLE henvalt_mailersend_egress LOGIN PASSWORD 'egress-test' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION");
   await admin.query("CREATE SCHEMA henvalt");
+  await admin.query("CREATE SCHEMA auth");
+  await admin.query(`
+    CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE
+    AS $ SELECT nullif(current_setting('request.jwt.claim.role', true), '') $;
+  `);
   await admin.query(`
     CREATE TABLE henvalt.delivery_requests (
       id uuid PRIMARY KEY,
@@ -116,6 +121,9 @@ before(async () => {
     SET search_path = pg_catalog, henvalt, pg_temp AS $$
     DECLARE v_email text;
     BEGIN
+      IF auth.role() IS DISTINCT FROM 'service_role' THEN
+        RAISE EXCEPTION 'SERVICE_ROLE_REQUIRED';
+      END IF;
       SELECT lower(btrim(recipient_reference)) INTO v_email
       FROM henvalt.delivery_requests WHERE id=p_delivery_request_id AND tenant_id=p_tenant_id;
       IF v_email IS NULL THEN RETURN NULL; END IF;
@@ -132,6 +140,9 @@ before(async () => {
     SET search_path = pg_catalog, henvalt, pg_temp AS $$
     DECLARE v_email text;
     BEGIN
+      IF auth.role() IS DISTINCT FROM 'service_role' THEN
+        RAISE EXCEPTION 'SERVICE_ROLE_REQUIRED';
+      END IF;
       SELECT lower(btrim(recipient_reference)) INTO v_email
       FROM henvalt.delivery_requests WHERE id=p_delivery_request_id AND tenant_id=p_tenant_id;
       IF v_email IS NULL THEN RETURN false; END IF;
