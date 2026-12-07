@@ -702,7 +702,7 @@ BEGIN
   v_definition := v_patched;
   v_patched := replace(v_definition,
     E'BEGIN\n  FOR v_event IN',
-    E'BEGIN\n  FOR v_tenant_id IN\n    SELECT DISTINCT pending.tenant_id\n      FROM (\n        SELECT e.tenant_id\n          FROM henvalt.webhook_events w\n         WHERE e.topic = ''order_transactions/create''\n           AND e.processing_status = ''FAILED''\n           AND COALESCE((e.metadata->>''payment_reconciliation_pending'')::boolean, false) IS TRUE\n           AND COALESCE(NULLIF(e.metadata->>''payment_reconciliation_next_at'','''')::timestamptz, now()) <= now()\n         ORDER BY e.received_at ASC\n         LIMIT GREATEST(1, LEAST(COALESCE(p_limit,10),100))\n      ) pending\n     ORDER BY pending.tenant_id\n  LOOP\n    PERFORM henvalt.lock_tenant_mailersend_egress(v_tenant_id);
+    E'BEGIN\n  FOR v_tenant_id IN\n    SELECT DISTINCT pending.tenant_id\n      FROM (\n        SELECT e.tenant_id\n          FROM henvalt.webhook_events e\n         WHERE e.topic = ''order_transactions/create''\n           AND e.processing_status = ''FAILED''\n           AND COALESCE((e.metadata->>''payment_reconciliation_pending'')::boolean, false) IS TRUE\n           AND COALESCE(NULLIF(e.metadata->>''payment_reconciliation_next_at'','''')::timestamptz, now()) <= now()\n         ORDER BY e.received_at ASC\n         LIMIT GREATEST(1, LEAST(COALESCE(p_limit,10),100))\n      ) pending\n     ORDER BY pending.tenant_id\n  LOOP\n    PERFORM henvalt.lock_tenant_mailersend_egress(v_tenant_id);
     v_locked_tenant_ids := array_append(v_locked_tenant_ids, v_tenant_id);\n  END LOOP;\n\n  FOR v_event IN');
   IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_DEFERRED_RECONCILIATION_PATCH_FAILED'; END IF;
   v_definition := v_patched;
