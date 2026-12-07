@@ -392,6 +392,39 @@ BEGIN
 END;
 $function$;
 
+
+CREATE OR REPLACE FUNCTION henvalt.configure_mailersend_provider(
+  p_tenant_id uuid, p_api_token text, p_sender_email text,
+  p_from_name text, p_reply_to text, p_domain_name text
+) RETURNS jsonb LANGUAGE plpgsql AS $function$
+BEGIN
+  perform pg_advisory_xact_lock(hashtextextended(p_tenant_id::text||':mailersend',0));
+  RETURN '{}'::jsonb;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION henvalt.configure_mailersend_global_provider(
+  p_tenant_id uuid, p_sender_email text, p_from_name text,
+  p_reply_to text, p_verified_domain text
+) RETURNS jsonb LANGUAGE plpgsql AS $function$
+BEGIN
+  perform pg_advisory_xact_lock(hashtextextended(p_tenant_id::text || ':mailersend-global', 0));
+  RETURN '{}'::jsonb;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION henvalt.control_plane_set_billing_status(
+  p_shop_domain text, p_subscription_id text, p_status text
+) RETURNS jsonb LANGUAGE plpgsql AS $function$
+DECLARE
+  v_tenant_id uuid;
+BEGIN
+  SELECT tenant_id INTO v_tenant_id FROM henvalt.shopify_connections WHERE shop_domain=p_shop_domain;
+  UPDATE henvalt.billing_accounts SET status=p_status WHERE tenant_id=v_tenant_id;
+  RETURN '{}'::jsonb;
+END;
+$function$;
+
 \ir ../supabase/migrations/20261207140000_production_mailersend_token_egress_lock.sql
 
 DO $assert$
