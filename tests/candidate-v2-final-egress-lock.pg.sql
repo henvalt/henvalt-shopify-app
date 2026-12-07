@@ -302,6 +302,7 @@ UPDATE henvalt.customers
 DO $assert$
 DECLARE
   v_definition text;
+  v_customer_lock_pos integer;
   v_lock_pos integer;
   v_parent_lookup_pos integer;
   v_parent_lock_pos integer;
@@ -311,14 +312,15 @@ BEGIN
     'henvalt.begin_mailersend_delivery_egress_v2(uuid,uuid,uuid,text,bigint,uuid,text,integer)'::regprocedure
   ) INTO v_definition;
 
+  v_customer_lock_pos := position('lock_customer_communication_customer' IN v_definition);
   v_lock_pos := position('lock_customer_communication_identity' IN v_definition);
   v_retry_renew_pos := position('renew_delivery_retry_job_lease' IN v_definition);
   v_parent_lookup_pos := position('SELECT dr.intervention_id' IN v_definition);
   v_parent_lock_pos := position('FOR UPDATE' IN v_definition);
 
-  IF v_lock_pos = 0 OR v_parent_lookup_pos = 0 OR v_parent_lock_pos = 0
+  IF v_customer_lock_pos = 0 OR v_lock_pos = 0 OR v_parent_lookup_pos = 0 OR v_parent_lock_pos = 0
      OR v_retry_renew_pos = 0
-     OR NOT (v_lock_pos < v_retry_renew_pos AND v_retry_renew_pos < v_parent_lookup_pos
+     OR NOT (v_customer_lock_pos < v_lock_pos AND v_lock_pos < v_retry_renew_pos AND v_retry_renew_pos < v_parent_lookup_pos
              AND v_parent_lookup_pos < v_parent_lock_pos) THEN
     RAISE EXCEPTION 'ASSERT_V2_FINAL_EGRESS_RECIPIENT_LOCK_ORDER_MISSING';
   END IF;
