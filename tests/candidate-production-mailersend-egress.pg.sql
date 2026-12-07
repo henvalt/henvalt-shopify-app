@@ -85,6 +85,9 @@ BEGIN
    WHERE c.tenant_id = p_tenant_id
      AND c.shopify_customer_id = p_shopify_customer_id
    ORDER BY c.created_at ASC LIMIT 1;
+  IF v_customer_id IS NULL THEN
+    RETURN NULL;
+  END IF;
   RETURN v_customer_id;
 END;
 $function$;
