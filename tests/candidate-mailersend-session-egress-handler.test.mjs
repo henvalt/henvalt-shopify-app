@@ -68,10 +68,10 @@ test('holds the session advisory lock across committed claim and provider HTTP h
   assert.equal(response.status, 202);
   assert.equal(providerCalls, 1);
   const kinds = events.map((event) => event.kind === 'sql'
-    ? (event.query.includes('communication-jurisdiction-policy') && event.query.startsWith('SELECT pg_advisory_lock_shared') ? 'policy-lock'
+    ? (event.query.includes('mailer-send-global-eligibility') && event.query.startsWith('SELECT pg_advisory_lock_shared') ? 'policy-lock'
       : event.query.includes('mailer-send-tenant:') && event.query.startsWith('SELECT pg_advisory_lock_shared') ? 'tenant-lock'
       : event.query.startsWith('SELECT pg_advisory_lock') ? 'recipient-lock'
-      : event.query.includes('communication-jurisdiction-policy') && event.query.startsWith('SELECT pg_advisory_unlock_shared') ? 'policy-unlock'
+      : event.query.includes('mailer-send-global-eligibility') && event.query.startsWith('SELECT pg_advisory_unlock_shared') ? 'policy-unlock'
       : event.query.includes('mailer-send-tenant:') && event.query.startsWith('SELECT pg_advisory_unlock_shared') ? 'tenant-unlock'
       : event.query.startsWith('SELECT pg_advisory_unlock') ? 'recipient-unlock'
       : event.query)
@@ -99,6 +99,7 @@ test('rejects recipient mismatch before acquiring a lock or calling MailerSend',
   assert.equal(response.status, 409);
   assert.equal(providerCalls, 0);
   assert.equal(events.some((event) => event.kind === 'sql' && event.query.includes('pg_advisory_lock(')), false);
+  assert.equal(events.some((event) => event.kind === 'sql' && event.query.includes('pg_advisory_lock_shared(')), false);
 });
 
 test('does not call provider when the production token RPC rejects or returns no credential', async () => {
