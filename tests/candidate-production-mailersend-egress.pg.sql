@@ -329,6 +329,7 @@ RETURNS boolean LANGUAGE plpgsql AS $function$
 DECLARE
   v_order_id uuid;
   v_tenant_id uuid;
+  v_should_mark_recovered boolean := false;
 BEGIN
   IF v_order_id IS NULL THEN
     RETURN false;
