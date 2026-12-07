@@ -80,3 +80,37 @@ The repository migration tree at this candidate SHA does not contain the definit
 The checked-in webhook ingress Edge Function only forwards authenticated webhook payloads to the durable ingress RPC; the workflow snapshot separately lists customer and consent mutation RPCs in its processing route. The browse candidate query is read-only and filters on existing consent; it is not itself a consent writer.
 
 This narrows the known writer inventory but does not close it. Required next evidence: current deployed definitions for `upsert_customer`, `apply_shopify_email_consent_update`, `suppress_customer_recovery`, and `process_mailersend_webhook_event`; current HENVALT_INGEST export/version; and any dashboard/operator RPC that changes customer email or suppression state.
+
+## Read-only live Supabase reconciliation (2026-12-07)
+
+Read-only catalog/function inspection was performed against the connected Supabase projects. No database writes or migrations were executed.
+
+### Production project
+
+- Project `henvalt` was reported `ACTIVE_HEALTHY`.
+- Its migration history currently ends at `20261114174204_fix_mailersend_token_browse_case_expression`.
+- The production catalog does **not** contain the candidate `begin_mailersend_delivery_egress_v2`, `mark_mailersend_provider_egress_started(uuid,uuid)`, `build_mailersend_delivery_envelope`, or `assert_mailersend_delivery_envelope` functions.
+- The deployed production send authorization still includes the older `authorize_delivery_request` and `get_mailersend_token_for_delivery` path. Therefore the PR #54 candidate egress implementation is not production evidence and has not been deployed there.
+
+### Staging project
+
+- Project `henvalt-integrated-staging` was reported `ACTIVE_HEALTHY`.
+- Its migration history currently ends at `20261129045513_delivery_retry_credential_lease`.
+- It has a legacy `mark_mailersend_provider_egress_started(uuid,uuid)` and retry overload, but does **not** have `begin_mailersend_delivery_egress_v2`, `build_mailersend_delivery_envelope`, or `assert_mailersend_delivery_envelope`.
+- Its live function body checks parent/request lifecycle and the provider interlock, but does not re-read customer consent, live customer email, or active suppression matches at the final egress marker.
+- The staging `upsert_customer`, `apply_shopify_email_consent_update`, `process_mailersend_webhook_event`, and `unsubscribe_customer_by_token` source hashes were read and compared. `upsert_customer`, Shopify consent writer, and unsubscribe writer match production source hashes; the MailerSend webhook processor differs between the projects.
+- The staging consent writer locks the customer, calls `upsert_customer`, may clear or insert suppression rows, then updates opportunities, delivery requests, interventions, and sequences. The shared `suppress_customer_recovery` routine likewise updates opportunities, delivery requests, then interventions.
+- Staging has no user-defined triggers on `email_suppressions`; customer triggers inspected relate to Shopify connection identity and propagation, not consent serialization.
+
+### Confirmed writer inventory in the connected database
+
+1. `upsert_customer`: updates customer email and all channel consent columns; it does not acquire a communication guard.
+2. `apply_shopify_email_consent_update`: updates consent, inserts or clears suppressions, and cascades recovery state.
+3. `process_mailersend_webhook_event`: inserts/activates suppressions for hard bounce, unsubscribe, spam complaint, and suppressed events; for unsubscribe/spam complaint it also sets customer email consent false and cascades recovery.
+4. `unsubscribe_customer_by_token`: locks token and customer rows, sets email consent false, inserts a suppression, then cascades recovery.
+5. `suppress_customer_recovery`: updates opportunity, delivery request, intervention, and sequence states in that order.
+6. The active n8n workflow definitions could not be fetched in this pass: both workflow search and direct details requests returned connector internal errors. The checked-in HENVALT_INGEST snapshot is historical and cannot prove the currently active callers of `upsert_customer`.
+
+### Consequence
+
+The earlier design proposal was scoped too narrowly to the PR #54 candidate final marker. The connected staging database is behind that candidate migration set, and production is substantially further behind staging. Before a fix can be safely designed or deployed, the exact target release lineage must be reconciled: repository branch/migrations, staging schema, production schema, and current n8n active versions. Do not apply PR #54 migrations to either database as a shortcut. The shared guard must be added to every deployed customer/consent/suppression writer and the matching final egress function in the same target schema lineage, then tested with separate PostgreSQL sessions.
