@@ -697,13 +697,18 @@ BEGIN
   v_definition := pg_get_functiondef(v_oid);
   v_patched := replace(v_definition,
     '  v_error text;',
-    '  v_error text;' || E'\n' || '  v_tenant_id uuid;');
+    '  v_error text;' || E'\n' || '  v_tenant_id uuid;' || E'\n' || '  v_locked_tenant_ids uuid[] := ARRAY[]::uuid[];');
   IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_DEFERRED_RECONCILIATION_DECLARE_FAILED'; END IF;
   v_definition := v_patched;
   v_patched := replace(v_definition,
     E'BEGIN\n  FOR v_event IN',
     E'BEGIN\n  FOR v_tenant_id IN\n    SELECT DISTINCT pending.tenant_id\n      FROM (\n        SELECT w.tenant_id\n          FROM henvalt.webhook_events w\n         WHERE w.topic = ''order_transactions/create''\n           AND w.processing_status = ''FAILED''\n           AND COALESCE((w.metadata->>''payment_reconciliation_pending'')::boolean, false) IS TRUE\n           AND COALESCE(NULLIF(w.metadata->>''payment_reconciliation_next_at'','''')::timestamptz, now()) <= now()\n         ORDER BY w.received_at ASC\n         LIMIT GREATEST(1, LEAST(COALESCE(p_limit,10),100))\n      ) pending\n     ORDER BY pending.tenant_id\n  LOOP\n    PERFORM henvalt.lock_tenant_mailersend_egress(v_tenant_id);\n  END LOOP;\n\n  FOR v_event IN');
   IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_DEFERRED_RECONCILIATION_PATCH_FAILED'; END IF;
+  v_definition := v_patched;
+  v_patched := replace(v_definition,
+    E'       AND COALESCE(NULLIF(w.metadata->>''payment_reconciliation_next_at'','''')::timestamptz, now()) <= now()',
+    E'       AND COALESCE(NULLIF(w.metadata->>''payment_reconciliation_next_at'','''')::timestamptz, now()) <= now()\n       AND w.tenant_id = ANY(v_locked_tenant_ids)');
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_DEFERRED_RECONCILIATION_FILTER_FAILED'; END IF;
   EXECUTE v_patched;
 END;
 $patch$;
