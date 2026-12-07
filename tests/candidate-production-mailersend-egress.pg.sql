@@ -648,5 +648,29 @@ BEGIN
         > position('UPDATE henvalt.billing_accounts' IN v_definition) THEN
     RAISE EXCEPTION 'ASSERT_BILLING_TENANT_LOCK_MISSING_OR_LATE';
   END IF;
+
+  SELECT pg_get_functiondef('henvalt.control_plane_disconnect_shop(text,uuid,uuid)'::regprocedure)
+    INTO v_definition;
+  IF position('lock_tenant_mailersend_egress' IN v_definition) = 0
+     OR position('lock_tenant_mailersend_egress' IN v_definition)
+        > position('FOR UPDATE' IN v_definition) THEN
+    RAISE EXCEPTION 'ASSERT_DISCONNECT_TENANT_LOCK_MISSING_OR_LATE';
+  END IF;
+
+  SELECT pg_get_functiondef('henvalt.control_plane_sync_billing_account(text,jsonb)'::regprocedure)
+    INTO v_definition;
+  IF position('lock_tenant_mailersend_egress' IN v_definition) = 0
+     OR position('lock_tenant_mailersend_egress' IN v_definition)
+        > position('INSERT INTO henvalt.billing_accounts' IN v_definition) THEN
+    RAISE EXCEPTION 'ASSERT_BILLING_SYNC_TENANT_LOCK_MISSING_OR_LATE';
+  END IF;
+
+  SELECT pg_get_functiondef('henvalt.control_plane_store_shopify_identity_suggestion(text,jsonb)'::regprocedure)
+    INTO v_definition;
+  IF position('lock_tenant_mailersend_egress' IN v_definition) = 0
+     OR position('lock_tenant_mailersend_egress' IN v_definition)
+        > position('FOR UPDATE OF t' IN v_definition) THEN
+    RAISE EXCEPTION 'ASSERT_IDENTITY_SUGGESTION_TENANT_LOCK_MISSING_OR_LATE';
+  END IF;
 END;
 $assert$;
