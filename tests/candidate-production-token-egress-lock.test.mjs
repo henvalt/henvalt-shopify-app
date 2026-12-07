@@ -115,12 +115,12 @@ test('all identified order, suppression, eligibility and tenant control writers 
   assert.ok(migration.includes("lock_tenant_mailersend_egress"));
 });
 
-test('service role cannot directly mutate billing, email-usage or jurisdiction send gates', () => {
-  assert.ok(migration.includes('REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER'));
-  assert.ok(migration.includes('henvalt.billing_accounts'));
-  assert.ok(migration.includes('henvalt.email_usage_measurements'));
-  assert.ok(migration.includes('henvalt.communication_jurisdiction_policies'));
-  assert.ok(migration.includes('henvalt.session_aliases'));
+test('existing direct service-role writers participate in tenant/global egress locks', () => {
+  assert.ok(migration.includes('guard_tenant_mailersend_egress'));
+  assert.ok(migration.includes('billing_accounts_mailersend_egress_lock'));
+  assert.ok(migration.includes('email_usage_measurements_mailersend_egress_lock'));
+  assert.ok(migration.includes('session_aliases_mailersend_egress_lock'));
   assert.ok(migration.includes('guard_communication_jurisdiction_policy_egress'));
+  assert.ok(migration.includes('communication_jurisdiction_policy_egress_lock'));
   assert.ok(migration.includes('henvalt:communication-jurisdiction-policy'));
 });
