@@ -431,6 +431,54 @@ BEGIN
 END;
 $function$;
 
+
+CREATE OR REPLACE FUNCTION henvalt.control_plane_disconnect_shop(
+  p_shop_domain text, p_webhook_event_id uuid, p_correlation_id uuid
+) RETURNS jsonb LANGUAGE plpgsql AS $function$
+DECLARE
+  v_shop text := lower(btrim(coalesce(p_shop_domain, '')));
+  v_connection record;
+BEGIN
+  SELECT sc.id, sc.tenant_id, sc.active
+    INTO v_connection
+    FROM henvalt.shopify_connections sc
+   WHERE lower(sc.shop_domain) = v_shop
+   LIMIT 1
+   FOR UPDATE;
+  RETURN '{}'::jsonb;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION henvalt.control_plane_sync_billing_account(
+  p_shop_domain text, p_account jsonb
+) RETURNS jsonb LANGUAGE plpgsql AS $function$
+DECLARE
+  v_tenant_id uuid;
+BEGIN
+  IF v_tenant_id IS NULL THEN RAISE EXCEPTION 'No active HENVALT tenant for shop' USING ERRCODE = '42501'; END IF;
+  INSERT INTO henvalt.billing_accounts(tenant_id,status) VALUES(v_tenant_id,'ACTIVE');
+  RETURN '{}'::jsonb;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION henvalt.control_plane_store_shopify_identity_suggestion(
+  p_shop_domain text, p_suggestion jsonb
+) RETURNS jsonb LANGUAGE plpgsql AS $function$
+DECLARE v_tenant henvalt.tenants%ROWTYPE;
+BEGIN
+  SELECT t.* INTO v_tenant
+  FROM henvalt.shopify_connections sc
+  JOIN henvalt.tenants t ON t.id=sc.tenant_id
+  WHERE lower(sc.shop_domain)=lower(trim(p_shop_domain))
+    AND sc.active IS TRUE AND t.status='ACTIVE'
+  FOR UPDATE OF t;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('stored',false,'reason','active_shop_connection_not_found');
+  END IF;
+  RETURN '{}'::jsonb;
+END;
+$function$;
+
 \ir ../supabase/migrations/20261207140000_production_mailersend_token_egress_lock.sql
 
 DO $assert$
