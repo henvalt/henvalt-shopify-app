@@ -497,6 +497,30 @@ BEGIN
     E'  SELECT t.id INTO v_tenant_id\n  FROM henvalt.shopify_connections sc\n  JOIN henvalt.tenants t ON t.id=sc.tenant_id\n  WHERE lower(sc.shop_domain)=lower(trim(p_shop_domain))\n    AND sc.active IS TRUE AND t.status=''ACTIVE'';\n  IF v_tenant_id IS NULL THEN\n    RETURN jsonb_build_object(''stored'',false,''reason'',''active_shop_connection_not_found'');\n  END IF;\n  PERFORM henvalt.lock_tenant_mailersend_egress(v_tenant_id);\n  SELECT t.* INTO v_tenant\n  FROM henvalt.shopify_connections sc\n  JOIN henvalt.tenants t ON t.id=sc.tenant_id\n  WHERE lower(sc.shop_domain)=lower(trim(p_shop_domain))\n    AND sc.active IS TRUE AND t.status=''ACTIVE''\n  FOR UPDATE OF t;');
   IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_IDENTITY_SUGGESTION_PATCH_FAILED'; END IF;
   EXECUTE v_patched;
+
+  -- The n8n pre-send authorization RPC locks and updates the delivery request.
+  -- It must take the same recipient lock before FOR UPDATE to preserve lock order
+  -- with the strict Edge Function's final token claim.
+  v_oid := to_regprocedure('henvalt.authorize_delivery_request(uuid,uuid,uuid,uuid,uuid,text,text)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_AUTHORIZE_DELIVERY_RPC_MISSING'; END IF;
+  v_definition := pg_get_functiondef(v_oid);
+  v_patched := replace(v_definition,
+    E'  SELECT * INTO v_request FROM henvalt.delivery_requests\n  WHERE id = p_delivery_request_id AND tenant_id = p_tenant_id FOR UPDATE;',
+    E'  PERFORM henvalt.lock_customer_communication_identity(p_tenant_id, p_recipient);\n\n  SELECT * INTO v_request FROM henvalt.delivery_requests\n  WHERE id = p_delivery_request_id AND tenant_id = p_tenant_id FOR UPDATE;');
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_AUTHORIZE_DELIVERY_LOCK_PATCH_FAILED'; END IF;
+  EXECUTE v_patched;
+
+  -- Shop-level privacy redaction deletes the tenant and cascades all delivery
+  -- state. It must wait for any authorized provider handoff in that tenant.
+  v_oid := to_regprocedure('henvalt.redact_shopify_shop_data(uuid)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_SHOP_REDACTION_MISSING'; END IF;
+  v_definition := pg_get_functiondef(v_oid);
+  v_patched := replace(v_definition,
+    '  delete from henvalt.tenants where id=v_tenant_id;',
+    '  PERFORM henvalt.lock_tenant_mailersend_egress(v_tenant_id);' || E'\n\n' ||
+    '  delete from henvalt.tenants where id=v_tenant_id;');
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_SHOP_REDACTION_PATCH_FAILED'; END IF;
+  EXECUTE v_patched;
 END;
 $patch$;
 
