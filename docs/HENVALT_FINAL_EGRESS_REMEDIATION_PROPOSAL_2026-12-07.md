@@ -136,3 +136,73 @@ A second read-only listing confirmed the migration ledgers contain:
 - PR #54 safety base: 78 migration files.
 
 These counts are not directly comparable as a simple missing-migrations delta because the production ledger uses a different historical version sequence and staging begins from a generated baseline. They establish that no safe linear replay or cherry-pick assumption is justified. The next engineering artifact should be a schema-object reconciliation (tables/columns/enums/indexes/constraints/functions/triggers/policies/grants) against both database projects and the exact Git commit intended for release.
+
+
+## Live schema-object reconciliation — first-pass catalog delta (2026-12-07)
+
+A second read-only catalog pass was run directly against both connected databases, scoped to the application schema `henvalt`. It inspected relation catalogs, column metadata, constraints, indexes, triggers, RLS flags, policies, enum labels, function signatures/definitions, SECURITY DEFINER flags, function configuration/search paths, owners, and ACLs. No SQL was written.
+
+### Confirmed structural delta: production vs integrated staging
+
+| Catalog item in `henvalt` | Production | Integrated staging |
+|---|---:|---:|
+| Tables / partitioned tables | 41 | 49 |
+| Columns | 464 | 558 |
+| Constraints | 206 | 258 |
+| Indexes | 173 | 216 |
+| Non-internal triggers | 5 | 38 |
+| RLS policies | 32 | 32 |
+| Functions | 123 | 206 |
+
+All inspected application tables had RLS enabled and FORCE ROW LEVEL SECURITY disabled in both projects. This is a catalog fact, not proof that every function is safe: SECURITY DEFINER routines can bypass ordinary caller RLS depending on owner and execution context, so their owners, search paths, ACLs, and bodies remain part of the review.
+
+### Eight staging-only tables
+
+The following eight tables exist in integrated staging but not production:
+
+- `billing_measurement_credit_offsets`
+- `delivery_generation_incidents`
+- `delivery_retry_commands`
+- `delivery_retry_jobs`
+- `email_usage_reservation_events`
+- `email_usage_reservations`
+- `provider_send_control`
+- `provider_send_control_events`
+
+The table-name inventory showed the production application tables as a subset of staging's table inventory. This is not evidence that staging is a complete production upgrade target: its extra objects and newer column/trigger behavior need a reviewed migration/data compatibility plan.
+
+### Relevant column-level differences
+
+The customer and delivery lifecycle structures are not equivalent:
+
+- Staging `customers` has `shopify_connection_id`; production does not.
+- Staging `delivery_attempts` has `shopify_connection_id`; production does not.
+- Staging `delivery_requests` has `generation_number`, `provider_egress_started_at`, and `shopify_connection_id`; production does not.
+- Staging `recovery_interventions` has `delivery_frozen_at`, `delivery_freeze_reason`, and `shopify_connection_id`; production does not.
+
+These differences affect exact-connection lineage, delivery generation/fencing, and send-freeze semantics. They are not safe to paper over by applying only the final-egress patch.
+
+### Trigger delta
+
+Production has five non-internal triggers in `henvalt`. Integrated staging has 38. Staging includes, among other protections, immutable Shopify-connection identity guards and connection-scope propagation on canonical events, checkouts, customers, delivery attempts/requests, opportunities, and orders; delivery-request generation monotonicity and provider-send interlock; append-only guards for delivery-generation and email-usage reservation ledgers; and email-usage reservation synchronization.
+
+Production does not currently expose this staging trigger set in the inspected catalog. This is a major release-lineage delta, not a cosmetic difference. In particular, production's older five-trigger inventory cannot be assumed to enforce staging's connection identity, generation, provider interlock, or reservation invariants.
+
+### Function inventory delta and candidate presence
+
+Production has 123 `henvalt` functions; staging has 206. The candidate final-egress function `begin_mailersend_delivery_egress_v2` is absent from both. Staging has `assert_mailersend_delivery_envelope` and both legacy/retry overloads of `mark_mailersend_provider_egress_started`; production has none of those candidate/staging marker functions. The production path remains on its older authorization/token functions.
+
+The inspected customer and opt-out routine definition hashes match across both projects for `upsert_customer`, `apply_shopify_email_consent_update`, `process_mailersend_inbound_reply`, `suppress_customer_recovery`, and `unsubscribe_customer_by_token`. The deployed `process_mailersend_webhook_event` definition differs between production and staging. Staging additionally has `upsert_customer_fenced`, but production does not. This reinforces that the webhook writer must be reviewed separately per environment; a source fix cannot be assumed identical across both deployments.
+
+### RLS and ACL review status
+
+The catalog pass confirmed 32 policies in each project and RLS enabled on every inspected application table, with FORCE RLS disabled. The sampled security-definer customer/opt-out routines were owned by `postgres` and had EXECUTE grants to `service_role` (with `is_tenant_member` also granted to `authenticated`). No grant changes were made.
+
+This pass is a first-pass structural inventory, not yet a complete signed-off ACL/policy equivalence audit. The next reconciliation slice must compare every policy expression, enum label, constraint/index definition, function ACL/search_path/owner and extension dependency against the exact intended release commit. The complete catalog output is too large to treat raw table counts as proof of semantic equality.
+
+### Release decision from this delta
+
+- Do not deploy the staging migration set to production as a single jump.
+- Do not apply PR #54 candidate migrations to either live database.
+- Do not write the shared communication guard against the production schema until its required identity/generation/interlock structures and all current writer call paths have an explicit, reviewed upgrade design.
+- The next safe implementation target remains isolated GitHub tests and a migration/release reconciliation plan. Any database write, migration, workflow activation, provider enablement, or outbound send remains outside this work and requires separate explicit approval.
