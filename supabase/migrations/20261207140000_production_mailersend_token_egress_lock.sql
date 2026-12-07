@@ -203,11 +203,16 @@ BEGIN
   IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_UNSUBSCRIBE_KEY_PATCH_FAILED'; END IF;
   EXECUTE v_patched;
 
-  -- Production's legacy provider boundary is the token-returning RPC, not the
-  -- staging-only mark_mailersend_provider_egress_started marker. Serialize before
-  -- claiming the delivery row, then hold the customer row through the token return.
-  v_oid := to_regprocedure('henvalt.get_mailersend_token_for_delivery(uuid,uuid)');
-  IF v_oid IS NULL THEN RAISE EXCEPTION 'PRODUCTION_MAILERSEND_TOKEN_RPC_MISSING'; END IF;
+  -- The provider interlock migration renames the original token function to
+  -- get_mailersend_token_for_delivery_legacy_v1 and leaves a thin two-argument
+  -- wrapper at the public name. Patch the underlying authorization function
+  -- when present; fall back to the pre-interlock production shape for isolated
+  -- fixture/backfill environments. Never patch the thin wrapper.
+  v_oid := COALESCE(
+    to_regprocedure('henvalt.get_mailersend_token_for_delivery_legacy_v1(uuid,uuid)'),
+    to_regprocedure('henvalt.get_mailersend_token_for_delivery(uuid,uuid)')
+  );
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'MAILERSEND_LEGACY_TOKEN_AUTHORIZER_MISSING'; END IF;
   v_definition := pg_get_functiondef(v_oid);
   v_patched := replace(
     v_definition,
