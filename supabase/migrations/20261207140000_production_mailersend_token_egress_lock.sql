@@ -417,6 +417,37 @@ BEGIN
     E'  SELECT t.id INTO v_tenant_id\n  FROM henvalt.shopify_connections sc JOIN henvalt.tenants t ON t.id=sc.tenant_id\n  WHERE lower(sc.shop_domain)=v_shop AND sc.active IS TRUE AND t.status=''ACTIVE'';\n  IF v_tenant_id IS NULL THEN RETURN jsonb_build_object(''updated'',false,''reason'',''active_shop_connection_not_found''); END IF;\n  PERFORM henvalt.lock_tenant_mailersend_egress(v_tenant_id);\n\n  SELECT t.* INTO v_tenant\n  FROM henvalt.shopify_connections sc JOIN henvalt.tenants t ON t.id=sc.tenant_id\n  WHERE lower(sc.shop_domain)=v_shop AND sc.active IS TRUE AND t.status=''ACTIVE''\n  FOR UPDATE OF t;');
   IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_SENDER_PROFILE_PATCH_FAILED'; END IF;
   EXECUTE v_patched;
+
+  -- Provider credential and sender identity rotation must wait for in-flight
+  -- sends so a committed configuration change cannot race the final handoff.
+  v_oid := to_regprocedure('henvalt.configure_mailersend_provider(uuid,text,text,text,text,text)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_PROVIDER_CONFIG_RPC_MISSING'; END IF;
+  v_definition := pg_get_functiondef(v_oid);
+  v_patched := replace(v_definition,
+    ' perform pg_advisory_xact_lock(hashtextextended(p_tenant_id::text||'':mailersend'',0));',
+    ' perform henvalt.lock_tenant_mailersend_egress(p_tenant_id);' || E'\n' ||
+    ' perform pg_advisory_xact_lock(hashtextextended(p_tenant_id::text||'':mailersend'',0));');
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_PROVIDER_CONFIG_PATCH_FAILED'; END IF;
+  EXECUTE v_patched;
+
+  v_oid := to_regprocedure('henvalt.configure_mailersend_global_provider(uuid,text,text,text,text)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_GLOBAL_PROVIDER_RPC_MISSING'; END IF;
+  v_definition := pg_get_functiondef(v_oid);
+  v_patched := replace(v_definition,
+    '  perform pg_advisory_xact_lock(hashtextextended(p_tenant_id::text || '':mailersend-global'', 0));',
+    '  perform henvalt.lock_tenant_mailersend_egress(p_tenant_id);' || E'\n' ||
+    '  perform pg_advisory_xact_lock(hashtextextended(p_tenant_id::text || '':mailersend-global'', 0));');
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_GLOBAL_PROVIDER_PATCH_FAILED'; END IF;
+  EXECUTE v_patched;
+
+  v_oid := to_regprocedure('henvalt.control_plane_set_billing_status(text,text,text)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_BILLING_RPC_MISSING'; END IF;
+  v_definition := pg_get_functiondef(v_oid);
+  v_patched := replace(v_definition,
+    E'  UPDATE henvalt.billing_accounts',
+    E'  PERFORM henvalt.lock_tenant_mailersend_egress(v_tenant_id);\n\n  UPDATE henvalt.billing_accounts');
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_BILLING_PATCH_FAILED'; END IF;
+  EXECUTE v_patched;
 END;
 $patch$;
 
