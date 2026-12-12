@@ -1227,6 +1227,13 @@ BEGIN
 END;
 $billing_entitlement$;
 
+INSERT INTO henvalt.delivery_requests(
+  id,tenant_id,recipient_reference,status,channel,provider,provider_claimed_at
+) VALUES (
+  '00000000-0000-0000-0000-000000000005',
+  '00000000-0000-0000-0000-000000000001',
+  'usage-reservation@example.test','UNKNOWN','EMAIL','mailersend',NULL
+);
 UPDATE henvalt.billing_accounts
    SET status='ACTIVE', usage_cap_amount=1000, monthly_email_limit=2000
  WHERE tenant_id='00000000-0000-0000-0000-000000000001';
