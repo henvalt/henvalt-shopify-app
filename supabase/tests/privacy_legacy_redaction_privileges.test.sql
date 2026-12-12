@@ -31,6 +31,16 @@ begin
     raise exception 'public API role can still execute tenant-wide customer redaction';
   end if;
 
+  if to_regprocedure('henvalt.redact_shopify_customer_data_checked(uuid,text,text)') is not null then
+    if has_function_privilege(
+      'service_role',
+      to_regprocedure('henvalt.redact_shopify_customer_data_checked(uuid,text,text)'),
+      'EXECUTE'
+    ) then
+      raise exception 'service_role can still execute checked tenant-wide customer redaction wrapper';
+    end if;
+  end if;
+
   if has_function_privilege(
     'anon',
     'henvalt.redact_shopify_shop_data(uuid)',
