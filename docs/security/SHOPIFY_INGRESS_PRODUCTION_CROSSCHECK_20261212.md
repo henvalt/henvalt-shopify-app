@@ -46,7 +46,7 @@ The production migration ledger's latest version is `20261114174204`. The only S
 
 - `resolve_shopify_tenant(text)` resolves an active tenant by shop domain with `LIMIT 1`; it does not return a connection ID or assert exactly one connection.
 - `ingest_raw_webhook_v2` accepts a caller-supplied tenant ID and caller-supplied metadata. It can reclaim/reprocess a prior tenant-scoped row and does not atomically enqueue a replay job.
-- `verify_shopify_webhook_hmac(text,text)` uses the Vault secret named `henvalt_shopify_app_secret` and verifies a base64 raw body. It is callable by `service_role`; it does not resolve a Shopify connection.
+- `verify_shopify_webhook_hmac(text,text)` uses the Vault secret named `henvalt_shopify_app_secret` and verifies a base64 raw body. It is callable by `service_role`; it does not resolve a connection.
 - The current non-fenced webhook markers exist, but the lease-fenced variants do not.
 
 These existing functions are not a substitute for the proposed trusted receipt transaction.
@@ -58,11 +58,19 @@ These existing functions are not a substitute for the proposed trusted receipt t
 - The inspected production data has shown only `execute_intervention` and `HENVALT_TEST_JOB` job types. Data observation alone does not establish every type a consumer supports.
 - The n8n MCP read for workflow ID `VTpfGKNtu1CSQ4Rv` and its version history failed internally during this cross-check. The repository documentation identifies that ID as `HENVALT_INGEST`, but the live graph and queue consumer have not been independently retrieved in this run.
 
-## Repository contract mismatch to resolve
+## Repository contract mismatch — additional search result
 
-`docs/N8N_SHOPIFY_INGEST_REPLAY_ENTRY_CANDIDATE.md` describes `henvalt.load_shopify_webhook_replay_job(uuid,text,uuid)` as the authoritative migration 008 signature and names several `*_fenced` RPCs. This is a candidate design statement, not evidence that those functions are deployed. Production catalog inspection confirms they are absent.
+The candidate note `docs/N8N_SHOPIFY_INGEST_REPLAY_ENTRY_CANDIDATE.md` calls `henvalt.load_shopify_webhook_replay_job(uuid,text,uuid)` the “authoritative migration 008” signature. A fresh targeted GitHub code-search pass on the default branch searched for:
 
-Before implementing or importing the replay entry, reconcile the candidate note against the actual migration file, its commit, and the production migration ledger. Do not label the loader "authoritative" or build code that assumes it exists until this is reconciled.
+- `load_shopify_webhook_replay_job`
+- `mark_webhook_processed_fenced`
+- `receive_shopify_webhook_v1`
+- `shopify_ingress_receipt`
+- migration / replay / 008 terms
+
+The indexed results surfaced only the replay design document and candidate JSON references for the loader and fenced functions. No SQL migration definition or trusted receipt implementation surfaced in those targeted results. This is corroborating repository-search evidence, **not** proof that no unindexed file or historical branch contains the migration. The production catalog and migration ledger remain the authoritative deployment evidence, and they confirm the functions are absent.
+
+Before implementing or importing the replay entry, locate the original SQL from its historical branch/commit or author a new, correctly versioned migration after inspecting live prerequisites. Do not call the loader “authoritative” until its source migration and deployment status are proven.
 
 ## Safe next implementation sequence
 
