@@ -307,6 +307,8 @@ echo "PASS: global jurisdiction-policy writers serialize against the in-flight p
 "${psql_cmd[@]}" -c "
 UPDATE henvalt.billing_accounts SET status='ACTIVE', monthly_email_limit=1
  WHERE tenant_id='$tenant';
+UPDATE henvalt.delivery_requests SET status='UNKNOWN', provider_claimed_at=NULL
+ WHERE id='$request' AND tenant_id='$tenant';
 DELETE FROM henvalt.email_usage_measurements;
 DELETE FROM henvalt.mailersend_email_usage_reservations;
 INSERT INTO henvalt.delivery_requests(
