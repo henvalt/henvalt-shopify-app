@@ -89,6 +89,17 @@ For these records:
 
 ## Current state
 
+### Candidate migration prerequisites verified against production schema on 2026-12-12
+
+The live production catalog was inspected read-only. The current candidate chain is not self-contained and must not be applied:
+
+- `shopify_privacy_requests.signed_payload_hash` is absent, but migration 001's replacement receipt RPC reads and writes it.
+- `shopify_privacy_requests.lease_token` and `lease_expires_at` are absent, and the candidate queue's required `claim_shopify_privacy_request` / `finish_shopify_privacy_request` functions are not present in the live schema.
+- The connection-scoped exporter expects `shopify_connection_id` on customers, checkouts, orders, sessions, opportunities, recovery sequences, recovery interventions, delivery requests, delivery attempts, canonical events, and webhook events. These pins are not present in the live schema inspected.
+- `delivery_generation_incidents`, `delivery_retry_commands`, and `delivery_retry_jobs` are absent from the live production catalog, although the candidate exporter queries them.
+
+Candidate migrations 001, 002, and 004 now contain explicit preflight guards so these missing prerequisites abort the migration transaction before a replacement function is installed. This is a safety stop, not a completed migration. A separate reviewed schema/lineage implementation and disposable PostgreSQL tests are still required.
+
 - Candidate migration `20261212000200_privacy_export_fail_closed.sql` now makes the queue finalize customer and shop erasure as `REVIEW_REQUIRED` directly; it does not call the legacy tenant-wide redactors or assume an unverified checked-wrapper function exists.
 - Candidate migration `20261212000500_lockdown_legacy_tenant_wide_redaction.sql` revokes direct service/API execution of the unsafe legacy customer/shop redactors, including the staging checked wrapper where present.
 - This candidate migration and its privilege test are unexecuted.
