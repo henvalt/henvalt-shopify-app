@@ -311,6 +311,9 @@ UPDATE henvalt.delivery_requests SET status='UNKNOWN', provider_claimed_at=NULL
  WHERE id='$request' AND tenant_id='$tenant';
 DELETE FROM henvalt.email_usage_measurements;
 DELETE FROM henvalt.mailersend_email_usage_reservations;
+UPDATE henvalt.delivery_requests
+   SET status='UNKNOWN', provider_claimed_at=NULL
+ WHERE id='$request' AND tenant_id='$tenant';
 INSERT INTO henvalt.delivery_requests(
   id,tenant_id,opportunity_id,recipient_reference,status,channel,provider
 ) VALUES (
