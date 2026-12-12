@@ -251,11 +251,17 @@ BEGIN
   v_oid := to_regprocedure('henvalt.get_mailersend_token_for_delivery(uuid,uuid)');
   IF v_oid IS NULL THEN RAISE EXCEPTION 'MAILERSEND_LEGACY_TOKEN_RPC_MISSING'; END IF;
   v_definition := pg_get_functiondef(v_oid);
-  v_patched := replace(v_definition,v_anchor,v_replacement);
-  IF v_patched=v_definition THEN
-    RAISE EXCEPTION 'MAILERSEND_LEGACY_TOKEN_RESERVATION_PATCH_ANCHOR_MISSING';
+  IF position('reserve_mailersend_email_usage_slot' IN v_definition)>0 THEN
+    -- The production-lineage migration already contains the reservation call.
+    -- Keep this migration compatible with that candidate baseline.
+    NULL;
+  ELSE
+    v_patched := replace(v_definition,v_anchor,v_replacement);
+    IF v_patched=v_definition THEN
+      RAISE EXCEPTION 'MAILERSEND_LEGACY_TOKEN_RESERVATION_PATCH_ANCHOR_MISSING';
+    END IF;
+    EXECUTE v_patched;
   END IF;
-  EXECUTE v_patched;
 END;
 $legacy_patch$;
 
