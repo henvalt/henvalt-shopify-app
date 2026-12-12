@@ -85,6 +85,22 @@ test("replay_accepted receipt with terminal job state is rejected", async () => 
   assert.equal(r.status, 503);
 });
 
+test("all other live nonterminal job states are accepted", async () => {
+  for (const replay_job_state of ["CLAIMED", "RUNNING", "RETRY_WAIT"]) {
+    const body = '{"id":1}', h = await headers(body);
+    globalThis.fetch = async () => Response.json(acceptedReceipt({ replay_job_state }));
+    const r = await worker.fetch(req(h, body), env);
+    assert.equal(r.status, 202, replay_job_state);
+  }
+});
+
+test("unknown replay job states are rejected", async () => {
+  const body = '{"id":1}', h = await headers(body);
+  globalThis.fetch = async () => Response.json(acceptedReceipt({ replay_job_state: "PAUSED" }));
+  const r = await worker.fetch(req(h, body), env);
+  assert.equal(r.status, 503);
+});
+
 test("duplicate receipt is rejected unless webhook is already PROCESSED", async () => {
   const body = '{"id":1}', h = await headers(body);
   globalThis.fetch = async () => Response.json({ status: "duplicate", webhook_id: webhookId, webhook_status: "FAILED" });
