@@ -323,3 +323,6 @@ The candidate connection-scoped export was tightened after reviewing the live FK
 - Functions use an empty search path and schema-qualified application objects. Internal scoped export helper execution is revoked from API/service roles.
 
 The GitHub Actions run associated with the current PR head completed successfully, but its only successful job was `static-validation` (Shopify TOML and extension-source checks). The Shopify app deployment job was skipped. **This workflow does not execute PostgreSQL migrations or SQL regression tests**, so it is not evidence that the candidate SQL compiles or passes.
+
+
+The expanded dependent-chain test now seeds both stores with the same email and independent sessions, opportunities, recovery sequences, interventions, delivery requests/attempts, provider events, conversations/messages, recovery messages, tracking tokens, unsubscribe tokens, Shopify webhook events, canonical events, and a customer-linked suppression. It asserts Store A's export includes A's rows and excludes B's rows. It also injects mixed-store sequence, delivery-opportunity, and conversation-delivery references and asserts each causes a manual-review disposition. This is test source only; it has not been executed.
