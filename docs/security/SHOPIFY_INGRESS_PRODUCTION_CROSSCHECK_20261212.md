@@ -58,6 +58,21 @@ These existing functions are not a substitute for the proposed trusted receipt t
 - The inspected production data has shown only `execute_intervention` and `HENVALT_TEST_JOB` job types. Data observation alone does not establish every type a consumer supports.
 - The n8n MCP read for workflow ID `VTpfGKNtu1CSQ4Rv` and its version history failed internally during this cross-check. The repository documentation identifies that ID as `HENVALT_INGEST`, but the live graph and queue consumer have not been independently retrieved in this run.
 
+## Generic background queue contract — direct production catalog inspection
+
+A second read-only catalog pass inspected the live `background_jobs` table and queue RPC definitions:
+
+- `background_jobs.job_type` is plain `text`; there is no database enum or check constraint enumerating supported job types.
+- `background_jobs.status` uses `henvalt.job_status`: `QUEUED`, `CLAIMED`, `RUNNING`, `RETRY_WAIT`, `SUCCEEDED`, `DEAD_LETTER`.
+- `henvalt.claim_next_job(p_worker_id text, p_job_types text[] DEFAULT NULL)` claims one due row from `QUEUED` / `RETRY_WAIT`, optionally filtered by exact `job_type = ANY(p_job_types)`, ordered by priority/creation, using `FOR UPDATE SKIP LOCKED`, and changes the row to `CLAIMED`.
+- `henvalt.complete_job(p_job_id uuid,p_worker_id text)` completes only a row in `CLAIMED` / `RUNNING` owned by the supplied worker.
+- `henvalt.retry_job(p_job_id uuid,p_worker_id text,p_error text,p_delay_seconds integer)` moves an owned claimed/running row to `RETRY_WAIT` or `DEAD_LETTER` based on attempts.
+- Current observed job rows are only `execute_intervention` and `HENVALT_TEST_JOB`, both `SUCCEEDED`. This is a snapshot, not a complete supported-type registry.
+- A fresh catalog search for function names containing `replay` or `shopify_webhook` returned only `verify_shopify_webhook_hmac(text,text)`; no replay claim/load/fenced-write function exists.
+- The migration ledger query found the HMAC and replay-safe ingest migrations, but no migration name matching replay or 008.
+
+This confirms a generic queue primitive exists, but it does **not** establish a Shopify replay job type, its payload schema, the consumer's `p_job_types` filter, or whether the live recovery workflow calls `claim_next_job`, `complete_job`, and `retry_job` with this contract. Do not enqueue a new job type until the published consumer graph is retrieved and audited. The Worker’s accepted-state allowlist includes `CLAIMED`, which is a real status produced by the generic claim RPC; this does not by itself prove a replay job was committed or will be consumed.
+
 ## Live OAuth webhook destination cross-check
 
 A read-only fetch of the deployed Supabase Edge Function `henvalt-shopify-oauth` confirmed active version 28 currently registers Shopify webhook subscriptions to:
