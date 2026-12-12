@@ -188,6 +188,9 @@ test('monthly email reservations and usage measurements share one lock without t
   assert.ok(migration.includes('mailer-send-usage-reservation:'));
   assert.ok(migration.includes("state IN ('RESERVED','CONSUMED','RELEASED')"));
   assert.ok(migration.includes('record_delivery_result'));
+  assert.ok(migration.includes('measure_email_usage_after_attempt'));
+  assert.ok(migration.includes('da.delivery_request_id = NEW.delivery_request_id'));
+  assert.ok(migration.includes('MAILERSEND_EMAIL_USAGE_PER_REQUEST_DEDUPE_PATCH_FAILED'));
   const guardStart = reservationMigration.indexOf('CREATE OR REPLACE FUNCTION henvalt.guard_tenant_mailersend_egress');
   const guardEnd = reservationMigration.indexOf('$function$;', guardStart);
   const usageGuard = reservationMigration.slice(guardStart, guardEnd);
