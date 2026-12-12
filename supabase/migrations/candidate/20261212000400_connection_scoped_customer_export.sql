@@ -370,6 +370,7 @@ begin
         and (
           not (dr.intervention_id = any(v_intervention_ids))
           or (dr.opportunity_id is not null and not (dr.opportunity_id = any(v_opportunity_ids)))
+          or (dr.recovery_id is not null and not (dr.recovery_id = any(v_recovery_ids)))
         )
     )
     or exists (
