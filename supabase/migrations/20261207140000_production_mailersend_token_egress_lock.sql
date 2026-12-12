@@ -229,6 +229,24 @@ BEFORE INSERT OR UPDATE OR DELETE ON henvalt.country_code_registry
 FOR EACH ROW
 EXECUTE FUNCTION henvalt.guard_communication_jurisdiction_policy_egress();
 
+-- Atomic per-request usage reservations prevent concurrent sends to different
+-- recipients from consuming the same remaining monthly email slot.
+CREATE TABLE IF NOT EXISTS henvalt.mailersend_email_usage_reservations (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL,
+  delivery_request_id uuid NOT NULL,
+  reserved_at timestamptz NOT NULL DEFAULT now(),
+  state text NOT NULL DEFAULT 'RESERVED'
+    CHECK (state IN ('RESERVED','CONSUMED','RELEASED')),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (tenant_id, delivery_request_id)
+);
+CREATE INDEX IF NOT EXISTS mailersend_email_usage_reservations_cycle_idx
+  ON henvalt.mailersend_email_usage_reservations(tenant_id, reserved_at)
+  WHERE state IN ('RESERVED','CONSUMED');
+REVOKE ALL ON TABLE henvalt.mailersend_email_usage_reservations FROM PUBLIC;
+REVOKE ALL ON TABLE henvalt.mailersend_email_usage_reservations FROM anon, authenticated, service_role;
+
 -- Recheck billing entitlement at the final credential-release boundary.
 -- The earlier PENDING -> UNKNOWN trigger is not sufficient: billing can be
 -- cancelled after authorization while a delivery request remains UNKNOWN.
@@ -286,12 +304,30 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 
-  SELECT count(*)::integer
-    INTO v_email_count
-    FROM henvalt.email_usage_measurements eum
-   WHERE eum.tenant_id = p_tenant_id
-     AND eum.created_at >= v_cycle_start
-     AND eum.created_at < v_cycle_start + interval '30 days';
+  SELECT (
+      SELECT count(*)::integer
+        FROM henvalt.mailersend_email_usage_reservations r
+       WHERE r.tenant_id = p_tenant_id
+         AND r.reserved_at >= v_cycle_start
+         AND r.reserved_at < v_cycle_start + interval '30 days'
+         AND r.state IN ('RESERVED','CONSUMED')
+    ) + (
+      SELECT count(*)::integer
+        FROM henvalt.email_usage_measurements eum
+       WHERE eum.tenant_id = p_tenant_id
+         AND eum.created_at >= v_cycle_start
+         AND eum.created_at < v_cycle_start + interval '30 days'
+         AND NOT EXISTS (
+           SELECT 1
+             FROM henvalt.delivery_attempts da
+             JOIN henvalt.mailersend_email_usage_reservations r
+               ON r.tenant_id = da.tenant_id
+              AND r.delivery_request_id = da.delivery_request_id
+              AND r.state IN ('RESERVED','CONSUMED')
+            WHERE da.id = eum.delivery_attempt_id
+         )
+    )
+    INTO v_email_count;
 
   IF v_email_count >= v_account.monthly_email_limit THEN
     RAISE EXCEPTION 'HENVALT email usage limit reached; delivery denied until the next billing interval'
@@ -303,6 +339,99 @@ $function$;
 REVOKE ALL ON FUNCTION henvalt.assert_mailersend_delivery_entitlement(uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION henvalt.assert_mailersend_delivery_entitlement(uuid) FROM anon, authenticated;
 GRANT EXECUTE ON FUNCTION henvalt.assert_mailersend_delivery_entitlement(uuid) TO service_role;
+
+-- Reserve one monthly email slot atomically. The per-tenant reservation lock is
+-- separate from the shared send-eligibility lock so concurrent sends may still
+-- proceed after each has reserved a distinct available slot.
+CREATE OR REPLACE FUNCTION henvalt.reserve_mailersend_email_usage_slot(
+  p_tenant_id uuid,
+  p_delivery_request_id uuid
+)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  v_existing_state text;
+  v_has_prior_measurement boolean := false;
+BEGIN
+  IF p_tenant_id IS NULL OR p_delivery_request_id IS NULL THEN
+    RETURN false;
+  END IF;
+
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(
+      'henvalt:mailer-send-usage-reservation:' || p_tenant_id::text,
+      0
+    )
+  );
+
+  IF NOT EXISTS (
+    SELECT 1
+      FROM henvalt.delivery_requests dr
+     WHERE dr.id = p_delivery_request_id
+       AND dr.tenant_id = p_tenant_id
+       AND dr.status = 'UNKNOWN'
+       AND dr.channel = 'EMAIL'
+       AND lower(COALESCE(dr.provider, '')) = 'mailersend'
+       AND dr.provider_claimed_at IS NULL
+  ) THEN
+    RETURN false;
+  END IF;
+
+  SELECT r.state
+    INTO v_existing_state
+    FROM henvalt.mailersend_email_usage_reservations r
+   WHERE r.tenant_id = p_tenant_id
+     AND r.delivery_request_id = p_delivery_request_id
+   FOR UPDATE;
+
+  IF v_existing_state IN ('RESERVED','CONSUMED') THEN
+    RETURN false;
+  END IF;
+
+  IF v_existing_state = 'RELEASED' THEN
+    SELECT EXISTS (
+      SELECT 1
+        FROM henvalt.email_usage_measurements eum
+        JOIN henvalt.delivery_attempts da
+          ON da.id = eum.delivery_attempt_id
+       WHERE da.tenant_id = p_tenant_id
+         AND da.delivery_request_id = p_delivery_request_id
+    ) INTO v_has_prior_measurement;
+
+    -- If an earlier attempt for this request was billable, never reuse its
+    -- reservation row for another send; that would hide the earlier usage.
+    IF v_has_prior_measurement THEN
+      RETURN false;
+    END IF;
+  END IF;
+
+  BEGIN
+    PERFORM henvalt.assert_mailersend_delivery_entitlement(p_tenant_id);
+  EXCEPTION WHEN insufficient_privilege THEN
+    RETURN false;
+  END;
+
+  INSERT INTO henvalt.mailersend_email_usage_reservations(
+    tenant_id, delivery_request_id, reserved_at, state, updated_at
+  ) VALUES (
+    p_tenant_id, p_delivery_request_id, now(), 'RESERVED', now()
+  )
+  ON CONFLICT (tenant_id, delivery_request_id)
+  DO UPDATE SET
+    reserved_at = EXCLUDED.reserved_at,
+    state = 'RESERVED',
+    updated_at = now()
+  WHERE henvalt.mailersend_email_usage_reservations.state = 'RELEASED';
+
+  RETURN FOUND;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION henvalt.reserve_mailersend_email_usage_slot(uuid,uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION henvalt.reserve_mailersend_email_usage_slot(uuid,uuid) FROM anon, authenticated, service_role;
 
 DO $patch$
 DECLARE
