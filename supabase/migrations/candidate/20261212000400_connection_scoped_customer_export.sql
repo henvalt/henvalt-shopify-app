@@ -146,7 +146,10 @@ begin
       select 1 from henvalt.processing_errors x
       where x.tenant_id = p_tenant_id
         and (
-          x.entity_id = any(v_customer_ids)
+          x.entity_id = any(
+            v_customer_ids || v_checkout_ids || v_order_ids || v_session_ids ||
+            v_opportunity_ids || v_intervention_ids || v_recovery_ids || v_delivery_request_ids
+          )
           or x.payload #>> '{customer,id}' = p_shopify_customer_id
           or x.payload #>> '{id}' = p_shopify_customer_id
           or (v_email is not null and lower(coalesce(
@@ -160,6 +163,20 @@ begin
         and (
           x.payload #>> '{customer,id}' = p_shopify_customer_id
           or x.payload #>> '{id}' = p_shopify_customer_id
+          or x.payload->>'entity_id' in (
+            select ids.id::text
+            from unnest(
+              v_customer_ids || v_checkout_ids || v_order_ids || v_session_ids ||
+              v_opportunity_ids || v_intervention_ids || v_recovery_ids || v_delivery_request_ids
+            ) as ids(id)
+          )
+          or x.payload->>'checkout_id' in (select id::text from unnest(v_checkout_ids) as q(id))
+          or x.payload->>'order_id' in (select id::text from unnest(v_order_ids) as q(id))
+          or x.payload->>'session_id' in (select id::text from unnest(v_session_ids) as q(id))
+          or x.payload->>'opportunity_id' in (select id::text from unnest(v_opportunity_ids) as q(id))
+          or x.payload->>'intervention_id' in (select id::text from unnest(v_intervention_ids) as q(id))
+          or x.payload->>'recovery_id' in (select id::text from unnest(v_recovery_ids) as q(id))
+          or x.payload->>'delivery_request_id' in (select id::text from unnest(v_delivery_request_ids) as q(id))
           or (v_email is not null and lower(coalesce(
             x.payload #>> '{customer,email}', x.payload #>> '{email}', ''
           )) = v_email)
@@ -169,7 +186,10 @@ begin
       select 1 from henvalt.audit_log x
       where x.tenant_id = p_tenant_id
         and (
-          x.entity_id = any(v_customer_ids)
+          x.entity_id = any(
+            v_customer_ids || v_checkout_ids || v_order_ids || v_session_ids ||
+            v_opportunity_ids || v_intervention_ids || v_recovery_ids || v_delivery_request_ids
+          )
           or x.payload #>> '{customer,id}' = p_shopify_customer_id
           or x.payload #>> '{id}' = p_shopify_customer_id
           or (v_email is not null and lower(coalesce(
