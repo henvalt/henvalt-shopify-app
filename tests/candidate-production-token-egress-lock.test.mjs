@@ -200,4 +200,9 @@ test('monthly email reservations and usage measurements share one lock without t
   assert.ok(reservationMigration.includes("state='RELEASED'"));
   assert.ok(reservationMigration.includes("date_trunc(''month'', now())"));
   assert.ok(reservationMigration.includes("v_anchor := 'COALESCE(v_account.activated_at, now())'"));
+  assert.ok(reservationMigration.includes('CREATE TRIGGER billing_accounts_mailersend_egress_lock'));
+  const billingGuardStart = reservationMigration.indexOf('CREATE OR REPLACE FUNCTION henvalt.guard_billing_account_mailersend_egress');
+  const billingGuardEnd = reservationMigration.indexOf('$function$;', billingGuardStart);
+  const billingGuard = reservationMigration.slice(billingGuardStart, billingGuardEnd);
+  assert.ok(billingGuard.includes('henvalt.lock_tenant_mailersend_egress'));
 });
