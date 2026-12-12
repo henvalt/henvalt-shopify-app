@@ -33,7 +33,15 @@ INSERT INTO henvalt.delivery_requests (
 ) VALUES (
   '$request', '$tenant', '$opportunity', '$email', 'UNKNOWN',
   NULL, 'EMAIL', 'mailersend'
-);
+)
+ON CONFLICT (id) DO UPDATE SET
+  tenant_id=EXCLUDED.tenant_id,
+  opportunity_id=EXCLUDED.opportunity_id,
+  recipient_reference=EXCLUDED.recipient_reference,
+  status='UNKNOWN',
+  provider_claimed_at=NULL,
+  channel='EMAIL',
+  provider='mailersend';
 SQL
 
 wait_for_marker() {
