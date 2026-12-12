@@ -97,6 +97,20 @@ DECLARE
   v_anchor text;
   v_replacement text;
 BEGIN
+  -- A NULL activation timestamp must use a stable cycle anchor. Falling back
+  -- to now() on every call moves the start of the billing window forward and
+  -- can make a concurrent reservation disappear from the next quota check.
+  v_oid := to_regprocedure('henvalt.assert_mailersend_delivery_entitlement(uuid)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'MAILERSEND_ENTITLEMENT_ASSERTION_MISSING'; END IF;
+  v_definition := pg_get_functiondef(v_oid);
+  v_anchor := 'COALESCE(v_account.activated_at, now())';
+  v_replacement := 'COALESCE(v_account.activated_at, date_trunc(''month'', now()))';
+  v_patched := replace(v_definition,v_anchor,v_replacement);
+  IF v_patched=v_definition THEN
+    RAISE EXCEPTION 'MAILERSEND_BILLING_CYCLE_STABLE_ANCHOR_PATCH_FAILED';
+  END IF;
+  EXECUTE v_patched;
+
   -- The legacy v1 reservation RPC is called before its one-shot delivery claim
   -- and accepts UNKNOWN/unclaimed requests. V2 calls it after claim and accepts
   -- only the PENDING/current-attempt shape already validated by the v2 fence.
