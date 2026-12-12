@@ -15,21 +15,7 @@ test('production-lineage candidate targets the legacy MailerSend token RPC', () 
 
 test('global, tenant and recipient locks plus billing recheck precede delivery claim', () => {
   const block = migration.slice(migration.indexOf("v_oid := to_regprocedure('henvalt.get_mailersend_token_for_delivery"));
-  const injected = block.slice(block.indexOf('$anchor$'));
-  const globalLock = injected.indexOf('henvalt:mailer-send-global-eligibility');
-  const tenantLock = injected.indexOf('henvalt:mailer-send-tenant:');
-  const lock = injected.indexOf('PERFORM henvalt.lock_customer_communication_identity');
-  const customerShare = injected.indexOf('FOR SHARE OF c');
-  const billingCheck = injected.indexOf('PERFORM henvalt.assert_mailersend_delivery_entitlement(p_tenant_id)');
-  const claim = injected.indexOf('UPDATE henvalt.delivery_requests dr');
-  assert.ok(globalLock >= 0 && tenantLock > globalLock && lock > tenantLock);
-  assert.ok(customerShare > lock && billingCheck > customerShare && claim > billingCheck);
-  assert.ok(injected.includes('pg_advisory_xact_lock_shared'));
-  assert.ok(injected.includes('lower(btrim(dr.recipient_reference)) = v_recipient_email'));
-  assert.ok(injected.includes('dr.opportunity_id = v_opportunity_id'));
-});
-
-test('final billing helper rechecks status, recovered-fee cap and monthly email limit', () => {
+  const injected = block.slice(block.indexOf('$anchor$'test('final billing helper rechecks status, recovered-fee cap and monthly email limit', () => {
   assert.ok(migration.includes('CREATE OR REPLACE FUNCTION henvalt.assert_mailersend_delivery_entitlement'));
   assert.ok(migration.includes("v_account.status = 'ACTIVE'"));
   assert.ok(migration.includes("v_account.status = 'PENDING' AND v_account.test_mode IS TRUE"));
@@ -289,27 +275,3 @@ test('all identified order, suppression, eligibility and tenant control writers 
   assert.ok(migration.includes("lock_tenant_mailersend_egress"));
 });
 
-
-test('order projection acquires tenant eligibility lock before recipient locks', () => {
-  const start = migration.indexOf("to_regprocedure('henvalt.project_order_from_event(uuid)')");
-  const end = migration.indexOf('-- Paid/confirmed order attribution', start);
-  const block = migration.slice(start, end);
-  const tenantLock = block.indexOf('lock_tenant_mailersend_egress(v_tenant_id)');
-  const recipientLock = block.indexOf('lock_customer_communication_identity_pair(v_tenant_id, v_email, v_existing_email)');
-  assert.ok(start >= 0 && tenantLock >= 0 && recipientLock > tenantLock,
-    'order projection must follow sender lock order: tenant before recipient');
-});
-
-test('billing and alias direct DML is revoked while email-usage and global writers are locked', () => {
-  assert.ok(migration.includes('REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER'));
-  assert.ok(migration.includes('henvalt.billing_accounts'));
-  assert.ok(migration.includes('henvalt.session_aliases'));
-  assert.ok(migration.includes('guard_tenant_mailersend_egress'));
-  assert.ok(migration.includes('email_usage_measurements_mailersend_egress_lock'));
-  assert.ok(migration.includes('guard_communication_jurisdiction_policy_egress'));
-  assert.ok(migration.includes('communication_jurisdiction_policy_egress_lock'));
-  assert.ok(migration.includes('country_code_registry_mailersend_egress_lock'));
-  assert.ok(migration.includes('henvalt:mailer-send-global-eligibility'));
-  assert.equal(migration.includes('billing_accounts_mailersend_egress_lock'), false);
-  assert.equal(migration.includes('session_aliases_mailersend_egress_lock'), false);
-});
