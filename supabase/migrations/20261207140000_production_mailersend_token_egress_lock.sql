@@ -238,7 +238,7 @@ CREATE OR REPLACE FUNCTION henvalt.assert_mailersend_delivery_entitlement(
 RETURNS void
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, henvalt, pg_temp
+SET search_path = ''
 AS $function$
 DECLARE
   v_account henvalt.billing_accounts%ROWTYPE;
