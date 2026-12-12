@@ -27,6 +27,7 @@ declare
   v_unsubscribe_a uuid; v_unsubscribe_b uuid;
   v_webhook_a uuid; v_webhook_b uuid;
   v_event_a uuid; v_event_b uuid;
+  v_suppression_id uuid;
   v_bad_intervention uuid; v_bad_delivery uuid; v_bad_conversation uuid;
   v_shop_a text := 'expanded-a-' || gen_random_uuid()::text;
   v_shop_b text := 'expanded-b-' || gen_random_uuid()::text;
@@ -166,7 +167,8 @@ begin
   returning id into v_event_b;
 
   insert into henvalt.email_suppressions(tenant_id,customer_id,email_normalized,reason,source)
-  values (v_tenant,v_customer_a,v_email,'customer_request','test');
+  values (v_tenant,v_customer_a,v_email,'customer_request','test')
+  returning id into v_suppression_id;
 
   v_result := henvalt.export_shopify_customer_data_scoped(v_tenant,v_conn_a,v_customer_id_a,v_email);
 
@@ -234,6 +236,23 @@ begin
   if not exists(select 1 from jsonb_array_elements(v_result->'email_suppressions') x where x->>'customer_id'=v_customer_a::text) then
     raise exception 'customer-linked suppression missing from export';
   end if;
+
+  -- The tenant-wide suppression key is unique by email, not store. If the
+  -- same email suppression is attached to Store B's customer, Store A's
+  -- export must be withheld rather than silently omitting an ambiguous record.
+  update henvalt.email_suppressions
+  set customer_id=v_customer_b
+  where id=v_suppression_id;
+
+  v_result := henvalt.export_shopify_customer_data_scoped(v_tenant,v_conn_a,v_customer_id_a,v_email);
+  if coalesce((v_result->>'review_required')::boolean,false) is not true
+     or v_result->>'reason' <> 'customer_export_contains_unscoped_tenant_records' then
+    raise exception 'cross-store email suppression ambiguity did not force manual review';
+  end if;
+
+  update henvalt.email_suppressions
+  set customer_id=v_customer_a
+  where id=v_suppression_id;
 
   -- Mixed-store recovery sequence reference must withhold the export.
   insert into henvalt.recovery_interventions(
