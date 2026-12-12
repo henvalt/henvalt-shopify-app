@@ -410,9 +410,6 @@ begin
         and (
           x.payload #>> '{customer,id}'=p_shopify_customer_id
           or x.payload #>> '{id}'=p_shopify_customer_id
-          or (v_email is not null and lower(coalesce(
-            x.payload #>> '{customer,email}', x.payload #>> '{email}', ''
-          ))=v_email)
         )
     ), '[]'::jsonb),
     'email_suppressions', coalesce((
@@ -425,10 +422,7 @@ begin
       from henvalt.canonical_events x
       where x.tenant_id=p_tenant_id
         and x.shopify_connection_id=p_shopify_connection_id
-        and (
-          x.customer_reference=p_shopify_customer_id
-          or (v_email is not null and lower(x.email)=v_email)
-        )
+        and x.customer_reference=p_shopify_customer_id
     ), '[]'::jsonb),
     'generated_at', now()
   ) into v_result;
