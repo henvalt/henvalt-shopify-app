@@ -47,19 +47,25 @@ The practical database-only contract should be an explicit **linearized send-sta
 
 This is a defensible ordering contract only if the complete set of relevant writers is proven to use the exact same lock key and lock order. The current v2 egress function must be inspected/updated to take that recipient lock itself; relying on the earlier token claim lock is insufficient because that lock is transaction-scoped and has already been released.
 
-## Follow-up billing entitlement review (2026-12-12)
+## Follow-up billing entitlement and usage reservation review (2026-12-12)
 
 The production pre-send billing trigger only runs on the `PENDING -> UNKNOWN` transition. The deployed legacy token RPC runs later, while the request is already `UNKNOWN`; it previously did not recheck the billing account. A billing cancellation could therefore commit after initial authorization but before final token release, and the legacy token RPC could still return a provider token.
 
 The candidate migration now:
-- Adds `assert_mailersend_delivery_entitlement(uuid)`, checking current account status (ACTIVE, or explicit PENDING test mode), the active 30-day recovered-fee cap, and the monthly email measurement ceiling.
-- Calls that helper in the final token RPC before its delivery claim.
-- Acquires shared global and tenant transaction locks before the recipient lock inside the token RPC, matching the strict Edge handler's lock order.
+- Rechecks current account status (ACTIVE, or explicit PENDING test mode), the active 30-day recovered-fee cap, and the monthly email ceiling at the final token boundary.
+- Creates `henvalt.mailersend_email_usage_reservations`, a tenant-owned, one-row-per-delivery-request usage reservation ledger. It stores only tenant/request IDs, state and timestamps; it does not store recipient addresses, message bodies or provider credentials.
+- Adds `reserve_mailersend_email_usage_slot(uuid,uuid)`. It takes a tenant shared lock followed by a dedicated per-tenant usage-reservation advisory lock, rechecks billing entitlement and current usage, and atomically reserves one slot. Concurrent sends to different recipients therefore cannot both consume the same final monthly slot.
+- Calls the reservation function in the final token RPC before the one-shot provider claim is committed.
+- Counts active reservations plus legacy usage measurements that are not represented by an active reservation, avoiding double-counting after a delivery attempt is measured.
+- Updates reservation state from `record_delivery_result`: ACCEPTED/DELIVERED/UNKNOWN consume the slot; a FAILED/REJECTED result releases it only when no earlier billable attempt exists for that request.
+- Makes the result RPC acquire tenant eligibility and the usage-reservation lock before request-row mutation, so the usage measurement and reservation outcome are serialized against later sends.
 - Makes `measure_billing_entry(uuid,numeric)` acquire the tenant eligibility lock before taking the revenue-ledger row lock and writing a billing measurement.
 
-A current-state test fixture now checks cancelled billing, recovered-fee cap, and monthly email ceiling denials. These tests are source only until the PostgreSQL 17 fixture completes successfully.
+The PostgreSQL fixture now covers cancelled billing, recovered-fee cap and monthly email limit denials, reservation release/retry/consumption behavior, and a two-session race where two different recipients compete for a one-email monthly limit. These tests remain candidate-only until the latest workflow completes.
 
-**Remaining billing-cap limitation:** the monthly email check reads committed usage measurements but does not reserve capacity for an in-flight send. Concurrent sends to different recipients can both observe the same remaining slot while holding compatible shared tenant locks, before their post-send usage measurements are recorded. An atomic per-send usage reservation (or a verified result-recording handoff that records usage before releasing the tenant lock) is still required before the monthly cap is concurrency-safe. Do not treat the helper as proof that concurrent sends cannot exceed the cap.
+**Fail-closed behavior:** if the provider handoff begins but no result is recorded, the reservation remains RESERVED and continues to consume a slot. This can require manual reconciliation after an ambiguous provider outcome, but it prevents the same remaining slot from being reused for a possible duplicate send.
+
+**Privacy/retention note:** the new reservation table is operational billing-usage evidence, not a recipient profile. Its delivery-request reference is indirectly linkable to a customer, so it must be included in the customer-erasure retention matrix review; it must not be silently cascaded or exported as message content.
 
 ## Follow-up lock-order audit (2026-12-12)
 
