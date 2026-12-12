@@ -19,6 +19,28 @@ attempt="00000000-0000-0000-0000-000000000016"
 email="v2-egress-race@example.test"
 claim="v2-race-claim-token"
 
+# Reset the fixture to a valid claimed request before the suppression-first
+# race. The preceding SQL acceptance block deliberately leaves it unclaimed.
+"${psql_cmd[@]}" -c "
+DELETE FROM henvalt.v2_test_suppressions WHERE tenant_id='$tenant' AND email_normalized='$email';
+UPDATE henvalt.delivery_attempts
+   SET claim_token_hash=encode(extensions.digest('$claim','sha256'),'hex'),
+       fence_epoch=1,
+       lease_expires_at=clock_timestamp()+interval '5 minutes',
+       egress_started_at=NULL,
+       state='PENDING'
+ WHERE id='$attempt' AND tenant_id='$tenant';
+UPDATE henvalt.delivery_requests
+   SET status='PENDING',
+       current_attempt_id='$attempt',
+       provider_claim_epoch=1,
+       provider_claimed_at=clock_timestamp(),
+       provider_claim_expires_at=clock_timestamp()+interval '5 minutes',
+       provider_claim_token_hash=encode(extensions.digest('$claim','sha256'),'hex'),
+       provider_egress_started_at=NULL
+ WHERE id='$request' AND tenant_id='$tenant';
+"
+
 wait_for_marker() {
   local file="$1" marker="$2"
   for _ in $(seq 1 100); do
