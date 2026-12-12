@@ -55,7 +55,7 @@ begin
 
   v_result := henvalt.process_shopify_privacy_queue(2, 120);
 
-  select status, last_error into v_status, v_result
+  select status into v_status
   from henvalt.shopify_privacy_requests
   where id=v_customer_request;
 
