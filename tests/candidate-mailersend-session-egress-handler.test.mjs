@@ -249,3 +249,63 @@ test('implementation uses global, tenant and recipient locks plus a session-pool
   assert.ok(entry.includes('failure cannot return a lock-bearing session to a reusable pool'));
   assert.ok(entry.includes('jsr:@db/postgres@0.19.5'));
 });
+
+
+test('provider HTTP 5xx preserves the v1 response contract after exactly one committed claim', async () => {
+  const { db, events } = createDb();
+  let providerCalls = 0;
+  const handler = createStrictDeliveryHandler({
+    serviceRoleKey: 'service-secret',
+    acquireDbSession: async () => db,
+    fetchImpl: async () => {
+      providerCalls++;
+      events.push({ kind: 'provider-5xx' });
+      return new Response(JSON.stringify({ message: 'synthetic provider unavailable' }), {
+        status: 503,
+        headers: { 'content-type': 'application/json', 'x-message-id': 'msg-ambiguous-503' },
+      });
+    },
+  });
+
+  const response = await handler(request());
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get('x-message-id'), 'msg-ambiguous-503');
+  assert.deepEqual(await response.json(), { message: 'synthetic provider unavailable' });
+  assert.equal(providerCalls, 1);
+  const commitIndex = events.findIndex((event) => event.kind === 'sql' && event.query === 'COMMIT');
+  const providerIndex = events.findIndex((event) => event.kind === 'provider-5xx');
+  assert.ok(commitIndex >= 0 && providerIndex > commitIndex);
+});
+
+test('a second invocation for the same claimed request cannot make a second provider call', async () => {
+  const { db } = createDb();
+  let claimCount = 0;
+  const originalQueryObject = db.queryObject.bind(db);
+  db.queryObject = async (query, args = []) => {
+    if (query.includes('get_mailersend_token_for_delivery')) {
+      claimCount++;
+      if (claimCount > 1) {
+        throw new Error('DELIVERY_PROVIDER_ATTEMPT_ALREADY_CLAIMED_OR_UNAUTHORIZED');
+      }
+    }
+    return originalQueryObject(query, args);
+  };
+
+  let providerCalls = 0;
+  const handler = createStrictDeliveryHandler({
+    serviceRoleKey: 'service-secret',
+    acquireDbSession: async () => db,
+    fetchImpl: async () => {
+      providerCalls++;
+      return new Response(JSON.stringify({ message: 'synthetic ambiguous 503' }), { status: 503 });
+    },
+  });
+
+  const first = await handler(request());
+  assert.equal(first.status, 503);
+  const second = await handler(request());
+  assert.equal(second.status, 503);
+  assert.equal((await second.json()).error, 'delivery_egress_failed_closed');
+  assert.equal(claimCount, 2);
+  assert.equal(providerCalls, 1);
+});
