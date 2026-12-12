@@ -25,6 +25,8 @@ INSERT INTO henvalt.customers (id, tenant_id, shopify_customer_id, email, email_
 VALUES ('$customer', '$tenant', 'shopify-customer-1', '$email', true);
 INSERT INTO henvalt.opportunities (id, tenant_id, customer_id)
 VALUES ('$opportunity', '$tenant', '$customer');
+INSERT INTO henvalt.shopify_connections (tenant_id, shop_domain, active)
+VALUES ('$tenant', 'race-test.myshopify.com', true);
 INSERT INTO henvalt.delivery_requests (
   id, tenant_id, opportunity_id, recipient_reference, status,
   provider_claimed_at, channel, provider
