@@ -123,3 +123,65 @@ A second read-only pass against the active staging Edge Function (version 3) and
 7. Build populated multi-store fixtures and execute the acceptance matrix in a disposable database.
 
 No migration or Edge Function code has been deployed as part of this review. This section records verified source/schema observations and does not change the launch gate.
+
+
+## Foreign-key ownership map from live staging (read-only review)
+
+The live staging FK graph confirms that a safe implementation cannot be a simple `DELETE FROM ... WHERE tenant_id = ...` sweep. The following distinctions matter:
+
+### Directly connection-owned roots
+
+These tables have direct `shopify_connection_id` FKs:
+- `customers` (connection FK is RESTRICT; tenant FK is CASCADE)
+- `checkouts` (connection RESTRICT; tenant CASCADE)
+- `orders` (connection RESTRICT; tenant CASCADE)
+- `sessions` (connection RESTRICT; tenant CASCADE)
+- `canonical_events` (connection RESTRICT; tenant CASCADE; webhook event SET NULL)
+- `webhook_events` (connection RESTRICT; tenant CASCADE)
+- `opportunities` (connection RESTRICT; tenant CASCADE)
+- `recovery_sequences` (connection RESTRICT; tenant CASCADE)
+- `recovery_interventions` (connection RESTRICT; tenant CASCADE)
+- `delivery_requests` (connection RESTRICT; tenant CASCADE)
+- `delivery_attempts` (connection RESTRICT; tenant CASCADE)
+- `pixel_keys` (connection CASCADE; tenant CASCADE)
+
+The RESTRICT constraints mean per-connection deletion must explicitly process dependent rows in a safe order; deleting the connection first will fail while those rows exist.
+
+### Dependent rows reachable through scoped roots
+
+The FK graph includes:
+- `customer_conversations` → customer, delivery request, intervention, opportunity, recovery sequence
+- `conversation_messages` → conversation and provider event, with several composite tenant-qualified FK constraints
+- `messages` → intervention and tracking token
+- `tracking_tokens` → intervention
+- `session_aliases` → composite session reference + tenant
+- `order_attributions` → order, opportunity, intervention, recovery sequence
+- `revenue_ledger` → order, opportunity, recovery sequence, attribution
+- `provider_events` → delivery request (and tenant)
+- `delivery_generation_incidents` → delivery request, intervention, provider event
+- `delivery_retry_commands` / `delivery_retry_jobs` → delivery request, intervention, background job
+- `email_usage_reservations` → delivery request; `email_usage_measurements` → delivery attempt
+- `email_usage_reservation_events` → reservation
+
+These need to be deleted/anonymized only by deriving their IDs from the verified connection's root IDs and validating tenant equality. Some constraints are composite and unusually shaped; the full constraint definitions must be inspected before writing delete statements.
+
+### Tenant-wide records that must not be deleted as part of one store's erasure
+
+The FK graph shows tenant-scoped tables without a direct connection FK, including:
+- `billing_accounts`, `billing_periods`, `billing_measurements`, `billing_usage_charges`
+- `provider_configs`, `sending_identities`
+- `tenant_memberships`, `background_jobs`
+- `email_suppressions` (customer FK is SET NULL, tenant FK is CASCADE)
+- `audit_log`, `processing_errors`
+
+Do not delete these wholesale for `shop/redact`. Billing and audit records need an explicit retention/anonymization policy. Merchant-level provider configuration, sending identities, memberships, and background jobs may be shared by Store B. Suppression records may be required to prevent future unwanted sends and need a deliberate privacy/consent policy rather than blind deletion.
+
+### Newly identified design constraints
+
+1. The privacy request table has no connection FK today; the candidate additive migration adds it.
+2. Most core operational tables have restrictive connection FKs. The teardown must delete children first, then the roots, then the connection.
+3. Tenant-level records are not proof of store ownership. They must be preserved unless a verified store-specific reference exists.
+4. The FK graph alone is insufficient: tables with no FK may still contain denormalized IDs, JSON payloads, hashes, provider identifiers, or personal data. The ownership inventory must include columns and indexes, not just constraints.
+5. `shop/redact` and `customers/redact` need different retention rules. Store removal should not automatically delete tenant billing history; individual customer erasure may require anonymization in accounting ledgers instead of deletion.
+
+No destructive routine has been authored or run. The next code step is a schema-specific ownership inventory and a staged delete/anonymize plan, followed by populated two-store tests.
