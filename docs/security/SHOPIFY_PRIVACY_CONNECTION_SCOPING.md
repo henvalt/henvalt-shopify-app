@@ -229,3 +229,10 @@ No candidate migration or test has been executed. No staging or production chang
 
 
 The same live ACL review found that the low-level `export_shopify_customer_data(uuid,text,text)` routine is `SECURITY DEFINER` and grants `EXECUTE` to `service_role`. That is an additional direct API/PostgREST entry point to the tenant-wide exporter, separate from the lease worker. The candidate fail-closed migration now revokes direct execution from `public`, `anon`, `authenticated`, and `service_role`; the disposable regression test asserts that `service_role` no longer has execute privilege. This must still be validated in a disposable database, and any legitimate internal callers must be migrated to a scoped implementation before the change is deployed.
+
+
+## Operational exposure check (read-only)
+
+- Staging has an active cron job invoking `henvalt.process_shopify_privacy_queue(5,120)` every minute. At the time of inspection, staging had zero privacy request rows and zero stored export payloads. This is a point-in-time observation, not a guarantee about future queue contents.
+- Production also exposes a `SECURITY DEFINER` `henvalt.export_shopify_customer_data(uuid,text,text)` routine with `EXECUTE` granted to `service_role`. The production privacy worker wrapper was not present in the returned function inventory for this check, so do not infer that the staging cron path is deployed in production.
+- The candidate privilege revocation therefore needs a production-specific migration/review as well; do not assume the staging candidate migration alone addresses the production API surface.
