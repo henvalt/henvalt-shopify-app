@@ -1227,77 +1227,80 @@ BEGIN
 END;
 $billing_entitlement$;
 
-DO $usage_reservation_lifecycle$
-DECLARE
-  v_ok boolean;
-  v_attempt_id uuid;
-  v_state text;
+UPDATE henvalt.billing_accounts
+   SET status='ACTIVE', usage_cap_amount=1000, monthly_email_limit=2000
+ WHERE tenant_id='00000000-0000-0000-0000-000000000001';
+DELETE FROM henvalt.billing_measurements;
+DELETE FROM henvalt.email_usage_measurements;
+DELETE FROM henvalt.mailersend_email_usage_reservations;
+UPDATE henvalt.delivery_requests
+   SET status='UNKNOWN', provider_claimed_at=NULL
+ WHERE id='00000000-0000-0000-0000-000000000005';
+CREATE TEMP TABLE usage_test_attempt(id uuid);
+
+DO $reserve_initial$
 BEGIN
-  UPDATE henvalt.billing_accounts
-     SET status='ACTIVE', usage_cap_amount=1000, monthly_email_limit=2000
-   WHERE tenant_id='00000000-0000-0000-0000-000000000001';
-  DELETE FROM henvalt.billing_measurements;
-  DELETE FROM henvalt.email_usage_measurements;
-  DELETE FROM henvalt.mailersend_email_usage_reservations;
-  INSERT INTO henvalt.delivery_requests(
-    id,tenant_id,opportunity_id,recipient_reference,status,
-    provider_claimed_at,channel,provider
-  ) VALUES (
-    '00000000-0000-0000-0000-000000000005',
-    '00000000-0000-0000-0000-000000000001',
-    NULL,'usage-reservation@example.test','UNKNOWN',NULL,'EMAIL','mailersend'
-  )
-  ON CONFLICT(id) DO UPDATE SET
-    tenant_id=EXCLUDED.tenant_id,
-    opportunity_id=EXCLUDED.opportunity_id,
-    recipient_reference=EXCLUDED.recipient_reference,
-    status='UNKNOWN',
-    provider_claimed_at=NULL,
-    channel='EMAIL',
-    provider='mailersend';
-
-  v_ok := henvalt.reserve_mailersend_email_usage_slot(
+  IF henvalt.reserve_mailersend_email_usage_slot(
     '00000000-0000-0000-0000-000000000001',
     '00000000-0000-0000-0000-000000000005'
-  );
-  IF v_ok IS NOT TRUE THEN RAISE EXCEPTION 'ASSERT_FIRST_USAGE_RESERVATION_DENIED'; END IF;
-
-  v_attempt_id := henvalt.record_delivery_result(
-    '00000000-0000-0000-0000-000000000005',
-    'mailersend','fixture-failed-1',400,'FAILED','provider_rejected',false,'{}'::jsonb
-  );
-  SELECT state INTO v_state FROM henvalt.mailersend_email_usage_reservations
-   WHERE tenant_id='00000000-0000-0000-0000-000000000001'
-     AND delivery_request_id='00000000-0000-0000-0000-000000000005';
-  IF v_state <> 'RELEASED' THEN RAISE EXCEPTION 'ASSERT_FAILED_ATTEMPT_DID_NOT_RELEASE_USAGE_SLOT'; END IF;
-
-  v_ok := henvalt.reserve_mailersend_email_usage_slot(
-    '00000000-0000-0000-0000-000000000001',
-    '00000000-0000-0000-0000-000000000005'
-  );
-  IF v_ok IS NOT TRUE THEN RAISE EXCEPTION 'ASSERT_RETRY_RESERVATION_DENIED'; END IF;
-
-  v_attempt_id := henvalt.record_delivery_result(
-    '00000000-0000-0000-0000-000000000005',
-    'mailersend','fixture-accepted-2',202,'ACCEPTED',NULL,false,'{}'::jsonb
-  );
-  INSERT INTO henvalt.email_usage_measurements(tenant_id,delivery_attempt_id,billable_units)
-  VALUES('00000000-0000-0000-0000-000000000001',v_attempt_id,1);
-
-  PERFORM henvalt.record_delivery_result(
-    '00000000-0000-0000-0000-000000000005',
-    'mailersend','fixture-failed-after-accept',400,'FAILED','later_status',false,'{}'::jsonb
-  );
-  SELECT state INTO v_state FROM henvalt.mailersend_email_usage_reservations
-   WHERE tenant_id='00000000-0000-0000-0000-000000000001'
-     AND delivery_request_id='00000000-0000-0000-0000-000000000005';
-  IF v_state <> 'CONSUMED' THEN RAISE EXCEPTION 'ASSERT_BILLABLE_PRIOR_ATTEMPT_RESERVATION_RELEASED'; END IF;
-
-  v_ok := henvalt.reserve_mailersend_email_usage_slot(
-    '00000000-0000-0000-0000-000000000001',
-    '00000000-0000-0000-0000-000000000005'
-  );
-  IF v_ok IS NOT FALSE THEN RAISE EXCEPTION 'ASSERT_CONSUMED_REQUEST_RESERVED_AGAIN'; END IF;
+  ) IS NOT TRUE THEN
+    RAISE EXCEPTION 'ASSERT_FIRST_USAGE_RESERVATION_DENIED';
+  END IF;
 END;
-$usage_reservation_lifecycle$;
+$reserve_initial$;
+
+SELECT henvalt.record_delivery_result(
+  '00000000-0000-0000-0000-000000000005',
+  'mailersend','fixture-failed-1',400,'FAILED','provider_rejected',false,'{}'::jsonb
+);
+
+DO $reserve_retry$
+DECLARE v_state text;
+BEGIN
+  SELECT state INTO v_state FROM henvalt.mailersend_email_usage_reservations
+   WHERE tenant_id='00000000-0000-0000-0000-000000000001'
+     AND delivery_request_id='00000000-0000-0000-0000-000000000005';
+  IF v_state <> 'RELEASED' THEN
+    RAISE EXCEPTION 'ASSERT_FAILED_ATTEMPT_DID_NOT_RELEASE_USAGE_SLOT';
+  END IF;
+  IF henvalt.reserve_mailersend_email_usage_slot(
+    '00000000-0000-0000-0000-000000000001',
+    '00000000-0000-0000-0000-000000000005'
+  ) IS NOT TRUE THEN
+    RAISE EXCEPTION 'ASSERT_RETRY_RESERVATION_DENIED';
+  END IF;
+END;
+$reserve_retry$;
+
+INSERT INTO usage_test_attempt
+SELECT henvalt.record_delivery_result(
+  '00000000-0000-0000-0000-000000000005',
+  'mailersend','fixture-accepted-2',202,'ACCEPTED',NULL,false,'{}'::jsonb
+);
+INSERT INTO henvalt.email_usage_measurements(tenant_id,delivery_attempt_id,billable_units)
+SELECT '00000000-0000-0000-0000-000000000001',id,1 FROM usage_test_attempt;
+
+SELECT henvalt.record_delivery_result(
+  '00000000-0000-0000-0000-000000000005',
+  'mailersend','fixture-failed-after-accept',400,'FAILED','later_status',false,'{}'::jsonb
+);
+
+DO $reservation_consumed$
+DECLARE v_state text;
+BEGIN
+  SELECT state INTO v_state FROM henvalt.mailersend_email_usage_reservations
+   WHERE tenant_id='00000000-0000-0000-0000-000000000001'
+     AND delivery_request_id='00000000-0000-0000-0000-000000000005';
+  IF v_state <> 'CONSUMED' THEN
+    RAISE EXCEPTION 'ASSERT_BILLABLE_PRIOR_ATTEMPT_RESERVATION_RELEASED';
+  END IF;
+  IF henvalt.reserve_mailersend_email_usage_slot(
+    '00000000-0000-0000-0000-000000000001',
+    '00000000-0000-0000-0000-000000000005'
+  ) IS NOT FALSE THEN
+    RAISE EXCEPTION 'ASSERT_CONSUMED_REQUEST_RESERVED_AGAIN';
+  END IF;
+END;
+$reservation_consumed$;
+
 
