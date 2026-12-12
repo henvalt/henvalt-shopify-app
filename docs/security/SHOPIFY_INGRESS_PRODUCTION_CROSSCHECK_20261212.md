@@ -97,6 +97,36 @@ The indexed results surfaced only the replay design document and candidate JSON 
 
 Before implementing or importing the replay entry, locate the original SQL from its historical branch/commit or author a new, correctly versioned migration after inspecting live prerequisites. Do not call the loader “authoritative” until its source migration and deployment status are proven.
 
+## Recovered historical replay migrations and current candidate-chain reconciliation
+
+A branch-history inspection located the original replay implementation that was not present on `main`:
+
+- PR #15 / branch `feat/shopify-connection-scoped-ingress` contains migrations `202611210005` through `202611210011`: atomic replay enqueue, lease-bound loader, one-round-trip ingress, replay lease claim/load/complete/retry, transaction-local fenced business writes, complete-ingest mutation fencing, and lease heartbeat.
+- PR #48 / branch `safety/per-connection-webhook-capability-2026-12-05` adds the per-connection/per-topic ingress capability and exact connection binding.
+- PR #50 / branch `safety/shopify-webhook-payload-replay-fencing-2026-12-05` extends the capability receipt with raw-body SHA-256 fingerprinting, transaction advisory locking, changed-delivery-ID replay convergence, and conflict/tombstone behavior.
+- PR #50's exact head `3bb35dccc0133c39f373cf378c1ff04903745228` has successful CI runs: HENVALT safety/pixel-consent (run 47496416345), Shopify static/OAuth validation and billing-lock safety (run 47496416423; deployment job skipped), and capability contract plus PostgreSQL 17 acceptance (run 47496416427). The safety run also generated and statically validated offline no-send workflow candidate exports and applied the replay migration chain to disposable PostgreSQL 17.
+
+This resolves the source-history question, but not deployment readiness. The replay migration chain is still absent from the production migration ledger/catalog, and the candidate branches remain draft. Their PostgreSQL tests use disposable synthetic fixtures, not a faithful production-schema clone.
+
+### Integration gaps found while reconciling the candidate branches
+
+1. **Ingress implementation has moved beyond the generic replay manifest.** PR #50's staging route is `/shopify/webhooks/{64-hex-topic-capability}`; `cloudflare/staging-supabase-ingress-worker.js` extracts the capability and forwards it to the Edge Function as `x-henvalt-ingress-capability`. The Edge handler verifies raw-body HMAC and calls `receive_shopify_webhook_capability_v1`. This is the current staging candidate receipt path.
+2. **The offline HENVALT_INGEST builder is stale relative to that receipt path.** `n8n/shopify-ingest-candidate-builder.mjs` still rewires its public ingress node to `receive_shopify_webhook_v1` and reconstructs HMAC/tenant fields for the generic RPC. It does not use `receive_shopify_webhook_capability_v1`. Do not import or activate that generated graph as-is. The intended architecture needs a private replay-only HENVALT_INGEST entry behind the capability Edge Function, with no second public Shopify ingress path.
+3. **The recovery graph candidate is not a current live workflow export.** Its manifest/builder is based on a sanitized November 21/24 recovery snapshot (version `3fd9fca9-a83f-4c2a-8618-24496a695eb8`). The more recent read-only production check in this workstream recorded active `HENVALT_RECOVERY` version `32e50bf7-4cbd-4070-bbba-f259ed17b369`. The candidate patch must be rebased on a fresh owner-exported active graph before it can be runtime-tested or imported.
+4. **Production OAuth remains on the legacy destination.** The deployed OAuth callback version 28 still registers the shared `henvalt-clean-ingress-v1` Worker URL. PR #48/#50 intentionally gate per-topic capabilities to staging; they do not cut over production OAuth or production Worker routing.
+5. **PR #59's generic trusted-receipt Worker is not the same implementation as PR #48/#50's per-topic capability route.** Keep PR #59 undeployed; do not combine the two by simply changing a URL. The final design should select one receipt boundary and use the matching OAuth route, Worker path parser, Edge Function contract, and database RPC as one tested unit.
+
+### Current exact status
+
+- Historical replay SQL source recovered: yes.
+- Candidate replay SQL / per-connection capability / signed-body fingerprint tests: CI passed on the cited PR #50 head.
+- Production migration application: no.
+- Production Edge Function or Worker deployment: no.
+- Production OAuth webhook destination cutover: no.
+- Current active n8n graphs freshly exported and replay nodes runtime-tested: no.
+- Candidate graph builder aligned to the capability Edge Function: no.
+- Provider sending during ingress/replay acceptance: remains disabled.
+
 ## Safe next implementation sequence
 
 1. Retrieve the actual active `HENVALT_INGEST` published graph and its queue trigger/consumer using the n8n connection. If the connector remains unavailable, obtain an exported workflow JSON through the owner; do not replace it with a guessed graph.
