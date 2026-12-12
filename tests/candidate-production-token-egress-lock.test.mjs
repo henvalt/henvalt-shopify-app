@@ -40,6 +40,10 @@ test('final billing helper rechecks status, recovered-fee cap and monthly email 
   assert.ok(migration.includes('v_account.monthly_email_limit'));
   assert.ok(migration.includes('henvalt.billing_measurements'));
   assert.ok(migration.includes('henvalt.email_usage_measurements'));
+  assert.ok(migration.includes('henvalt.mailersend_email_usage_reservations'));
+  assert.ok(migration.includes('reserve_mailersend_email_usage_slot'));
+  assert.ok(migration.includes('DELIVERY_MONTHLY_USAGE_RESERVATION_DENIED'));
+  assert.ok(migration.includes('MAILERSEND_USAGE_RESERVATION_RESULT_PATCH_FAILED'));
   assert.ok(migration.includes("to_regprocedure('henvalt.measure_billing_entry(uuid,numeric)')"));
   assert.ok(migration.includes('MAILERSEND_BILLING_MEASUREMENT_TENANT_LOCK_PATCH_FAILED'));
 });
