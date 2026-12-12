@@ -31,7 +31,7 @@ The handler order is:
 6. Call `begin_mailersend_delivery_egress_v2`.
 7. If and only if that RPC returns true, call `POST https://api.mailersend.com/v1/email`.
 
-The v2 egress RPC now acquires the shared tenant + normalized-recipient lock before retry lease renewal (which itself locks intervention → request → background job), then checks the intervention, delivery request, and attempt claim token/epoch/lease, calls `mark_mailersend_provider_egress_started`, and records the attempt's egress-started state. This order avoids taking lifecycle locks before the recipient lock in the final-egress transaction. This is a durable, one-way authorization boundary.
+The v2 egress RPC now acquires shared global-eligibility, tenant, and normalized-recipient transaction locks in that order before retry lease renewal (which itself locks intervention → request → background job), then checks the intervention, delivery request, and attempt claim token/epoch/lease, calls `mark_mailersend_provider_egress_started`, and records the attempt's egress-started state. This order avoids taking lifecycle locks before the recipient lock in the final-egress transaction. This is a durable, one-way authorization boundary.
 
 However, the PostgREST RPC transaction commits before the handler starts the external HTTP request. No database row or transaction lock remains held across the network call. A consent/suppression/privacy update that commits after the egress RPC commits but before the HTTP request reaches MailerSend can therefore occur after the authorization boundary and before physical provider receipt.
 
