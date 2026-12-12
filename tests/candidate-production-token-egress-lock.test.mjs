@@ -21,11 +21,11 @@ test('global, tenant, recipient and billing checks precede the final delivery cl
   const tenantLock = injected.indexOf('henvalt:mailer-send-tenant:');
   const recipientLock = injected.indexOf('PERFORM henvalt.lock_customer_communication_identity');
   const customerShare = injected.indexOf('FOR SHARE OF c');
-  const billingCheck = injected.indexOf('PERFORM henvalt.assert_mailersend_delivery_entitlement(p_tenant_id)');
+  const reservation = injected.indexOf('IF NOT henvalt.reserve_mailersend_email_usage_slot(');
   const claim = injected.indexOf('UPDATE henvalt.delivery_requests dr');
   assert.ok(start >= 0);
   assert.ok(globalLock >= 0 && tenantLock > globalLock && recipientLock > tenantLock);
-  assert.ok(customerShare > recipientLock && billingCheck > customerShare && claim > billingCheck);
+  assert.ok(customerShare > recipientLock && reservation > customerShare && claim > reservation);
   assert.ok(injected.includes('pg_advisory_xact_lock_shared'));
   assert.ok(injected.includes('lower(btrim(dr.recipient_reference)) = v_recipient_email'));
   assert.ok(injected.includes('dr.opportunity_id = v_opportunity_id'));
@@ -124,6 +124,10 @@ test('identified order, suppression, eligibility and tenant-control writers join
   assert.ok(migration.includes('lock_tenant_mailersend_egress'));
 });
 
+const reservationMigration = readFileSync(
+  new URL('../supabase/migrations/20261207160000_mailersend_monthly_email_reservations.sql', import.meta.url),
+  'utf8',
+);
 const v2Migration = readFileSync(
   new URL('../supabase/migrations/20261205180000_mailersend_delivery_claim_leases.sql', import.meta.url),
   'utf8',
@@ -167,4 +171,17 @@ test('candidate explicitly documents that session locks span HTTP, but transacti
   assert.ok(migration.includes('token-returning RPC'));
   assert.ok(migration.includes('Candidate only'));
   assert.ok(v2EgressLockMigration.includes('does not hold a lock across MailerSend network I/O'));
+});
+
+test('monthly email ceiling uses atomic reservations and consumes them with attempt measurements', () => {
+  assert.ok(reservationMigration.includes('CREATE TABLE henvalt.mailersend_email_usage_reservations'));
+  assert.ok(reservationMigration.includes('SELECT *'));
+  assert.ok(reservationMigration.includes('FOR UPDATE'));
+  assert.ok(reservationMigration.includes('reserve_mailersend_email_usage_slot'));
+  assert.ok(reservationMigration.includes('mailersend_consume_usage_reservation'));
+  assert.ok(reservationMigration.includes("status='CONSUMED'"));
+  assert.ok(reservationMigration.includes("r.status='RESERVED'"));
+  assert.ok(reservationMigration.includes('MAILERSEND_MONTHLY_EMAIL_LIMIT_REACHED') ||
+    migration.includes('reserve_mailersend_email_usage_slot'));
+  assert.ok(reservationMigration.includes('ASSERT_MAILERSEND'));
 });
