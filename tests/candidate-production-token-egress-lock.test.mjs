@@ -33,6 +33,7 @@ test('global, tenant, recipient and billing checks precede the final delivery cl
 
 test('final billing helper rechecks status, recovered-fee cap and monthly email limit', () => {
   assert.ok(migration.includes('CREATE OR REPLACE FUNCTION henvalt.assert_mailersend_delivery_entitlement'));
+  assert.ok(migration.includes("SET search_path = ''"));
   assert.ok(migration.includes("v_account.status = 'ACTIVE'"));
   assert.ok(migration.includes("v_account.status = 'PENDING' AND v_account.test_mode IS TRUE"));
   assert.ok(migration.includes('v_account.usage_cap_amount'));
