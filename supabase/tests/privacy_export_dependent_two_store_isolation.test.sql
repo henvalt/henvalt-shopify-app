@@ -27,6 +27,7 @@ declare
   v_unsubscribe_a uuid; v_unsubscribe_b uuid;
   v_webhook_a uuid; v_webhook_b uuid;
   v_event_a uuid; v_event_b uuid;
+  v_bad_intervention uuid; v_bad_delivery uuid; v_bad_conversation uuid;
   v_shop_a text := 'expanded-a-' || gen_random_uuid()::text;
   v_shop_b text := 'expanded-b-' || gen_random_uuid()::text;
   v_domain_a text := 'expanded-a-' || replace(gen_random_uuid()::text, '-', '') || '.myshopify.com';
@@ -229,6 +230,46 @@ begin
   if not exists(select 1 from jsonb_array_elements(v_result->'email_suppressions') x where x->>'customer_id'=v_customer_a::text) then
     raise exception 'customer-linked suppression missing from export';
   end if;
+
+  -- Mixed-store recovery sequence reference must withhold the export.
+  insert into henvalt.recovery_interventions(
+    tenant_id,shopify_connection_id,sequence_id,opportunity_id,channel,step_number,idempotency_key,recipient_reference
+  ) values (
+    v_tenant,v_conn_a,v_sequence_b,v_opp_a,'EMAIL',2,'bad-sequence-'||gen_random_uuid()::text,v_email
+  ) returning id into v_bad_intervention;
+
+  v_result := henvalt.export_shopify_customer_data_scoped(v_tenant,v_conn_a,v_customer_id_a,v_email);
+  if coalesce((v_result->>'review_required')::boolean,false) is not true
+     or v_result->>'reason' <> 'customer_export_contains_unscoped_tenant_records' then
+    raise exception 'mixed-store recovery sequence link did not force manual review';
+  end if;
+  delete from henvalt.recovery_interventions where id=v_bad_intervention;
+
+  -- Mixed-store opportunity reference on a connection-A delivery request must withhold.
+  insert into henvalt.delivery_requests(
+    tenant_id,shopify_connection_id,intervention_id,opportunity_id,channel,delivery_mode,recipient_reference,idempotency_key
+  ) values (
+    v_tenant,v_conn_a,v_intervention_a,v_opp_b,'EMAIL','HENVALT_MANAGED',v_email,'bad-delivery-'||gen_random_uuid()::text
+  ) returning id into v_bad_delivery;
+
+  v_result := henvalt.export_shopify_customer_data_scoped(v_tenant,v_conn_a,v_customer_id_a,v_email);
+  if coalesce((v_result->>'review_required')::boolean,false) is not true then
+    raise exception 'mixed-store delivery opportunity link did not force manual review';
+  end if;
+  delete from henvalt.delivery_requests where id=v_bad_delivery;
+
+  -- Conversation linked to Store A customer but Store B delivery must withhold.
+  insert into henvalt.customer_conversations(
+    tenant_id,delivery_request_id,customer_id,opportunity_id,recovery_id,intervention_id,reply_token_hash
+  ) values (
+    v_tenant,v_delivery_b,v_customer_a,v_opp_a,v_sequence_a,v_intervention_a,'bad-conversation-'||gen_random_uuid()::text
+  ) returning id into v_bad_conversation;
+
+  v_result := henvalt.export_shopify_customer_data_scoped(v_tenant,v_conn_a,v_customer_id_a,v_email);
+  if coalesce((v_result->>'review_required')::boolean,false) is not true then
+    raise exception 'mixed-store conversation relationship did not force manual review';
+  end if;
+  delete from henvalt.customer_conversations where id=v_bad_conversation;
 end;
 $test$;
 
