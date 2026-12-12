@@ -112,21 +112,16 @@ begin
   from henvalt.recovery_interventions x
   where x.tenant_id = p_tenant_id
     and x.shopify_connection_id = p_shopify_connection_id
-    and (
-      x.opportunity_id = any(v_opportunity_ids)
-      or (v_email is not null and lower(x.recipient_reference) = v_email)
-    );
+    and x.opportunity_id = any(v_opportunity_ids)
+    and x.sequence_id = any(v_recovery_ids);
 
   select coalesce(array_agg(x.id), array[]::uuid[])
     into v_delivery_request_ids
   from henvalt.delivery_requests x
   where x.tenant_id = p_tenant_id
     and x.shopify_connection_id = p_shopify_connection_id
-    and (
-      x.intervention_id = any(v_intervention_ids)
-      or x.opportunity_id = any(v_opportunity_ids)
-      or (v_email is not null and lower(x.recipient_reference) = v_email)
-    );
+    and x.intervention_id = any(v_intervention_ids)
+    and (x.opportunity_id is null or x.opportunity_id = any(v_opportunity_ids));
 
   select coalesce(array_agg(x.id), array[]::uuid[])
     into v_conversation_ids
@@ -195,6 +190,33 @@ begin
     into v_ambiguous;
 
   v_ambiguous := v_ambiguous
+    or exists (
+      select 1 from henvalt.recovery_interventions ri
+      where ri.tenant_id=p_tenant_id
+        and ri.shopify_connection_id=p_shopify_connection_id
+        and (
+          ri.opportunity_id = any(v_opportunity_ids)
+          or (v_email is not null and lower(ri.recipient_reference)=v_email)
+        )
+        and (
+          not (ri.opportunity_id = any(v_opportunity_ids))
+          or not (ri.sequence_id = any(v_recovery_ids))
+        )
+    )
+    or exists (
+      select 1 from henvalt.delivery_requests dr
+      where dr.tenant_id=p_tenant_id
+        and dr.shopify_connection_id=p_shopify_connection_id
+        and (
+          dr.intervention_id = any(v_intervention_ids)
+          or dr.opportunity_id = any(v_opportunity_ids)
+          or (v_email is not null and lower(dr.recipient_reference)=v_email)
+        )
+        and (
+          not (dr.intervention_id = any(v_intervention_ids))
+          or (dr.opportunity_id is not null and not (dr.opportunity_id = any(v_opportunity_ids)))
+        )
+    )
     or exists (
       select 1 from henvalt.customer_conversations cc
       where cc.tenant_id=p_tenant_id
