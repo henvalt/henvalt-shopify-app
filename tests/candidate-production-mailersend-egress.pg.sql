@@ -868,10 +868,10 @@ BEGIN
      OR NOT (v_lock_pos < v_customer_lock_pos AND v_customer_lock_pos < v_update_pos) THEN
     RAISE EXCEPTION 'ASSERT_PRODUCTION_TOKEN_EGRESS_LOCK_ORDER_MISSING';
   END IF;
-  IF position('assert_mailersend_delivery_entitlement(p_tenant_id)' IN v_definition) = 0
-     OR position('assert_mailersend_delivery_entitlement(p_tenant_id)' IN v_definition)
+  IF position('reserve_mailersend_email_usage_slot(' IN v_definition) = 0
+     OR position('reserve_mailersend_email_usage_slot(' IN v_definition)
         > v_update_pos THEN
-    RAISE EXCEPTION 'ASSERT_FINAL_TOKEN_BILLING_ENTITLEMENT_RECHECK_MISSING';
+    RAISE EXCEPTION 'ASSERT_FINAL_TOKEN_MONTHLY_USAGE_RESERVATION_MISSING';
   END IF;
   IF position('AND lower(btrim(dr.recipient_reference)) = v_recipient_email' IN v_definition) = 0
      OR position('AND dr.opportunity_id = v_opportunity_id' IN v_definition) = 0 THEN
@@ -894,6 +894,16 @@ BEGIN
      OR position('v_account.monthly_email_limit' IN
        pg_get_functiondef('henvalt.assert_mailersend_delivery_entitlement(uuid)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION 'ASSERT_FINAL_BILLING_STATUS_OR_USAGE_LIMIT_CHECK_MISSING';
+  END IF;
+
+  IF to_regprocedure('henvalt.reserve_mailersend_email_usage_slot(uuid,uuid)') IS NULL
+     OR has_function_privilege('anon','henvalt.reserve_mailersend_email_usage_slot(uuid,uuid)','EXECUTE')
+     OR has_function_privilege('authenticated','henvalt.reserve_mailersend_email_usage_slot(uuid,uuid)','EXECUTE')
+     OR has_function_privilege('service_role','henvalt.reserve_mailersend_email_usage_slot(uuid,uuid)','EXECUTE')
+     OR has_table_privilege('service_role','henvalt.mailersend_email_usage_reservations','INSERT')
+     OR has_table_privilege('service_role','henvalt.mailersend_email_usage_reservations','UPDATE')
+     OR has_table_privilege('service_role','henvalt.mailersend_email_usage_reservations','DELETE') THEN
+    RAISE EXCEPTION 'ASSERT_MONTHLY_USAGE_RESERVATION_TABLE_OR_RPC_ACL_INVALID';
   END IF;
 
   IF position('mark_mailersend_provider_egress_started' IN v_definition) > 0 THEN
@@ -1202,4 +1212,65 @@ BEGIN
    WHERE tenant_id='00000000-0000-0000-0000-000000000001';
 END;
 $billing_entitlement$;
+
+DO $usage_reservation_lifecycle$
+DECLARE
+  v_ok boolean;
+  v_attempt_id uuid;
+  v_state text;
+BEGIN
+  UPDATE henvalt.billing_accounts
+     SET status='ACTIVE', usage_cap_amount=1000, monthly_email_limit=2000
+   WHERE tenant_id='00000000-0000-0000-0000-000000000001';
+  DELETE FROM henvalt.billing_measurements;
+  DELETE FROM henvalt.email_usage_measurements;
+  DELETE FROM henvalt.mailersend_email_usage_reservations;
+  UPDATE henvalt.delivery_requests
+     SET status='UNKNOWN', provider_claimed_at=NULL
+   WHERE id='00000000-0000-0000-0000-000000000005';
+
+  v_ok := henvalt.reserve_mailersend_email_usage_slot(
+    '00000000-0000-0000-0000-000000000001',
+    '00000000-0000-0000-0000-000000000005'
+  );
+  IF v_ok IS NOT TRUE THEN RAISE EXCEPTION 'ASSERT_FIRST_USAGE_RESERVATION_DENIED'; END IF;
+
+  v_attempt_id := henvalt.record_delivery_result(
+    '00000000-0000-0000-0000-000000000005',
+    'mailersend','fixture-failed-1',400,'FAILED','provider_rejected',false,'{}'::jsonb
+  );
+  SELECT state INTO v_state FROM henvalt.mailersend_email_usage_reservations
+   WHERE tenant_id='00000000-0000-0000-0000-000000000001'
+     AND delivery_request_id='00000000-0000-0000-0000-000000000005';
+  IF v_state <> 'RELEASED' THEN RAISE EXCEPTION 'ASSERT_FAILED_ATTEMPT_DID_NOT_RELEASE_USAGE_SLOT'; END IF;
+
+  v_ok := henvalt.reserve_mailersend_email_usage_slot(
+    '00000000-0000-0000-0000-000000000001',
+    '00000000-0000-0000-0000-000000000005'
+  );
+  IF v_ok IS NOT TRUE THEN RAISE EXCEPTION 'ASSERT_RETRY_RESERVATION_DENIED'; END IF;
+
+  v_attempt_id := henvalt.record_delivery_result(
+    '00000000-0000-0000-0000-000000000005',
+    'mailersend','fixture-accepted-2',202,'ACCEPTED',NULL,false,'{}'::jsonb
+  );
+  INSERT INTO henvalt.email_usage_measurements(tenant_id,delivery_attempt_id,billable_units)
+  VALUES('00000000-0000-0000-0000-000000000001',v_attempt_id,1);
+
+  PERFORM henvalt.record_delivery_result(
+    '00000000-0000-0000-0000-000000000005',
+    'mailersend','fixture-failed-after-accept',400,'FAILED','later_status',false,'{}'::jsonb
+  );
+  SELECT state INTO v_state FROM henvalt.mailersend_email_usage_reservations
+   WHERE tenant_id='00000000-0000-0000-0000-000000000001'
+     AND delivery_request_id='00000000-0000-0000-0000-000000000005';
+  IF v_state <> 'CONSUMED' THEN RAISE EXCEPTION 'ASSERT_BILLABLE_PRIOR_ATTEMPT_RESERVATION_RELEASED'; END IF;
+
+  v_ok := henvalt.reserve_mailersend_email_usage_slot(
+    '00000000-0000-0000-0000-000000000001',
+    '00000000-0000-0000-0000-000000000005'
+  );
+  IF v_ok IS NOT FALSE THEN RAISE EXCEPTION 'ASSERT_CONSUMED_REQUEST_RESERVED_AGAIN'; END IF;
+END;
+$usage_reservation_lifecycle$;
 
