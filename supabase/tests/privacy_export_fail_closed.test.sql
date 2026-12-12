@@ -17,6 +17,15 @@ declare
   v_finished boolean;
   v_webhook text := 'privacy-export-' || gen_random_uuid()::text;
 begin
+
+  if has_function_privilege(
+    'service_role',
+    'henvalt.export_shopify_customer_data(uuid,text,text)',
+    'EXECUTE'
+  ) then
+    raise exception 'service_role still has direct EXECUTE on the tenant-wide exporter';
+  end if;
+
   insert into henvalt.tenants(name)
   values ('Disposable privacy export fail-closed test')
   returning id into v_tenant;
