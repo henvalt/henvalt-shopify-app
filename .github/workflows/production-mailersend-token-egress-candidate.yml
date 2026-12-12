@@ -45,7 +45,7 @@ jobs:
         with:
           deno-version: v2.x
       - name: Type-check session-locked Edge Function
-        run: deno check supabase/functions/henvalt-mailersend-delivery/index.ts
+        run: deno check --node-modules-dir=auto supabase/functions/henvalt-mailersend-delivery/index.ts
       - name: Apply production-shaped candidate fixture
         env:
           PGPASSWORD: postgres
