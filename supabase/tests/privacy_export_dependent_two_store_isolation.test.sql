@@ -292,6 +292,20 @@ begin
   end if;
   delete from henvalt.orders where id=v_bad_order;
 
+  -- An order tied to Store A but carrying Store B's session reference is ambiguous.
+  insert into henvalt.orders(
+    tenant_id,shopify_connection_id,customer_id,shopify_order_id,checkout_id,
+    total_value,currency,session_reference
+  ) values (
+    v_tenant,v_conn_a,v_customer_a,'bad-order-session-'||gen_random_uuid()::text,v_checkout_a,
+    16,'USD',(select s.session_reference from henvalt.sessions s where s.id=v_session_b)
+  ) returning id into v_bad_order;
+  v_result := henvalt.export_shopify_customer_data_scoped(v_tenant,v_conn_a,v_customer_id_a,v_email);
+  if coalesce((v_result->>'review_required')::boolean,false) is not true then
+    raise exception 'mixed-store order session reference did not force manual review';
+  end if;
+  delete from henvalt.orders where id=v_bad_order;
+
   -- Same cross-store checkout link must be rejected on an opportunity.
   insert into henvalt.opportunities(
     tenant_id,shopify_connection_id,customer_id,checkout_id,opportunity_type,value_at_risk,currency,idempotency_key
@@ -301,6 +315,20 @@ begin
   v_result := henvalt.export_shopify_customer_data_scoped(v_tenant,v_conn_a,v_customer_id_a,v_email);
   if coalesce((v_result->>'review_required')::boolean,false) is not true then
     raise exception 'mixed-store opportunity checkout relationship did not force manual review';
+  end if;
+  delete from henvalt.opportunities where id=v_bad_opportunity;
+
+  -- An otherwise Store A opportunity cannot reference Store B's source event.
+  insert into henvalt.opportunities(
+    tenant_id,shopify_connection_id,customer_id,checkout_id,source_event_id,
+    opportunity_type,value_at_risk,currency,idempotency_key
+  ) values (
+    v_tenant,v_conn_a,v_customer_a,v_checkout_a,v_event_b,
+    'ABANDONED_CHECKOUT',18,'USD','bad-opp-event-'||gen_random_uuid()::text
+  ) returning id into v_bad_opportunity;
+  v_result := henvalt.export_shopify_customer_data_scoped(v_tenant,v_conn_a,v_customer_id_a,v_email);
+  if coalesce((v_result->>'review_required')::boolean,false) is not true then
+    raise exception 'mixed-store opportunity source event did not force manual review';
   end if;
   delete from henvalt.opportunities where id=v_bad_opportunity;
 
