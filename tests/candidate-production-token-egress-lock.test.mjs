@@ -185,4 +185,10 @@ test('monthly email ceiling uses atomic reservations and consumes them with atte
     migration.includes('reserve_mailersend_email_usage_slot'));
   assert.ok(reservationMigration.includes('HENVALT email usage limit reached'));
   assert.ok(reservationMigration.includes('mailersend_email_usage_reservations'));
+  const guardStart = reservationMigration.indexOf('CREATE OR REPLACE FUNCTION henvalt.guard_tenant_mailersend_egress');
+  const guardEnd = reservationMigration.indexOf('$function$;', guardStart);
+  const usageGuard = reservationMigration.slice(guardStart, guardEnd);
+  assert.ok(usageGuard.includes('FROM henvalt.billing_accounts'));
+  assert.ok(usageGuard.includes('FOR UPDATE'));
+  assert.equal(usageGuard.includes('lock_tenant_mailersend_egress'), false);
 });
