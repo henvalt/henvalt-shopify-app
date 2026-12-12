@@ -242,3 +242,42 @@ A follow-up read of the production function definition confirms it contains the 
 
 
 A separate candidate migration, `supabase/migrations/candidate/20261212000300_privacy_export_api_entrypoint_lockdown.sql`, isolates the direct `service_role` privilege revocation for environments where the staging queue-worker replacement in migration 002 is not present (notably the currently inspected production schema). It is additive and idempotent, but remains unexecuted and requires caller/dependency review before any production application.
+
+
+## Export query-to-ownership matrix (reviewed against the current function body)
+
+The legacy export response has the following sections. This matrix is the required scope rule for the replacement; it is not permission to reuse the old tenant-wide query.
+
+| Export section | Current selection pattern | Required connection-scoped rule |
+|---|---|---|
+| `customer` | Tenant + Shopify customer ID OR email | Match only customers where `shopify_connection_id = request connection`; email is secondary identity only within that connection. |
+| `checkouts` | Tenant + customer UUID OR email | Require the checkout's own connection ID; derive customer UUIDs only from that same connection. |
+| `orders` | Tenant + customer UUID OR checkout email | Require order connection ID and any joined checkout to share the same connection and tenant. |
+| `sessions` | Tenant + customer UUID OR checkout session reference | Require session connection ID; session-reference joins must remain inside the same connection. |
+| `opportunities` | Tenant + customer UUID OR checkout UUID | Require opportunity connection ID and scoped customer/checkout roots. |
+| `conversations` | Tenant + customer UUID | Derive only from scoped customer IDs and verify tenant-qualified customer FK. |
+| `conversation_messages` | Join through conversation/customer | Derive only from scoped conversation IDs; verify provider-event references do not cross tenant/connection scope. |
+| `delivery_requests` | Tenant + recipient email OR conversation reference | Require delivery request connection ID; never include by email alone. |
+| `delivery_attempts` | Join to delivery request plus tenant/email | Require both attempt and parent delivery request to match the pinned connection. |
+| `messages` | Tenant + recipient email | Derive through scoped intervention IDs; recipient email alone is insufficient. |
+| `provider_events` | Tenant + recipient email | Derive through scoped delivery request IDs; recipient email alone is insufficient. |
+| `recovery_interventions` | Tenant + recipient email OR opportunity/customer | Require intervention connection ID and scoped opportunity/customer roots; no email-only branch. |
+| `tracking_tokens` | Join through intervention + tenant/email | Derive only from scoped intervention IDs. |
+| `unsubscribe_tokens` | Tenant + customer UUID | Derive only from scoped customer IDs; retain token state only if policy requires it. |
+| `webhook_events` | Tenant + customer IDs/email in JSON | Require webhook event connection ID; parse only customer identifiers attributable to the pinned connection. |
+| `processing_errors` | Tenant + entity UUID or JSON IDs/email | Include only when entity UUID resolves to a scoped root; JSON/email-only records remain excluded or manual-review. |
+| `background_jobs` | Tenant + JSON IDs/email | Do not export tenant-wide jobs. Include only when a durable connection/root FK proves ownership; otherwise exclude/review. |
+| `audit_log` | Tenant + entity UUID or JSON IDs/email | Include only records tied to scoped root IDs and an explicit export policy; do not use email-only payload matching. |
+| `email_suppressions` | Tenant + customer UUID OR email | Include customer-linked suppressions only when customer UUID belongs to this connection; email-only tenant suppressions are ambiguous/shared and require policy review. |
+| `events` (`canonical_events`) | Tenant + customer reference OR email | Require canonical event connection ID and match customer ID within that connection. |
+
+### Export design implications
+
+1. Resolve one or more customer UUIDs from the pinned connection first. Never start with tenant-wide email matching.
+2. Build explicit arrays/CTEs for scoped checkout, order, session, opportunity, intervention, conversation, delivery, and event IDs. Every dependent JSON collection must derive from those arrays.
+3. For each dependent record, verify the complete tenant-qualified FK chain. Do not infer store ownership from a matching email or a free-form JSON payload.
+4. Treat ambiguous tenant-level operational records as excluded/manual-review rather than broadening the export.
+5. Keep the export response minimal and documented. Avoid blindly serializing `to_jsonb(row)`; it may expose internal fields, credentials, tokens, or unrelated metadata.
+6. Test two stores under one tenant with the same email and distinct Shopify customer IDs. Assert the Store A export contains no Store B IDs, tokens, content, event payloads, order data, or internal job/audit records.
+
+This matrix is the implementation checklist for the connection-scoped replacement function.
