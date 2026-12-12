@@ -30,6 +30,7 @@ declare
   v_suppression_id uuid;
   v_bad_intervention uuid; v_bad_delivery uuid; v_bad_conversation uuid;
   v_bad_order uuid; v_bad_opportunity uuid;
+  v_unscoped_order uuid; v_unscoped_intervention uuid;
   v_shop_a text := 'expanded-a-' || gen_random_uuid()::text;
   v_shop_b text := 'expanded-b-' || gen_random_uuid()::text;
   v_domain_a text := 'expanded-a-' || replace(gen_random_uuid()::text, '-', '') || '.myshopify.com';
@@ -254,6 +255,30 @@ begin
   update henvalt.email_suppressions
   set customer_id=v_customer_a
   where id=v_suppression_id;
+
+  -- Legacy unpinned order linked to this customer cannot be silently omitted.
+  insert into henvalt.orders(
+    tenant_id,shopify_connection_id,customer_id,shopify_order_id,total_value,currency
+  ) values (
+    v_tenant,null,v_customer_a,'unpinned-order-'||gen_random_uuid()::text,12,'USD'
+  ) returning id into v_unscoped_order;
+  v_result := henvalt.export_shopify_customer_data_scoped(v_tenant,v_conn_a,v_customer_id_a,v_email);
+  if coalesce((v_result->>'review_required')::boolean,false) is not true then
+    raise exception 'unpinned order linked to customer did not force manual review';
+  end if;
+  delete from henvalt.orders where id=v_unscoped_order;
+
+  -- Legacy unpinned intervention linked to this opportunity cannot be omitted.
+  insert into henvalt.recovery_interventions(
+    tenant_id,shopify_connection_id,sequence_id,opportunity_id,channel,step_number,idempotency_key,recipient_reference
+  ) values (
+    v_tenant,null,v_sequence_a,v_opp_a,'EMAIL',9,'unpinned-intervention-'||gen_random_uuid()::text,v_email
+  ) returning id into v_unscoped_intervention;
+  v_result := henvalt.export_shopify_customer_data_scoped(v_tenant,v_conn_a,v_customer_id_a,v_email);
+  if coalesce((v_result->>'review_required')::boolean,false) is not true then
+    raise exception 'unpinned intervention linked to opportunity did not force manual review';
+  end if;
+  delete from henvalt.recovery_interventions where id=v_unscoped_intervention;
 
   -- A Store A order that points to Store B's checkout must be withheld.
   insert into henvalt.orders(
