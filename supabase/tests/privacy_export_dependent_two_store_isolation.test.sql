@@ -17,7 +17,7 @@ declare
   v_opp_a uuid; v_opp_b uuid;
   v_sequence_a uuid; v_sequence_b uuid;
   v_intervention_a uuid; v_intervention_b uuid;
-  v_delivery_a uuid; v_delivery_b uuid;
+  v_delivery_a uuid; v_delivery_b uuid; v_delivery_b_mismatch uuid;
   v_attempt_a uuid; v_attempt_b uuid;
   v_provider_a uuid; v_provider_b uuid;
   v_conversation_a uuid; v_conversation_b uuid;
@@ -97,6 +97,10 @@ begin
   insert into henvalt.delivery_requests(tenant_id,shopify_connection_id,intervention_id,channel,delivery_mode,recipient_reference,idempotency_key)
   values (v_tenant,v_conn_b,v_intervention_b,'EMAIL','HENVALT_MANAGED',v_email,'delivery-b-'||gen_random_uuid()::text)
   returning id into v_delivery_b;
+
+  insert into henvalt.delivery_requests(tenant_id,shopify_connection_id,intervention_id,channel,delivery_mode,recipient_reference,idempotency_key)
+  values (v_tenant,v_conn_b,v_intervention_b,'EMAIL','HENVALT_MANAGED',v_email,'delivery-b-mismatch-'||gen_random_uuid()::text)
+  returning id into v_delivery_b_mismatch;
 
   insert into henvalt.delivery_attempts(tenant_id,shopify_connection_id,delivery_request_id,attempt_number,state)
   values (v_tenant,v_conn_a,v_delivery_a,1,'PENDING') returning id into v_attempt_a;
@@ -262,7 +266,7 @@ begin
   insert into henvalt.customer_conversations(
     tenant_id,delivery_request_id,customer_id,opportunity_id,recovery_id,intervention_id,reply_token_hash
   ) values (
-    v_tenant,v_delivery_b,v_customer_a,v_opp_a,v_sequence_a,v_intervention_a,repeat('c',64)
+    v_tenant,v_delivery_b_mismatch,v_customer_a,v_opp_a,v_sequence_a,v_intervention_a,repeat('c',64)
   ) returning id into v_bad_conversation;
 
   v_result := henvalt.export_shopify_customer_data_scoped(v_tenant,v_conn_a,v_customer_id_a,v_email);
