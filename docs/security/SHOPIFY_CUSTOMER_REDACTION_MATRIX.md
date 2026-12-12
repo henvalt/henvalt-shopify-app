@@ -1,0 +1,95 @@
+# Shopify customer-redaction ownership and retention matrix
+
+Status: read-only schema inventory and engineering plan. This document is not an erasure implementation and does not authorize applying any migration.
+
+## Safety boundary
+
+A Shopify `customers/redact` request must be scoped to the verified `shopify_connection_id` pinned on the privacy receipt. Tenant ID, email, payload JSON, or customer ID alone are not sufficient to authorize a cross-table update.
+
+The active lease-backed customer wrapper currently returns `REVIEW_REQUIRED`. Keep it fail-closed until the candidate transaction and populated two-store tests are complete.
+
+## Direct connection-owned roots
+
+Every root lookup must include both `tenant_id` and the pinned connection UUID.
+
+| Table | Customer linkage | Proposed treatment |
+|---|---|---|
+| `customers` | Exact `shopify_customer_id` | Delete after all dependent PII has been classified; FK sets several root references NULL and cascades conversations/tokens. |
+| `checkouts` | `customer_id`; email only as ambiguity signal | Preserve checkout/business evidence if required; null customer/email/session/checkout token and clear unneeded metadata. |
+| `orders` | `customer_id` or scoped checkout ID | Preserve financial record; null customer/session/tracking token and remove customer PII from metadata. |
+| `sessions` | `customer_id` or scoped checkout session reference | Preserve only if needed; clear customer ID and metadata, delete session aliases through the scoped session FK. |
+| `opportunities` | `customer_id` or scoped checkout ID | Preserve recovery/accounting linkage where required; customer FK sets customer ID NULL; clear PII metadata. |
+| `recovery_sequences` | Scoped opportunity ID | Preserve minimal lifecycle/accounting evidence; connection-scoped only. |
+| `recovery_interventions` | Scoped opportunity + recovery sequence | Keep only if operational history requires it; redact recipient reference and any PII-bearing fields. |
+| `delivery_requests` | Scoped intervention and optional opportunity | Keep minimal delivery/billing evidence; redact recipient reference, tracking token, message reference where policy permits. |
+| `delivery_attempts` | Scoped delivery request | Clear provider response; preserve non-PII delivery/accounting facts. |
+| `canonical_events` | Exact Shopify customer reference | Remove or sanitize payload/metadata and email; retain non-PII event facts only if needed. |
+| `webhook_events` | Pinned connection + exact customer ID in signed payload | Sanitize payload/metadata; do not use email-only tenant-wide matching. |
+| `pixel_keys` | Connection-owned, not customer-owned | Not part of customer erasure; belongs to shop-redact teardown. |
+
+## Dependent records and restrictive constraints
+
+The live staging FK graph shows these behaviors:
+
+| Dependent table | Parent relationship | Constraint behavior | Required handling |
+|---|---|---|---|
+| `customer_conversations` | customer, delivery request, opportunity, intervention, recovery sequence | CASCADE from each listed parent | Delete only when every relationship resolves to the same connection; otherwise manual review. |
+| `conversation_messages` | conversation + provider event | CASCADE | Delete with scoped conversation; ensure provider-event relationship is also scoped. |
+| `unsubscribe_tokens` | customer | CASCADE | Delete with exact customer. |
+| `messages` | intervention + tracking token | CASCADE from intervention; token FK SET NULL | Delete or redact body/recipient with scoped intervention. |
+| `tracking_tokens` | intervention | CASCADE | Delete for scoped intervention. |
+| `provider_events` | delivery request + tenant | SET NULL | Clear recipient email, payload, and processing result for scoped delivery request; do not match by email alone. |
+| `delivery_generation_incidents` | delivery request, intervention, provider event | RESTRICT | Must be explicitly redacted or removed before deleting restricted parents. Details may contain PII. |
+| `delivery_retry_commands` | delivery request + intervention | RESTRICT | Cancel/remove scoped retry commands before deleting parents; prevent a retry from re-sending after erasure. |
+| `delivery_retry_jobs` | delivery request, intervention, background job | RESTRICT | Cancel/remove scoped retry jobs and safely handle the linked background job. |
+| `email_usage_reservations` | delivery request | CASCADE | Preserve or release according to billing policy; avoid deleting usage evidence accidentally. |
+| `email_usage_measurements` | delivery attempt | RESTRICT | Preserve non-PII usage/cost evidence or explicitly anonymize before deleting an attempt. |
+| `email_usage_reservation_events` | reservation and delivery request | Must inspect all FK actions | Preserve billing evidence only after removing PII-bearing reason/metadata. |
+| `session_aliases` | composite tenant + session reference | CASCADE | Delete aliases only for scoped session references. |
+| `order_attributions` | order (CASCADE), opportunity/intervention/recovery (SET NULL) | Mixed | Preserve attribution facts only if they contain no personal data; clear metadata and tracking-related flags if needed. |
+| `revenue_ledger` | order/opportunity/recovery/attribution | SET NULL | Preserve accounting amounts and currency; clear personal metadata and detach customer-linked references. |
+
+## Tenant-only tables: do not sweep by email
+
+These tables do not provide a direct Shopify connection FK in the current schema:
+- `processing_errors`: entity ID, error code/message, payload
+- `background_jobs`: job payload, retry state, last error, lease data
+- `audit_log`: entity ID, actor reference, payload
+- `email_suppressions`: customer ID can be set NULL; normalized email remains
+- tenant billing, provider configuration, sending identity, and membership records
+
+For these records:
+1. Do not delete or mutate by tenant ID + email alone.
+2. Resolve an exact scoped entity ID first, or require manual review.
+3. Cancel a job only when its durable job/relationship identifiers prove it belongs to the customer and it cannot cause a later send.
+4. Preserve billing/audit evidence under an explicit retention policy while removing personal identifiers.
+5. Decide suppression behavior separately: blindly deleting a suppression can re-enable unwanted messages; retaining a raw email can conflict with erasure obligations. A purpose-limited, non-reversible suppression representation needs a documented policy and matching send-time lookup.
+
+## Required transaction sequence (not yet implemented)
+
+1. Lock the privacy request row; verify topic, current lease token, and unexpired lease.
+2. Lock and revalidate the pinned connection UUID against tenant, domain, and signed shop ID.
+3. Resolve the exact customer UUID using `tenant_id + shopify_connection_id + shopify_customer_id`. Never widen the root set with a tenant-wide email OR.
+4. Build explicit arrays of scoped checkout, order, session, opportunity, recovery, intervention, delivery, attempt, provider, and event IDs.
+5. Detect mixed-store or orphaned dependent references before any write. If one is found, return `REVIEW_REQUIRED` with zero mutations.
+6. Cancel scoped retry jobs/commands and prevent new work from being enqueued for the affected customer during erasure.
+7. Apply the reviewed deletion/anonymization policy to each dependent table in FK-safe order. Preserve required billing evidence.
+8. Verify postconditions: no customer PII remains in the scoped tables; Store B rows are unchanged; no pending retry can send.
+9. Finalize the request under the same lease. Any failed postcondition rolls back the transaction.
+
+## Required tests before implementation can be called safe
+
+- Same email in Store A and Store B, distinct Shopify customer IDs.
+- Customer A redaction affects only Store A's exact root IDs and dependent records.
+- A deliberately cross-linked conversation, retry job, incident, or ledger row causes manual review and zero writes.
+- Retry command/job cannot send after customer erasure begins.
+- Usage measurement and revenue ledger retention policy is verified.
+- Replayed webhook and expired/wrong lease are idempotent and cause zero writes.
+- All postconditions are checked inside the transaction before marking the request complete.
+
+## Current state
+
+- The existing lease-backed customer-redaction wrapper remains fail-closed.
+- Candidate migration `20261212000500_lockdown_legacy_tenant_wide_redaction.sql` revokes direct service/API execution of the unsafe legacy customer/shop redactors, including the staging checked wrapper where present.
+- This candidate migration and its privilege test are unexecuted.
+- No customer erasure or shop-redact implementation has been deployed.
