@@ -103,19 +103,29 @@ export default {
       return Response.json({ error: "invalid_trusted_ingress_response" }, { status: 503 });
     }
 
-    const accepted =
-      result &&
-      ["accepted", "replay_accepted", "duplicate"].includes(result.status) &&
-      typeof result.webhook_id === "string" &&
-      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(result.webhook_id);
+    const isUuid = (value) =>
+      typeof value === "string" &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+    // These are the live henvalt.job_status enum's nonterminal values.
+    const activeJobStates = new Set(["QUEUED", "CLAIMED", "RUNNING", "RETRY_WAIT"]);
+    const validWebhookId = isUuid(result?.webhook_id);
+    const acceptedOrReplay =
+      ["accepted", "replay_accepted"].includes(result?.status) &&
+      validWebhookId &&
+      isUuid(result?.replay_job_id) &&
+      activeJobStates.has(result?.replay_job_state);
+    const processedDuplicate =
+      result?.status === "duplicate" &&
+      validWebhookId &&
+      result?.webhook_status === "PROCESSED";
 
-    if (!accepted) {
+    if (!acceptedOrReplay && !processedDuplicate) {
       return Response.json({ error: "trusted_ingress_did_not_acknowledge" }, { status: 503 });
     }
 
     return Response.json(
       { status: result.status, webhook_id: result.webhook_id },
-      { status: result.status === "duplicate" ? 200 : 202, headers: { "cache-control": "no-store" } }
+      { status: processedDuplicate ? 200 : 202, headers: { "cache-control": "no-store" } }
     );
   }
 };
