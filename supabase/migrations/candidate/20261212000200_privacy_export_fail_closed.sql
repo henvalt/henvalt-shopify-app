@@ -12,7 +12,7 @@ create or replace function henvalt.export_shopify_customer_data_with_lease(
 returns jsonb
 language plpgsql
 security definer
-set search_path = 'pg_catalog', 'henvalt', 'pg_temp'
+set search_path = ''
 as $function$
 declare
   v_request henvalt.shopify_privacy_requests%rowtype;
@@ -70,7 +70,7 @@ create or replace function henvalt.process_shopify_privacy_queue(
 returns jsonb
 language plpgsql
 security definer
-set search_path = 'henvalt', 'pg_temp'
+set search_path = ''
 as $function$
 declare
   v_claim record;
