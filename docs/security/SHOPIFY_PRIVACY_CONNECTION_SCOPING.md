@@ -281,3 +281,32 @@ The legacy export response has the following sections. This matrix is the requir
 6. Test two stores under one tenant with the same email and distinct Shopify customer IDs. Assert the Store A export contains no Store B IDs, tokens, content, event payloads, order data, or internal job/audit records.
 
 This matrix is the implementation checklist for the connection-scoped replacement function.
+
+
+## Candidate connection-scoped customer export implementation added
+
+A further candidate migration now exists:
+`supabase/migrations/candidate/20261212000400_connection_scoped_customer_export.sql`.
+
+It replaces the interim export hold only after the connection-pin migration and fail-closed worker migration. Its current design:
+- Requires tenant ID, pinned Shopify connection UUID, and Shopify customer ID.
+- Verifies the pinned connection belongs to the tenant.
+- Resolves customers, checkouts, orders, sessions, opportunities, recovery sequences, interventions, delivery requests, conversations, provider events, and dependent messages/tokens from IDs scoped to that connection.
+- Restricts webhook and canonical events to the pinned connection.
+- Restricts email suppression export to rows linked by scoped customer UUID; email-only tenant suppression records are ambiguous.
+- Withholds the entire export for manual review when matching tenant-only processing errors, background jobs, audit rows, or email-only suppression records cannot be attributed to a store.
+- Withholds the export if a conversation's tenant-qualified relationship chain or a conversation message's provider-event link does not resolve entirely inside the pinned connection.
+- Uses explicit field exclusions for credential-like tokens, provider payloads, and internal metadata instead of blindly exporting every column.
+- The lease wrapper refuses email-only requests without a Shopify customer ID, persists only a scoped result, and keeps the 30-day result expiry.
+
+A new disposable regression test,
+`supabase/tests/privacy_export_two_store_isolation.test.sql`, creates two stores under one tenant with the same customer email but different Shopify customer IDs, checkouts, and orders. It asserts the Store A export contains Store A's records and none of Store B's records.
+
+### Important status and known limitations
+
+- The new export migration and two-store test are committed but NOT executed.
+- The two-store test currently covers customer, checkout, and order roots. It does not yet populate every dependent table (sessions, recovery, conversations, delivery, provider events, tokens, events, and webhooks).
+- The replacement intentionally omits ambiguous tenant-only operational records rather than guessing store ownership. If those records might be relevant, the request is held for manual review.
+- Payload/metadata/header/attachment fields are excluded from some sections pending a deliberate PII and secret-field policy; export completeness must be reviewed against Shopify's current privacy requirements before release.
+- Customer erasure and per-connection shop erasure remain unimplemented.
+- No SQL tests or candidate migrations have been executed. No staging or production changes have been made.
