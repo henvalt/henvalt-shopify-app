@@ -137,7 +137,7 @@ test('denies a caller-controlled subject or body before token release and provid
       acquireDbSession: async () => db,
       fetchImpl: async () => { providerCalls++; return new Response('{}', { status: 202 }); },
     });
-    const response = await handler(request({ ...payload, [field]: 'attacker-controlled-value' }));
+    const response = await handler(request({ ...payload, [field]: field === 'reply_to' ? 'attacker@example.test' : 'attacker-controlled-value' }));
     assert.equal(response.status, 409, field);
     assert.equal((await response.json()).error, 'delivery_envelope_not_authorized');
     assert.equal(providerCalls, 0, field);
