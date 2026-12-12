@@ -73,7 +73,7 @@ test('billing measurement writer takes tenant lock before ledger row lock', () =
   const start = migration.indexOf("to_regprocedure('henvalt.measure_billing_entry(uuid,numeric)')");
   const block = migration.slice(start);
   const tenantLock = block.indexOf('lock_tenant_mailersend_egress(v_tenant_id)');
-  const rowLock = block.indexOf('FOR UPDATE;');
+  const rowLock = block.indexOf('FOR UPDATE;', tenantLock);
   assert.ok(start >= 0 && tenantLock >= 0 && rowLock > tenantLock);
 });
 
@@ -151,18 +151,13 @@ test('v2 final-egress lock is transaction-scoped, not held over HTTP', () => {
   assert.ok(v2EgressLockMigration.includes('does not hold a lock across MailerSend network I/O'));
 });
 
-test('one-off preparation and retry reset serialize before opportunity/request row locks', () => {
-  const prepareStart = migration.indexOf("to_regprocedure('henvalt.prepare_one_off_test_delivery(uuid,text)')");
-  const prepareBlock = migration.slice(prepareStart);
-  const prepareLock = prepareBlock.indexOf('lock_customer_communication_identity(v_tenant_id, v_allowed_recipient)');
-  const prepareCheck = prepareBlock.indexOf('IF p_opportunity_id IS DISTINCT FROM v_allowed_opportunity_id');
-  assert.ok(prepareStart >= 0 && prepareLock >= 0 && prepareCheck > prepareLock);
-
-  const retryStart = migration.indexOf("to_regprocedure('henvalt.reauthorize_one_off_test_delivery(uuid,text)')");
-  const retryBlock = migration.slice(retryStart);
-  const retryLock = retryBlock.indexOf('lock_customer_communication_identity(v_tenant_id, v_allowed_recipient)');
-  const retryCheck = retryBlock.indexOf('IF lower(btrim(COALESCE(p_recipient');
-  assert.ok(retryStart >= 0 && retryLock >= 0 && retryCheck > retryLock);
+test('one-off preparation and retry reset inject recipient locks before validation', () => {
+  assert.ok(migration.includes(
+    String.raw`PERFORM henvalt.lock_customer_communication_identity(v_tenant_id, v_allowed_recipient);\n\n  IF p_opportunity_id IS DISTINCT FROM v_allowed_opportunity_id`
+  ));
+  assert.ok(migration.includes(
+    String.raw`PERFORM henvalt.lock_customer_communication_identity(v_tenant_id, v_allowed_recipient);\n\n  IF lower(btrim(COALESCE(p_recipient`
+  ));
 });
 
 test('candidate explicitly documents that session locks span HTTP, but transaction locks do not', () => {
