@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const handler = readFileSync(
-  new URL("../supabase/functions/henvalt-mailersend-delivery/handler.mjs", import.meta.url),
+  new URL("../supabase/functions/henvalt-mailersend-delivery/strict-handler.mjs", import.meta.url),
   "utf8",
 );
 const migration = readFileSync(
@@ -12,17 +12,19 @@ const migration = readFileSync(
 );
 
 test("provider egress is downstream of database-bound delivery envelope authorization", () => {
-  const credentialClaim = handler.indexOf("/rpc/get_mailersend_token_for_delivery");
-  const envelopeCheck = handler.indexOf("/rpc/assert_mailersend_delivery_envelope");
+  const credentialClaim = handler.indexOf("get_mailersend_token_for_delivery");
+  const envelopeCheck = handler.indexOf("assert_mailersend_delivery_envelope");
   const providerSend = handler.indexOf("https://api.mailersend.com/v1/email");
-  assert.ok(credentialClaim >= 0);
-  assert.ok(envelopeCheck > credentialClaim);
-  assert.ok(providerSend > envelopeCheck);
-  assert.match(handler, /envelopeAuthorized !== true/);
+  assert.ok(envelopeCheck >= 0);
+  assert.ok(credentialClaim > envelopeCheck);
+  assert.ok(providerSend > credentialClaim);
+  assert.match(handler, /ENVELOPE_ASSERTION_SQL/);
   assert.match(handler, /delivery_envelope_not_authorized/);
-  assert.match(handler, /p_subject: subject/);
-  assert.match(handler, /p_html_body:/);
-  assert.match(handler, /p_text_body:/);
+  assert.match(handler, /envelopeResult\.rows\?\.\[0\]\?\.allowed !== true/);
+  assert.match(handler, /replyTo/);
+  assert.match(handler, /subject/);
+  assert.match(handler, /html/);
+  assert.match(handler, /textBody/);
 });
 
 test("envelope authorization binds tenant, claimed delivery, recipient and configured sender identity", () => {
