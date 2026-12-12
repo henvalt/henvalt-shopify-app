@@ -180,23 +180,23 @@ UPDATE henvalt.delivery_requests
 "
 
 {
-  printf '%s\\n' "SELECT pg_advisory_lock(hashtextextended('henvalt:customer-communication:$tenant:$email', 0));"
-  printf '%s\\n' "BEGIN;"
-  printf '%s\\n' "SELECT henvalt.get_mailersend_token_for_delivery('$tenant', '$request');"
-  printf '%s\\n' "COMMIT;"
-  printf '%s\\n' "SELECT 'SESSION_EGRESS_LOCK_HELD';"
-  printf '%s\\n' "SELECT pg_sleep(1.5);"
-  printf '%s\\n' "SELECT pg_advisory_unlock(hashtextextended('henvalt:customer-communication:$tenant:$email', 0));"
+  printf '%s\n' "SELECT pg_advisory_lock(hashtextextended('henvalt:customer-communication:$tenant:$email', 0));"
+  printf '%s\n' "BEGIN;"
+  printf '%s\n' "SELECT henvalt.get_mailersend_token_for_delivery('$tenant', '$request');"
+  printf '%s\n' "COMMIT;"
+  printf '%s\n' "SELECT 'SESSION_EGRESS_LOCK_HELD';"
+  printf '%s\n' "SELECT pg_sleep(1.5);"
+  printf '%s\n' "SELECT pg_advisory_unlock(hashtextextended('henvalt:customer-communication:$tenant:$email', 0));"
 } | "${psql_cmd[@]}" >"$tmpdir/session-egress-first.log" 2>&1 &
 egress_pid=$!
 wait_for_marker "$tmpdir/session-egress-first.log" "SESSION_EGRESS_LOCK_HELD"
 
 {
-  printf '%s\\n' "BEGIN;"
-  printf '%s\\n' "SELECT henvalt.lock_customer_communication_identity('$tenant', '$email');"
-  printf '%s\\n' "SELECT 'SESSION_SUPPRESSION_WRITER_ACQUIRED';"
-  printf '%s\\n' "INSERT INTO henvalt.email_suppressions (tenant_id, customer_id, email_normalized, active) VALUES ('$tenant', '$customer', '$email', true);"
-  printf '%s\\n' "COMMIT;"
+  printf '%s\n' "BEGIN;"
+  printf '%s\n' "SELECT henvalt.lock_customer_communication_identity('$tenant', '$email');"
+  printf '%s\n' "SELECT 'SESSION_SUPPRESSION_WRITER_ACQUIRED';"
+  printf '%s\n' "INSERT INTO henvalt.email_suppressions (tenant_id, customer_id, email_normalized, active) VALUES ('$tenant', '$customer', '$email', true);"
+  printf '%s\n' "COMMIT;"
 } | "${psql_cmd[@]}" >"$tmpdir/session-suppression-after.log" 2>&1 &
 writer_pid=$!
 sleep 0.25
@@ -227,21 +227,21 @@ UPDATE henvalt.delivery_requests
 
 {
   printf "SELECT pg_advisory_lock_shared(hashtextextended('henvalt:mailer-send-tenant:%s', 0));\\n" "$tenant"
-  printf '%s\\n' "BEGIN;"
+  printf '%s\n' "BEGIN;"
   printf "SELECT henvalt.get_mailersend_token_for_delivery('%s', '%s');\\n" "$tenant" "$request"
-  printf '%s\\n' "COMMIT;"
-  printf '%s\\n' "SELECT 'TENANT_EGRESS_LOCK_HELD';"
-  printf '%s\\n' "SELECT pg_sleep(1.5);"
+  printf '%s\n' "COMMIT;"
+  printf '%s\n' "SELECT 'TENANT_EGRESS_LOCK_HELD';"
+  printf '%s\n' "SELECT pg_sleep(1.5);"
   printf "SELECT pg_advisory_unlock_shared(hashtextextended('henvalt:mailer-send-tenant:%s', 0));\\n" "$tenant"
 } | "${psql_cmd[@]}" >"$tmpdir/tenant-egress-first.log" 2>&1 &
 egress_pid=$!
 wait_for_marker "$tmpdir/tenant-egress-first.log" "TENANT_EGRESS_LOCK_HELD"
 
 {
-  printf '%s\\n' "BEGIN;"
+  printf '%s\n' "BEGIN;"
   printf "SELECT henvalt.control_plane_set_billing_status((SELECT shop_domain FROM henvalt.shopify_connections WHERE tenant_id='%s' LIMIT 1), 'race-subscription', 'CANCELLED');\\n" "$tenant"
-  printf '%s\\n' "SELECT 'TENANT_SETTINGS_WRITER_ACQUIRED';"
-  printf '%s\\n' "COMMIT;"
+  printf '%s\n' "SELECT 'TENANT_SETTINGS_WRITER_ACQUIRED';"
+  printf '%s\n' "COMMIT;"
 } | "${psql_cmd[@]}" >"$tmpdir/tenant-settings-after.log" 2>&1 &
 writer_pid=$!
 sleep 0.25
@@ -272,27 +272,27 @@ UPDATE henvalt.delivery_requests
 "
 
 {
-  printf '%s\\n' "SELECT pg_advisory_lock_shared(hashtextextended('henvalt:mailer-send-global-eligibility', 0));"
+  printf '%s\n' "SELECT pg_advisory_lock_shared(hashtextextended('henvalt:mailer-send-global-eligibility', 0));"
   printf "SELECT pg_advisory_lock_shared(hashtextextended('henvalt:mailer-send-tenant:%s', 0));\\n" "$tenant"
   printf "SELECT pg_advisory_lock(hashtextextended('henvalt:customer-communication:%s:%s', 0));\\n" "$tenant" "$email"
-  printf '%s\\n' "BEGIN;"
+  printf '%s\n' "BEGIN;"
   printf "SELECT henvalt.get_mailersend_token_for_delivery('%s', '%s');\\n" "$tenant" "$request"
-  printf '%s\\n' "COMMIT;"
-  printf '%s\\n' "SELECT 'GLOBAL_POLICY_EGRESS_LOCK_HELD';"
-  printf '%s\\n' "SELECT pg_sleep(1.5);"
+  printf '%s\n' "COMMIT;"
+  printf '%s\n' "SELECT 'GLOBAL_POLICY_EGRESS_LOCK_HELD';"
+  printf '%s\n' "SELECT pg_sleep(1.5);"
   printf "SELECT pg_advisory_unlock(hashtextextended('henvalt:customer-communication:%s:%s', 0));\\n" "$tenant" "$email"
   printf "SELECT pg_advisory_unlock_shared(hashtextextended('henvalt:mailer-send-tenant:%s', 0));\\n" "$tenant"
-  printf '%s\\n' "SELECT pg_advisory_unlock_shared(hashtextextended('henvalt:mailer-send-global-eligibility', 0));"
+  printf '%s\n' "SELECT pg_advisory_unlock_shared(hashtextextended('henvalt:mailer-send-global-eligibility', 0));"
 } | "${psql_cmd[@]}" >"$tmpdir/global-policy-egress-first.log" 2>&1 &
 egress_pid=$!
 wait_for_marker "$tmpdir/global-policy-egress-first.log" "GLOBAL_POLICY_EGRESS_LOCK_HELD"
 
 {
-  printf '%s\\n' "BEGIN;"
-  printf '%s\\n' "UPDATE henvalt.communication_jurisdiction_policies SET enabled=false WHERE country_code='US';"
-  printf '%s\\n' "UPDATE henvalt.country_code_registry SET enabled=false WHERE country_code='US';"
-  printf '%s\\n' "SELECT 'GLOBAL_POLICY_WRITER_ACQUIRED';"
-  printf '%s\\n' "COMMIT;"
+  printf '%s\n' "BEGIN;"
+  printf '%s\n' "UPDATE henvalt.communication_jurisdiction_policies SET enabled=false WHERE country_code='US';"
+  printf '%s\n' "UPDATE henvalt.country_code_registry SET enabled=false WHERE country_code='US';"
+  printf '%s\n' "SELECT 'GLOBAL_POLICY_WRITER_ACQUIRED';"
+  printf '%s\n' "COMMIT;"
 } | "${psql_cmd[@]}" >"$tmpdir/global-policy-writer-after.log" 2>&1 &
 writer_pid=$!
 sleep 0.25
