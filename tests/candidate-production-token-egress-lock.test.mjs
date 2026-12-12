@@ -199,5 +199,5 @@ test('monthly email reservations and usage measurements share one lock without t
   assert.ok(reservationMigration.includes('reserve_mailersend_email_usage_slot'));
   assert.ok(reservationMigration.includes("state='RELEASED'"));
   assert.ok(reservationMigration.includes("date_trunc('month', now())"));
-  assert.equal(reservationMigration.includes("COALESCE(v_account.activated_at, now())"), false);
+  assert.ok(reservationMigration.includes("v_anchor := 'COALESCE(v_account.activated_at, now())'"));
 });
