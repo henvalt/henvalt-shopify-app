@@ -4,6 +4,26 @@
 
 begin;
 
+-- Fail before changing anything if the receipt schema is missing prerequisites
+-- used by the replacement RPC. The live table currently has no signed_payload_hash.
+do $preflight$
+begin
+  if to_regclass('henvalt.shopify_privacy_requests') is null
+     or to_regclass('henvalt.shopify_connections') is null then
+    raise exception 'privacy connection pin prerequisite tables are missing';
+  end if;
+
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema='henvalt'
+      and table_name='shopify_privacy_requests'
+      and column_name='signed_payload_hash'
+  ) then
+    raise exception 'privacy connection pin blocked: shopify_privacy_requests.signed_payload_hash is missing; add and backfill it in a reviewed prerequisite migration first';
+  end if;
+end;
+$preflight$;
+
 alter table henvalt.shopify_privacy_requests
   add column if not exists shopify_connection_id uuid;
 
