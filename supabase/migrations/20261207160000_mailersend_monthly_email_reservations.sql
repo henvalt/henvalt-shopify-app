@@ -51,6 +51,19 @@ BEGIN
       USING ERRCODE='22023';
   END IF;
 
+  -- Never reserve capacity for a request outside this tenant or a non-MailerSend
+  -- channel. The caller already owns the recipient/lifecycle lock boundary.
+  PERFORM 1
+    FROM henvalt.delivery_requests dr
+   WHERE dr.id=p_delivery_request_id
+     AND dr.tenant_id=p_tenant_id
+     AND dr.channel='EMAIL'
+     AND lower(COALESCE(dr.provider,''))='mailersend'
+   FOR SHARE;
+  IF NOT FOUND THEN
+    RETURN false;
+  END IF;
+
   -- The billing-account row is a short critical section. It serializes only
   -- slot reservation decisions; the shared advisory tenant lock remains
   -- compatible across concurrent provider handoffs.
