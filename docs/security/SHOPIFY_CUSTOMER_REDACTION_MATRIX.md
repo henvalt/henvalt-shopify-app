@@ -41,10 +41,10 @@ The live staging FK graph shows these behaviors:
 | `provider_events` | delivery request + tenant | SET NULL | Clear recipient email, payload, and processing result for scoped delivery request; do not match by email alone. |
 | `delivery_generation_incidents` | delivery request, intervention, provider event | RESTRICT | Must be explicitly redacted or removed before deleting restricted parents. Details may contain PII. |
 | `delivery_retry_commands` | delivery request + intervention | RESTRICT | Cancel/remove scoped retry commands before deleting parents; prevent a retry from re-sending after erasure. |
-| `delivery_retry_jobs` | delivery request, intervention, background job | RESTRICT | Cancel/remove scoped retry jobs and safely handle the linked background job. |
+| `delivery_retry_jobs` | delivery request, intervention, composite retry-command key, background job | RESTRICT | Cancel/remove scoped retry jobs and safely handle the linked background job. |
 | `email_usage_reservations` | delivery request | CASCADE | Preserve or release according to billing policy; avoid deleting usage evidence accidentally. |
 | `email_usage_measurements` | delivery attempt | RESTRICT | Preserve non-PII usage/cost evidence or explicitly anonymize before deleting an attempt. |
-| `email_usage_reservation_events` | reservation and delivery request | Must inspect all FK actions | Preserve billing evidence only after removing PII-bearing reason/metadata. |
+| `email_usage_reservation_events` | reservation FK (RESTRICT); also has a denormalized delivery request ID | RESTRICT on reservation | Preserve billing evidence only after reviewing/redacting PII-bearing reason and the denormalized request reference. |
 | `session_aliases` | composite tenant + session reference | CASCADE | Delete aliases only for scoped session references. |
 | `order_attributions` | order (CASCADE), opportunity/intervention/recovery (SET NULL) | Mixed | Preserve attribution facts only if they contain no personal data; clear metadata and tracking-related flags if needed. |
 | `revenue_ledger` | order/opportunity/recovery/attribution | SET NULL | Preserve accounting amounts and currency; clear personal metadata and detach customer-linked references. |
@@ -93,3 +93,18 @@ For these records:
 - Candidate migration `20261212000500_lockdown_legacy_tenant_wide_redaction.sql` revokes direct service/API execution of the unsafe legacy customer/shop redactors, including the staging checked wrapper where present.
 - This candidate migration and its privilege test are unexecuted.
 - No customer erasure or shop-redact implementation has been deployed.
+
+
+## Confirmed additional FK details
+
+A follow-up read of the exact constraint definitions confirmed:
+- `delivery_generation_incidents` has three RESTRICT references: delivery request, provider event, and intervention.
+- `delivery_retry_commands` has RESTRICT references to delivery request and intervention.
+- `delivery_retry_jobs` has RESTRICT references to delivery request, the composite retry-command key, and background job.
+- `email_usage_reservations` references delivery requests with CASCADE.
+- `email_usage_measurements` references delivery attempts with RESTRICT.
+- `email_usage_reservation_events` references reservations with RESTRICT; its `delivery_request_id` is present as a column but is not an FK in the inspected schema.
+- `order_attributions` cascades on order deletion but sets opportunity, intervention, and recovery references NULL.
+- `revenue_ledger` sets order, opportunity, recovery, and attribution references NULL; tenant deletion cascades.
+
+This means delivery retry/incident and email usage tables must be included in the exact deletion/anonymization transaction plan, not treated as harmless child rows.
