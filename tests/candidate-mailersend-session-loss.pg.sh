@@ -5,8 +5,10 @@ set -euo pipefail
 psql_cmd=(psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -At)
 tmpdir="$(mktemp -d)"
 egress_pid=""
+provider_pid=""
 cleanup() {
   [[ -n "$egress_pid" ]] && kill "$egress_pid" 2>/dev/null || true
+  [[ -n "$provider_pid" ]] && kill "$provider_pid" 2>/dev/null || true
   rm -rf "$tmpdir"
 }
 trap cleanup EXIT
@@ -19,8 +21,7 @@ trap cleanup EXIT
     SELECT pg_backend_pid();
     SELECT pg_advisory_lock(918273, 645321);
     SELECT 'PROVIDER_STUB_PENDING';
-    SELECT pg_sleep(4);
-    SELECT 'PROVIDER_STUB_RESOLVED';
+    SELECT pg_sleep(30);
   "
 } >"$tmpdir/provider-stub.log" 2>&1 &
 egress_pid=$!
@@ -37,6 +38,9 @@ wait_for_marker() {
 }
 
 wait_for_marker "$tmpdir/provider-stub.log" "PROVIDER_STUB_PENDING"
+# Independent provider stub: this process is not tied to the PostgreSQL backend.
+(sleep 4; printf '%s\\n' "PROVIDER_STUB_RESOLVED" >"$tmpdir/provider-resolved.log") &
+provider_pid=$!
 backend_pid="$(head -n 1 "$tmpdir/provider-stub.log" | tr -d '[:space:]')"
 if [[ ! "$backend_pid" =~ ^[0-9]+$ ]]; then
   echo "Could not resolve the PostgreSQL backend PID" >&2
@@ -51,7 +55,7 @@ if [[ "$terminated" != "t" ]]; then
 fi
 
 # The independent provider stub must still be pending when the lock is gone.
-if grep -q "PROVIDER_STUB_RESOLVED" "$tmpdir/provider-stub.log"; then
+if [[ -f "$tmpdir/provider-resolved.log" ]]; then
   echo "Provider stub resolved before the disconnect assertion" >&2
   exit 1
 fi
@@ -66,7 +70,7 @@ fi
 " >"$tmpdir/revocation.log" 2>&1
 
 grep -q "REVOCATION_WRITER_ACQUIRED" "$tmpdir/revocation.log"
-if grep -q "PROVIDER_STUB_RESOLVED" "$tmpdir/provider-stub.log"; then
+if [[ -f "$tmpdir/provider-resolved.log" ]]; then
   echo "Expected revocation to acquire before provider stub resolution" >&2
   exit 1
 fi
@@ -80,5 +84,7 @@ if [[ "$egress_status" -eq 0 ]]; then
   echo "Expected the client attached to the terminated PostgreSQL backend to fail" >&2
   exit 1
 fi
-grep -q "PROVIDER_STUB_PENDING" "$tmpdir/provider-stub.log"
+wait "$provider_pid"
+provider_pid=""
+grep -q "PROVIDER_STUB_RESOLVED" "$tmpdir/provider-resolved.log"
 echo "PASS: PostgreSQL session loss releases the advisory lock while provider work remains pending; revocation can acquire first."
