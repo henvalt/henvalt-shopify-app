@@ -47,6 +47,20 @@ The practical database-only contract should be an explicit **linearized send-sta
 
 This is a defensible ordering contract only if the complete set of relevant writers is proven to use the exact same lock key and lock order. The current v2 egress function must be inspected/updated to take that recipient lock itself; relying on the earlier token claim lock is insufficient because that lock is transaction-scoped and has already been released.
 
+## Follow-up billing entitlement review (2026-12-12)
+
+The production pre-send billing trigger only runs on the `PENDING -> UNKNOWN` transition. The deployed legacy token RPC runs later, while the request is already `UNKNOWN`; it previously did not recheck the billing account. A billing cancellation could therefore commit after initial authorization but before final token release, and the legacy token RPC could still return a provider token.
+
+The candidate migration now:
+- Adds `assert_mailersend_delivery_entitlement(uuid)`, checking current account status (ACTIVE, or explicit PENDING test mode), the active 30-day recovered-fee cap, and the monthly email measurement ceiling.
+- Calls that helper in the final token RPC before its delivery claim.
+- Acquires shared global and tenant transaction locks before the recipient lock inside the token RPC, matching the strict Edge handler's lock order.
+- Makes `measure_billing_entry(uuid,numeric)` acquire the tenant eligibility lock before taking the revenue-ledger row lock and writing a billing measurement.
+
+A current-state test fixture now checks cancelled billing, recovered-fee cap, and monthly email ceiling denials. These tests are source only until the PostgreSQL 17 fixture completes successfully.
+
+**Remaining billing-cap limitation:** the monthly email check reads committed usage measurements but does not reserve capacity for an in-flight send. Concurrent sends to different recipients can both observe the same remaining slot while holding compatible shared tenant locks, before their post-send usage measurements are recorded. An atomic per-send usage reservation (or a verified result-recording handoff that records usage before releasing the tenant lock) is still required before the monthly cap is concurrency-safe. Do not treat the helper as proof that concurrent sends cannot exceed the cap.
+
 ## Follow-up lock-order audit (2026-12-12)
 
 A static lock-order review found that the candidate order-projection writer originally acquired the recipient key before the tenant eligibility key. The strict sender acquires tenant before recipient, so those two paths could deadlock. The candidate migration now acquires tenant first, then both old/new recipient keys in deterministic email order. A Node contract assertion covers this ordering.
