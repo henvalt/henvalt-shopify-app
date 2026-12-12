@@ -6,7 +6,7 @@ Status: read-only schema inventory and engineering plan. This document is not an
 
 A Shopify `customers/redact` request must be scoped to the verified `shopify_connection_id` pinned on the privacy receipt. Tenant ID, email, payload JSON, or customer ID alone are not sufficient to authorize a cross-table update.
 
-The active lease-backed customer wrapper currently returns `REVIEW_REQUIRED`. Keep it fail-closed until the candidate transaction and populated two-store tests are complete.
+The candidate privacy queue now explicitly finalizes both `customers/redact` and `shop/redact` as `REVIEW_REQUIRED` without calling any redaction function. Keep both topics fail-closed until connection-scoped erasure transactions and populated two-store tests are complete.
 
 ## Direct connection-owned roots
 
@@ -89,7 +89,7 @@ For these records:
 
 ## Current state
 
-- The existing lease-backed customer-redaction wrapper remains fail-closed.
+- Candidate migration `20261212000200_privacy_export_fail_closed.sql` now makes the queue finalize customer and shop erasure as `REVIEW_REQUIRED` directly; it does not call the legacy tenant-wide redactors or assume an unverified checked-wrapper function exists.
 - Candidate migration `20261212000500_lockdown_legacy_tenant_wide_redaction.sql` revokes direct service/API execution of the unsafe legacy customer/shop redactors, including the staging checked wrapper where present.
 - This candidate migration and its privilege test are unexecuted.
 - No customer erasure or shop-redact implementation has been deployed.
