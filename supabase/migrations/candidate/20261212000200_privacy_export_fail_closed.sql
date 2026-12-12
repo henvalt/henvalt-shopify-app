@@ -120,44 +120,25 @@ begin
         v_review_required := v_review_required + 1;
 
       elsif v_claim.topic = 'customers/redact' then
-        v_result := henvalt.redact_shopify_customer_data_checked_with_lease(
-          v_claim.id, v_claim.lease_token
-        );
-        v_matched := v_result->>'matched' = 'true';
+        -- Customer erasure is deliberately held for manual review until the
+        -- connection-scoped redaction transaction and its two-store tests exist.
+        -- Never call the legacy tenant-wide SECURITY DEFINER redactor here.
         v_finished := henvalt.finish_shopify_privacy_request(
-          v_claim.id, v_claim.lease_token,
-          case when v_matched then 'COMPLETED' else 'REVIEW_REQUIRED' end,
-          case when v_matched then null
-            else coalesce(v_result->>'reason', 'customer_record_not_found') end
+          v_claim.id, v_claim.lease_token, 'REVIEW_REQUIRED',
+          'connection_scoped_customer_redaction_not_implemented'
         );
-        if not v_finished then raise exception 'customer redaction lease lost'; end if;
-        if v_matched then
-          v_completed := v_completed + 1;
-        else
-          v_review_required := v_review_required + 1;
-        end if;
+        if not v_finished then raise exception 'customer redaction review lease lost'; end if;
+        v_review_required := v_review_required + 1;
 
       elsif v_claim.topic = 'shop/redact' then
-        v_result := henvalt.redact_shopify_shop_data_with_lease(
-          v_claim.id, v_claim.lease_token
+        -- A single Shopify shop removal must not delete a shared HENVALT tenant.
+        -- Hold this request until connection-scoped teardown is implemented.
+        v_finished := henvalt.finish_shopify_privacy_request(
+          v_claim.id, v_claim.lease_token, 'REVIEW_REQUIRED',
+          'connection_scoped_shop_redaction_not_implemented'
         );
-        if coalesce((v_result->>'completed')::boolean, false) then
-          select r.status into v_status
-          from henvalt.shopify_privacy_requests r where r.id=v_claim.id;
-          if v_status is distinct from 'COMPLETED' then
-            raise exception 'shop redaction completion was not durably recorded';
-          end if;
-          v_completed := v_completed + 1;
-        elsif coalesce((v_result->>'review_required')::boolean, false) then
-          v_finished := henvalt.finish_shopify_privacy_request(
-            v_claim.id, v_claim.lease_token, 'REVIEW_REQUIRED',
-            coalesce(nullif(v_result->>'reason', ''), 'shop_redaction_requires_manual_review')
-          );
-          if not v_finished then raise exception 'shop redaction review lease lost'; end if;
-          v_review_required := v_review_required + 1;
-        else
-          raise exception 'shop redaction returned neither completion nor review disposition';
-        end if;
+        if not v_finished then raise exception 'shop redaction review lease lost'; end if;
+        v_review_required := v_review_required + 1;
 
       else
         v_finished := henvalt.finish_shopify_privacy_request(
