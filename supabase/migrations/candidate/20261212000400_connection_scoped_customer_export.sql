@@ -5,6 +5,30 @@
 
 begin;
 
+-- This exporter assumes exact-store lineage columns on every source table.
+-- The current production schema does not contain these columns. Refuse to
+-- install a function that would only fail later when a privacy request runs.
+do $preflight$
+declare
+  v_table text;
+begin
+  foreach v_table in array array[
+    'customers','checkouts','orders','sessions','opportunities',
+    'recovery_sequences','recovery_interventions','delivery_requests',
+    'delivery_attempts','canonical_events','webhook_events'
+  ] loop
+    if not exists (
+      select 1 from information_schema.columns
+      where table_schema='henvalt'
+        and table_name=v_table
+        and column_name='shopify_connection_id'
+    ) then
+      raise exception 'connection-scoped customer export blocked: henvalt.% lacks shopify_connection_id; implement and backfill verified store lineage first', v_table;
+    end if;
+  end loop;
+end;
+$preflight$;
+
 create or replace function henvalt.export_shopify_customer_data_scoped(
   p_tenant_id uuid,
   p_shopify_connection_id uuid,
