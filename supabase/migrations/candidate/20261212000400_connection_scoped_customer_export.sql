@@ -12,6 +12,12 @@ do $preflight$
 declare
   v_table text;
 begin
+  if to_regclass('henvalt.delivery_generation_incidents') is null
+     or to_regclass('henvalt.delivery_retry_commands') is null
+     or to_regclass('henvalt.delivery_retry_jobs') is null then
+    raise exception 'connection-scoped customer export blocked: delivery incident/retry dependency tables are missing from this database';
+  end if;
+
   foreach v_table in array array[
     'customers','checkouts','orders','sessions','opportunities',
     'recovery_sequences','recovery_interventions','delivery_requests',
