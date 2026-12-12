@@ -242,14 +242,14 @@ values ('14141414-1414-4414-8414-141414141414',
         '11111111-1111-4111-8111-111111111111',
         '13131313-1313-4313-8313-131313131313',
         '{"last_event_id":"12121212-1212-4212-8212-121212121212"}');
-do $
+do $lineage$
 begin
   if (select shopify_connection_id from henvalt.orders
       where id='14141414-1414-4414-8414-141414141414')
      is distinct from 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid then
     raise exception 'FAIL: matching event/customer lineage did not propagate';
   end if;
-end $;
+end $lineage$;
 
 insert into henvalt.canonical_events(id,tenant_id,source,shopify_connection_id)
 values ('15151515-1515-4515-8515-151515151515',
@@ -259,7 +259,7 @@ insert into henvalt.customers(id,tenant_id,shopify_connection_id)
 values ('16161616-1616-4616-8616-161616161616',
         '11111111-1111-4111-8111-111111111111',
         'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
-do $
+do $lineage$
 begin
   begin
     insert into henvalt.orders(id,tenant_id,customer_id,metadata)
