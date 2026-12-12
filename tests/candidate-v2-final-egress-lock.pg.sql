@@ -11,16 +11,11 @@ ALTER TABLE henvalt.delivery_requests
   ADD COLUMN IF NOT EXISTS provider_claim_expires_at timestamptz,
   ADD COLUMN IF NOT EXISTS provider_claim_token_hash text;
 
-CREATE TABLE henvalt.delivery_attempts (
-  id uuid PRIMARY KEY,
-  tenant_id uuid NOT NULL,
-  delivery_request_id uuid NOT NULL,
-  claim_token_hash text,
-  fence_epoch bigint,
-  lease_expires_at timestamptz,
-  egress_started_at timestamptz,
-  state text
-);
+ALTER TABLE henvalt.delivery_attempts
+  ADD COLUMN IF NOT EXISTS claim_token_hash text,
+  ADD COLUMN IF NOT EXISTS fence_epoch bigint,
+  ADD COLUMN IF NOT EXISTS lease_expires_at timestamptz,
+  ADD COLUMN IF NOT EXISTS egress_started_at timestamptz;
 
 CREATE TABLE henvalt.delivery_attempt_events (
   tenant_id uuid,
