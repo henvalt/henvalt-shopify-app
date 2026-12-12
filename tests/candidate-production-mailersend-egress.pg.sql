@@ -49,6 +49,8 @@ CREATE TABLE henvalt.billing_measurements (
   created_at timestamptz NOT NULL DEFAULT now(),
   status text NOT NULL
 );
+INSERT INTO henvalt.tenants(id,status,settings)
+VALUES('00000000-0000-0000-0000-000000000001','ACTIVE','{}'::jsonb);
 INSERT INTO henvalt.billing_accounts(tenant_id,status)
 VALUES('00000000-0000-0000-0000-000000000001','ACTIVE');
 CREATE TABLE henvalt.email_usage_measurements (
