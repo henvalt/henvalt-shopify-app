@@ -9,6 +9,7 @@ CREATE SCHEMA extensions;
 CREATE TYPE henvalt.opportunity_status AS ENUM ('DETECTED','ELIGIBLE','INELIGIBLE','SUPPRESSED','EXPIRED','CLOSED');
 CREATE TYPE henvalt.event_class AS ENUM ('ABANDONMENT','BROWSE','CHECKOUT','ORDER','PAYMENT');
 CREATE TYPE henvalt.intervention_status AS ENUM ('SCHEDULED','READY','SENDING','SENT','DELIVERED','SKIPPED','FAILED');
+CREATE TYPE henvalt.delivery_state AS ENUM ('PENDING','ACCEPTED','DELIVERED','FAILED','REJECTED','UNKNOWN');
 CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
 CREATE OR REPLACE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT 'service_role'::text $$;
 
@@ -164,6 +165,21 @@ CREATE TABLE henvalt.delivery_requests (
   provider text,
   generation_number integer,
   provider_egress_started_at timestamptz
+);
+CREATE TABLE henvalt.delivery_attempts (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL,
+  delivery_request_id uuid NOT NULL,
+  attempt_number integer NOT NULL,
+  provider text,
+  provider_message_id text,
+  provider_status_code integer,
+  state henvalt.delivery_state,
+  error_class text,
+  retryable boolean,
+  provider_response jsonb,
+  attempted_at timestamptz DEFAULT now(),
+  UNIQUE (delivery_request_id, attempt_number)
 );
 CREATE TABLE henvalt.unsubscribe_tokens (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -729,6 +745,40 @@ BEGIN
     RAISE EXCEPTION 'Ledger entry not found';
   END IF;
   RETURN NULL;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION henvalt.record_delivery_result(
+  p_delivery_request_id uuid, p_provider text, p_provider_message_id text,
+  p_provider_status_code integer, p_state henvalt.delivery_state,
+  p_error_class text, p_retryable boolean, p_provider_response jsonb
+)
+RETURNS uuid
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $function$
+DECLARE
+  v_tenant_id uuid;
+  v_attempt_number integer;
+  v_attempt_id uuid;
+BEGIN
+  SELECT tenant_id INTO v_tenant_id
+    FROM henvalt.delivery_requests
+   WHERE id=p_delivery_request_id
+   FOR UPDATE;
+  SELECT COALESCE(MAX(attempt_number),0)+1 INTO v_attempt_number
+    FROM henvalt.delivery_attempts
+   WHERE delivery_request_id=p_delivery_request_id;
+  INSERT INTO henvalt.delivery_attempts(
+    id,tenant_id,delivery_request_id,attempt_number,provider,
+    provider_message_id,provider_status_code,state,error_class,
+    retryable,provider_response,attempted_at
+  ) VALUES (
+    gen_random_uuid(),v_tenant_id,p_delivery_request_id,v_attempt_number,
+    p_provider,p_provider_message_id,p_provider_status_code,p_state,
+    p_error_class,p_retryable,COALESCE(p_provider_response,'{}'::jsonb),now()
+  ) RETURNING id INTO v_attempt_id;
+  RETURN v_attempt_id;
 END;
 $function$;
 
