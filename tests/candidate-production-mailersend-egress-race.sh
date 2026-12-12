@@ -213,6 +213,9 @@ grep -q "SESSION_SUPPRESSION_WRITER_ACQUIRED" "$tmpdir/session-suppression-after
 
 echo "PASS: production token claim and strict session-level egress lock serialize suppression through provider handoff."
 
+# No provider request was made in this simulation; release the test-only slot.
+"${psql_cmd[@]}" -c "UPDATE henvalt.mailersend_email_usage_reservations SET state='RELEASED', updated_at=now() WHERE tenant_id='$tenant' AND delivery_request_id='$request' AND state='RESERVED';"
+
 # 6. Direct service-role billing writes are preserved, but the BEFORE trigger
 # takes the exclusive tenant key. The sender holds a shared session lock across
 # the committed claim and provider handoff, so the write must wait.
@@ -257,6 +260,9 @@ writer_pid=""
 grep -q "TENANT_SETTINGS_WRITER_ACQUIRED" "$tmpdir/tenant-settings-after.log"
 
 echo "PASS: direct billing-table writes serialize against the in-flight provider handoff."
+
+# No provider request was made in this simulation; release the test-only slot.
+"${psql_cmd[@]}" -c "UPDATE henvalt.mailersend_email_usage_reservations SET state='RELEASED', updated_at=now() WHERE tenant_id='$tenant' AND delivery_request_id='$request' AND state='RESERVED';"
 
 
 # 7. Jurisdiction policies are global, not tenant-scoped. The BEFORE trigger
