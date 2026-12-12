@@ -3,6 +3,34 @@
 -- after reviewing the complete candidate chain. Do not deploy independently.
 begin;
 
+-- The candidate worker is not self-contained. Abort before replacing any
+-- function unless its lease columns and queue primitives already exist.
+do $preflight$
+begin
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema='henvalt' and table_name='shopify_privacy_requests'
+      and column_name='lease_token'
+  ) or not exists (
+    select 1 from information_schema.columns
+    where table_schema='henvalt' and table_name='shopify_privacy_requests'
+      and column_name='lease_expires_at'
+  ) then
+    raise exception 'privacy fail-closed worker blocked: lease_token / lease_expires_at columns are missing';
+  end if;
+
+  if not exists (
+    select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+    where n.nspname='henvalt' and p.proname='claim_shopify_privacy_request'
+  ) or not exists (
+    select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+    where n.nspname='henvalt' and p.proname='finish_shopify_privacy_request'
+  ) then
+    raise exception 'privacy fail-closed worker blocked: claim/finish queue functions are missing';
+  end if;
+end;
+$preflight$;
+
 -- Stop the current tenant-wide export from being materialized into a single
 -- store's privacy receipt. Keep the lease check and explicitly request review.
 create or replace function henvalt.export_shopify_customer_data_with_lease(
