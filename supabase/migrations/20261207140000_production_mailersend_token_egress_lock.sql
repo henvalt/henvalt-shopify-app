@@ -229,6 +229,81 @@ BEFORE INSERT OR UPDATE OR DELETE ON henvalt.country_code_registry
 FOR EACH ROW
 EXECUTE FUNCTION henvalt.guard_communication_jurisdiction_policy_egress();
 
+-- Recheck billing entitlement at the final credential-release boundary.
+-- The earlier PENDING -> UNKNOWN trigger is not sufficient: billing can be
+-- cancelled after authorization while a delivery request remains UNKNOWN.
+CREATE OR REPLACE FUNCTION henvalt.assert_mailersend_delivery_entitlement(
+  p_tenant_id uuid
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, henvalt, pg_temp
+AS $function$
+DECLARE
+  v_account henvalt.billing_accounts%ROWTYPE;
+  v_cycle_start timestamptz;
+  v_measured_fee numeric(18,2) := 0;
+  v_email_count integer := 0;
+BEGIN
+  IF p_tenant_id IS NULL THEN
+    RAISE EXCEPTION 'MAILERSEND_BILLING_TENANT_REQUIRED'
+      USING ERRCODE = '22023';
+  END IF;
+
+  SELECT *
+    INTO v_account
+    FROM henvalt.billing_accounts
+   WHERE tenant_id = p_tenant_id;
+
+  IF NOT FOUND OR NOT (
+    v_account.status = 'ACTIVE'
+    OR (v_account.status = 'PENDING' AND v_account.test_mode IS TRUE)
+  ) THEN
+    RAISE EXCEPTION 'HENVALT billing entitlement is not active; delivery denied'
+      USING ERRCODE = '42501';
+  END IF;
+
+  v_cycle_start := COALESCE(v_account.activated_at, now())
+    + floor(greatest(
+        0,
+        extract(epoch FROM (
+          now() - COALESCE(v_account.activated_at, now())
+        )) / 2592000
+      )) * interval '30 days';
+
+  SELECT COALESCE(sum(bm.henvalt_fee), 0)
+    INTO v_measured_fee
+    FROM henvalt.billing_measurements bm
+   WHERE bm.tenant_id = p_tenant_id
+     AND bm.currency = v_account.currency
+     AND bm.created_at >= v_cycle_start
+     AND bm.created_at < v_cycle_start + interval '30 days'
+     AND bm.status IN ('MEASURED', 'BILLED');
+
+  IF v_measured_fee >= v_account.usage_cap_amount THEN
+    RAISE EXCEPTION 'HENVALT usage cap reached; delivery denied until the next billing interval'
+      USING ERRCODE = '42501';
+  END IF;
+
+  SELECT count(*)::integer
+    INTO v_email_count
+    FROM henvalt.email_usage_measurements eum
+   WHERE eum.tenant_id = p_tenant_id
+     AND eum.created_at >= v_cycle_start
+     AND eum.created_at < v_cycle_start + interval '30 days';
+
+  IF v_email_count >= v_account.monthly_email_limit THEN
+    RAISE EXCEPTION 'HENVALT email usage limit reached; delivery denied until the next billing interval'
+      USING ERRCODE = '42501';
+  END IF;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION henvalt.assert_mailersend_delivery_entitlement(uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION henvalt.assert_mailersend_delivery_entitlement(uuid) FROM anon, authenticated;
+GRANT EXECUTE ON FUNCTION henvalt.assert_mailersend_delivery_entitlement(uuid) TO service_role;
+
 DO $patch$
 DECLARE
   v_oid regprocedure;
@@ -336,7 +411,15 @@ BEGIN
   v_patched := replace(
     v_definition,
     '  UPDATE henvalt.delivery_requests dr',
-    $anchor$  SELECT lower(btrim(dr.recipient_reference)), dr.opportunity_id
+    $anchor$  -- Lock order matches the strict Edge handoff: global -> tenant -> recipient.
+  PERFORM pg_advisory_xact_lock_shared(
+    hashtextextended('henvalt:mailer-send-global-eligibility', 0)
+  );
+  PERFORM pg_advisory_xact_lock_shared(
+    hashtextextended('henvalt:mailer-send-tenant:' || p_tenant_id::text, 0)
+  );
+
+  SELECT lower(btrim(dr.recipient_reference)), dr.opportunity_id
     INTO v_recipient_email, v_opportunity_id
     FROM henvalt.delivery_requests dr
    WHERE dr.id = p_delivery_request_id
@@ -365,6 +448,10 @@ BEGIN
   IF v_customer_id IS NULL THEN
     RAISE EXCEPTION 'DELIVERY_CUSTOMER_NOT_FOUND' USING ERRCODE = '42501';
   END IF;
+
+  -- Revalidate the current billing status and both usage ceilings. The tenant
+  -- xact lock above serializes this read against billing/usage writers.
+  PERFORM henvalt.assert_mailersend_delivery_entitlement(p_tenant_id);
 
   UPDATE henvalt.delivery_requests dr$anchor$
   );
