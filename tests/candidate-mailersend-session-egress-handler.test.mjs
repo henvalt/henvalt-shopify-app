@@ -13,6 +13,7 @@ const payload = {
   from_email: 'recovery@example.test',
   from_name: 'HENVALT',
   subject: 'Recovery test',
+  html_body: '<p>Synthetic body</p>',
   text_body: 'Synthetic body',
 };
 
@@ -32,6 +33,9 @@ function createDb({ token = 'x'.repeat(40), sender = payload.from_email } = {}) 
       if (normalized.includes('pg_advisory_unlock_shared(') || normalized.includes('pg_advisory_unlock(')) return { rows: [{ unlocked: true }] };
       if (normalized === 'BEGIN' || normalized === 'COMMIT' || normalized === 'ROLLBACK') {
         return { rows: [] };
+      }
+      if (normalized.includes('assert_mailersend_delivery_envelope')) {
+        return { rows: [{ allowed: true }] };
       }
       if (normalized.includes('get_mailersend_token_for_delivery')) {
         return { rows: [{ provider_token: token }] };
@@ -89,6 +93,59 @@ test('holds the session advisory lock across committed claim and provider HTTP h
   assert.ok(kinds.indexOf('recipient-unlock') < kinds.indexOf('tenant-unlock'));
   assert.ok(kinds.indexOf('tenant-unlock') < kinds.indexOf('policy-unlock'));
   assert.equal(kinds.at(-1), 'release');
+});
+
+test('database envelope assertion validates caller message fields before releasing the token', async () => {
+  const { db, events } = createDb();
+  let providerCalls = 0;
+  const handler = createStrictDeliveryHandler({
+    serviceRoleKey: 'service-secret',
+    acquireDbSession: async () => db,
+    fetchImpl: async (_url, init) => {
+      providerCalls++;
+      const message = JSON.parse(init.body);
+      assert.equal(message.subject, payload.subject);
+      assert.equal(message.html, payload.html_body);
+      assert.equal(message.text, payload.text_body);
+      return new Response('{}', { status: 202 });
+    },
+  });
+
+  const response = await handler(request());
+  assert.equal(response.status, 202);
+  const assertionIndex = events.findIndex((event) => event.kind === 'sql' && event.query.includes('assert_mailersend_delivery_envelope'));
+  const tokenIndex = events.findIndex((event) => event.kind === 'sql' && event.query.includes('get_mailersend_token_for_delivery'));
+  const providerIndex = events.findIndex((event) => event.kind === 'provider');
+  assert.ok(assertionIndex >= 0 && tokenIndex > assertionIndex);
+  assert.equal(providerCalls, 1);
+});
+
+test('denies a caller-controlled subject or body before token release and provider egress', async () => {
+  for (const field of ['subject', 'html_body', 'text_body', 'from_name', 'reply_to']) {
+    const { db, events } = createDb();
+    const originalQueryObject = db.queryObject.bind(db);
+    db.queryObject = async (query, args = []) => {
+      if (query.includes('assert_mailersend_delivery_envelope')) {
+        events.push({ kind: 'sql', query: query.replace(/\\s+/g, ' ').trim(), args });
+        return { rows: [{ allowed: false }] };
+      }
+      return originalQueryObject(query, args);
+    };
+    let providerCalls = 0;
+    const handler = createStrictDeliveryHandler({
+      serviceRoleKey: 'service-secret',
+      acquireDbSession: async () => db,
+      fetchImpl: async () => { providerCalls++; return new Response('{}', { status: 202 }); },
+    });
+    const response = await handler(request({ ...payload, [field]: 'attacker-controlled-value' }));
+    assert.equal(response.status, 409, field);
+    assert.equal((await response.json()).error, 'delivery_envelope_not_authorized');
+    assert.equal(providerCalls, 0, field);
+    const assertionIndex = events.findIndex((event) => event.kind === 'sql' && event.query.includes('assert_mailersend_delivery_envelope'));
+    const tokenIndex = events.findIndex((event) => event.kind === 'sql' && event.query.includes('get_mailersend_token_for_delivery'));
+    assert.ok(assertionIndex >= 0, field);
+    assert.equal(tokenIndex, -1, field);
+  }
 });
 
 test('rejects a payload sender that differs from the active tenant identity before token claim', async () => {
