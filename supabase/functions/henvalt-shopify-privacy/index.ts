@@ -67,6 +67,12 @@ async function rpc(name: string, body: Json): Promise<Response> {
 }
 
 function asId(value: unknown): string | null {
+  if (typeof value === "number" && (!Number.isSafeInteger(value) || value < 0)) {
+    // Shopify IDs can exceed JavaScript's exact integer range. Never stringify
+    // a rounded numeric ID and accidentally pin a privacy receipt to the wrong
+    // customer or shop; the caller will fail closed or require manual review.
+    return null;
+  }
   if (typeof value === "string" || typeof value === "number") {
     const result = String(value).trim();
     return result.length > 0 && result.length <= 128 ? result : null;
