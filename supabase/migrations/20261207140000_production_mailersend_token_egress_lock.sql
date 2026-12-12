@@ -233,7 +233,7 @@ EXECUTE FUNCTION henvalt.guard_communication_jurisdiction_policy_egress();
 -- recipients from consuming the same remaining monthly email slot.
 CREATE TABLE IF NOT EXISTS henvalt.mailersend_email_usage_reservations (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  tenant_id uuid NOT NULL,
+  tenant_id uuid NOT NULL REFERENCES henvalt.tenants(id) ON DELETE CASCADE,
   delivery_request_id uuid NOT NULL,
   reserved_at timestamptz NOT NULL DEFAULT now(),
   state text NOT NULL DEFAULT 'RESERVED'
