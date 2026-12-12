@@ -13,7 +13,7 @@ BEGIN;
 
 CREATE TABLE henvalt.mailersend_email_usage_reservations (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  tenant_id uuid NOT NULL REFERENCES henvalt.tenants(id) ON DELETE CASCADE,
+  tenant_id uuid NOT NULL,
   delivery_request_id uuid NOT NULL REFERENCES henvalt.delivery_requests(id) ON DELETE CASCADE,
   cycle_start timestamptz NOT NULL,
   status text NOT NULL DEFAULT 'RESERVED'
