@@ -222,6 +222,11 @@ begin
   end if;
 end $$;
 
+-- Reactivate this fixture connection after the deactivation-specific assertions.
+-- The lineage tests below need two active stores in the same tenant.
+update henvalt.shopify_connections set active=true
+ where id='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
 -- Exercise the cross-parent case that the shared parent variable previously
 -- missed: event and customer must resolve to the same Shopify connection.
 insert into henvalt.canonical_events(id,tenant_id,source,shopify_connection_id)
