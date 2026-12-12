@@ -26,8 +26,8 @@ export default {
     const webhookId = (request.headers.get("x-shopify-webhook-id") || "").trim();
 
     if (
-      !/^[a-z0-9][a-z0-9-]*\\.myshopify\\.com$/.test(shop) ||
-      !/^[a-z0-9_]+\\/[a-z0-9_]+$/.test(topic) ||
+      !/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(shop) ||
+      !/^[a-z0-9_]+\/[a-z0-9_]+$/.test(topic) ||
       !hmac ||
       !webhookId
     ) {
