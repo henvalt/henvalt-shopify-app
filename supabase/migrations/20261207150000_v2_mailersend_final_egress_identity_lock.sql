@@ -1,8 +1,9 @@
 -- Candidate-only v2 final egress serialization.
--- Acquire the same tenant + normalized recipient transaction lock used by
--- consent, suppression, unsubscribe and privacy writers BEFORE parent/request
--- row locks. The recipient_reference is the address targeted by this delivery;
--- customer email mutation writers lock both old and new addresses.
+-- Acquire shared global eligibility + tenant transaction locks, then the
+-- same normalized recipient transaction lock used by consent, suppression,
+-- unsubscribe and privacy writers BEFORE parent/request row locks. The
+-- recipient_reference is the address targeted by this delivery; customer email
+-- mutation writers lock both old and new addresses.
 --
 -- This creates a linearized database authorization boundary only. The xact
 -- lock is released when this RPC commits, before the Edge Function's HTTP POST.
@@ -20,8 +21,18 @@ DECLARE
   v_definition text;
   v_patched text;
   v_anchor text := $anchor$  IF p_retry_job_id IS NOT NULL OR p_retry_worker_id IS NOT NULL OR p_generation_number IS NOT NULL THEN$anchor$;
-  v_insert text := $insert$  -- Acquire the recipient key before retry lease renewal,
-  -- which takes intervention -> request -> job row locks.
+  v_insert text := $insert$  -- Match the strict sender's global -> tenant -> recipient lock order.
+  -- These shared transaction locks serialize this authorization boundary with
+  -- global jurisdiction and tenant-wide eligibility writers.
+  PERFORM pg_advisory_xact_lock_shared(
+    hashtextextended('henvalt:mailer-send-global-eligibility', 0)
+  );
+  PERFORM pg_advisory_xact_lock_shared(
+    hashtextextended('henvalt:mailer-send-tenant:' || p_tenant_id::text, 0)
+  );
+
+  -- Acquire the recipient key before retry lease renewal, which takes
+  -- intervention -> request -> job row locks.
   PERFORM henvalt.lock_customer_communication_identity(
     p_tenant_id,
     (SELECT dr.recipient_reference
