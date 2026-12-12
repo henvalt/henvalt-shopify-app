@@ -132,6 +132,14 @@ $function$;
 REVOKE ALL ON FUNCTION henvalt.guard_tenant_mailersend_egress()
   FROM PUBLIC, anon, authenticated;
 
+-- Attempt usage is written by the SECURITY DEFINER record_delivery_result RPC,
+-- whose patched body acquires the tenant eligibility + reservation locks before
+-- inserting an attempt. Do not allow service_role or API roles to bypass that
+-- serialization with direct delivery_attempts DML.
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER
+  ON TABLE henvalt.delivery_attempts
+  FROM PUBLIC, anon, authenticated, service_role;
+
 DO $patch$
 DECLARE
   v_oid regprocedure;
