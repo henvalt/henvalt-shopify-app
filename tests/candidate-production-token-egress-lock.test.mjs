@@ -116,6 +116,17 @@ test('all identified order, suppression, eligibility and tenant control writers 
   assert.ok(migration.includes("lock_tenant_mailersend_egress"));
 });
 
+
+test('order projection acquires tenant eligibility lock before recipient locks', () => {
+  const start = migration.indexOf("to_regprocedure('henvalt.project_order_from_event(uuid)')");
+  const end = migration.indexOf('-- Paid/confirmed order attribution', start);
+  const block = migration.slice(start, end);
+  const tenantLock = block.indexOf('lock_tenant_mailersend_egress(v_tenant_id)');
+  const recipientLock = block.indexOf('lock_customer_communication_identity_pair(v_tenant_id, v_email, v_existing_email)');
+  assert.ok(start >= 0 && tenantLock >= 0 && recipientLock > tenantLock,
+    'order projection must follow sender lock order: tenant before recipient');
+});
+
 test('billing and alias direct DML is revoked while email-usage and global writers are locked', () => {
   assert.ok(migration.includes('REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER'));
   assert.ok(migration.includes('henvalt.billing_accounts'));
