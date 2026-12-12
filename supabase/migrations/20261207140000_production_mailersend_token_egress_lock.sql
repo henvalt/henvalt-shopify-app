@@ -142,6 +142,13 @@ REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER
   FROM service_role;
 GRANT SELECT ON TABLE henvalt.billing_accounts, henvalt.session_aliases TO service_role;
 
+-- Attempt usage measurements are emitted by record_delivery_result after it
+-- takes the tenant eligibility and reservation locks. Prevent callers from
+-- bypassing that serialization with direct attempt writes.
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER
+  ON TABLE henvalt.delivery_attempts
+  FROM PUBLIC, anon, authenticated, service_role;
+
 -- Email usage has a trigger-only writer path; preserve existing service-role
 -- access but make every direct mutation participate in the tenant lock.
 CREATE OR REPLACE FUNCTION henvalt.guard_tenant_mailersend_egress()
