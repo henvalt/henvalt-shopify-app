@@ -762,6 +762,9 @@ DECLARE
   v_attempt_number integer;
   v_attempt_id uuid;
 BEGIN
+  IF p_state IS NULL THEN
+    RAISE EXCEPTION 'Delivery state is required';
+  END IF;
   SELECT tenant_id INTO v_tenant_id
     FROM henvalt.delivery_requests
    WHERE id=p_delivery_request_id
