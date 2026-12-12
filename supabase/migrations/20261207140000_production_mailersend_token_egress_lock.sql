@@ -234,7 +234,7 @@ EXECUTE FUNCTION henvalt.guard_communication_jurisdiction_policy_egress();
 CREATE TABLE IF NOT EXISTS henvalt.mailersend_email_usage_reservations (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL REFERENCES henvalt.tenants(id) ON DELETE CASCADE,
-  delivery_request_id uuid NOT NULL,
+  delivery_request_id uuid REFERENCES henvalt.delivery_requests(id) ON DELETE SET NULL,
   reserved_at timestamptz NOT NULL DEFAULT now(),
   state text NOT NULL DEFAULT 'RESERVED'
     CHECK (state IN ('RESERVED','CONSUMED','RELEASED')),
