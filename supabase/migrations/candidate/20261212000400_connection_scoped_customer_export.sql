@@ -312,6 +312,15 @@ begin
         and (
           (o.customer_id is not null and not (o.customer_id = any(v_customer_ids)))
           or (o.checkout_id is not null and not (o.checkout_id = any(v_checkout_ids)))
+          or (
+            o.session_reference is not null
+            and exists (
+              select 1 from henvalt.sessions s
+              where s.tenant_id=p_tenant_id
+                and s.session_reference=o.session_reference
+                and s.shopify_connection_id is distinct from p_shopify_connection_id
+            )
+          )
         )
     )
     or exists (
@@ -322,6 +331,16 @@ begin
         and (
           (o.customer_id is not null and not (o.customer_id = any(v_customer_ids)))
           or (o.checkout_id is not null and not (o.checkout_id = any(v_checkout_ids)))
+          or (
+            o.source_event_id is not null
+            and not exists (
+              select 1 from henvalt.canonical_events ce
+              where ce.id=o.source_event_id
+                and ce.tenant_id=p_tenant_id
+                and ce.shopify_connection_id=p_shopify_connection_id
+                and ce.customer_reference=p_shopify_customer_id
+            )
+          )
         )
     )
     or exists (
