@@ -242,7 +242,7 @@ wait_for_marker "$tmpdir/tenant-egress-first.log" "TENANT_EGRESS_LOCK_HELD"
 
 {
   printf '%s\n' "BEGIN;"
-  printf "SELECT henvalt.control_plane_set_billing_status((SELECT shop_domain FROM henvalt.shopify_connections WHERE tenant_id='%s' LIMIT 1), 'race-subscription', 'CANCELLED');\n" "$tenant"
+  printf '%s\n' "UPDATE henvalt.billing_accounts SET status='CANCELLED' WHERE tenant_id='$tenant';"
   printf '%s\n' "SELECT 'TENANT_SETTINGS_WRITER_ACQUIRED';"
   printf '%s\n' "COMMIT;"
 } | "${psql_cmd[@]}" >"$tmpdir/tenant-settings-after.log" 2>&1 &
