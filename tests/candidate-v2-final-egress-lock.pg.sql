@@ -364,5 +364,12 @@ BEGIN
   IF v_first IS DISTINCT FROM true OR v_second IS DISTINCT FROM false THEN
     RAISE EXCEPTION 'ASSERT_CONSUMED_USAGE_REMAINS_COUNTED: %, %',v_first,v_second;
   END IF;
+
+  -- Leave the shared production-shaped fixture clean for the independent
+  -- two-session writer/egress race suite that runs next.
+  DELETE FROM henvalt.email_usage_measurements;
+  DELETE FROM henvalt.mailersend_email_usage_reservations;
+  UPDATE henvalt.billing_accounts SET monthly_email_limit=2000
+   WHERE tenant_id='00000000-0000-0000-0000-000000000001';
 END;
 $reservation_acceptance$;
