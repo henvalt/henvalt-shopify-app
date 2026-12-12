@@ -510,7 +510,7 @@ BEGIN
   v_patched := replace(
     v_definition,
     'IF v_tenant IS NOT NULL AND v_mid IS NOT NULL THEN',
-    E'IF v_tenant IS NOT NULL AND v_email IS NOT NULL\n     AND v_type IN (''activity.hard_bounced'', ''activity.unsubscribed'', ''activity.spam_complaint'', ''activity.suppressed'') THEN\n    PERFORM henvalt.lock_customer_communication_identity(v_tenant, v_email);\n  END IF;\n\n  IF v_tenant IS NOT NULL AND v_mid IS NOT NULL THEN'
+    E'IF v_tenant IS NOT NULL THEN\n    PERFORM henvalt.lock_tenant_mailersend_egress(v_tenant);\n  END IF;\n\n  IF v_tenant IS NOT NULL AND v_email IS NOT NULL\n     AND v_type IN (''activity.hard_bounced'', ''activity.unsubscribed'', ''activity.spam_complaint'', ''activity.suppressed'') THEN\n    PERFORM henvalt.lock_customer_communication_identity(v_tenant, v_email);\n  END IF;\n\n  IF v_tenant IS NOT NULL AND v_mid IS NOT NULL THEN'
   );
   IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_WEBHOOK_PATCH_FAILED'; END IF;
   EXECUTE v_patched;
