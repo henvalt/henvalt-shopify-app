@@ -188,4 +188,8 @@ test('monthly email reservations and usage measurements share one lock without t
   assert.ok(usageGuard.includes('pg_catalog.pg_advisory_xact_lock'));
   assert.ok(usageGuard.includes('henvalt:mailer-send-usage-reservation:'));
   assert.equal(usageGuard.includes('lock_tenant_mailersend_egress'), false);
+  assert.ok(reservationMigration.includes("dr.status = 'PENDING'"));
+  assert.ok(reservationMigration.includes('dr.current_attempt_id IS NOT NULL'));
+  assert.ok(reservationMigration.includes('reserve_mailersend_email_usage_slot'));
+  assert.ok(reservationMigration.includes("state='RELEASED'"));
 });
