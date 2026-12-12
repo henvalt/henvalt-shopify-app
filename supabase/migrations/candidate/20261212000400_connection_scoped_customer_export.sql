@@ -198,7 +198,7 @@ begin
         and x.shopify_connection_id=p_shopify_connection_id
         and v_email is not null
         and lower(x.email)=v_email
-        and not (x.customer_id = any(v_customer_ids))
+        and (x.customer_id is null or not (x.customer_id = any(v_customer_ids)))
     )
     or exists (
       select 1 from henvalt.canonical_events x
