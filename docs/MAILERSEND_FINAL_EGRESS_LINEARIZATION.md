@@ -161,6 +161,11 @@ reservation.
 - The candidate PostgreSQL fixtures cover the reservation lifecycle, v2
   attempt-measurement path, and a two-session one-slot race where exactly one
   of two distinct requests may reserve the final slot.
+- A race test found that a NULL `billing_accounts.activated_at` made the
+  30-day usage window start at each call's own `now()`, hiding a just-created
+  reservation from the next concurrent request. The candidate assertion now
+  uses a stable calendar-month anchor when activation time is absent; activated
+  accounts continue to use their activation-based 30-day window.
 
 These tests are source only until the candidate PostgreSQL 17 workflow completes.
 Ambiguous provider handoffs remain conservatively reserved until a definitive
