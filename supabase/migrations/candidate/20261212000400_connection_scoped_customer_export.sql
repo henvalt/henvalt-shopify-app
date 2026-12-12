@@ -55,20 +55,14 @@ begin
   from henvalt.customers c
   where c.tenant_id = p_tenant_id
     and c.shopify_connection_id = p_shopify_connection_id
-    and (
-      c.shopify_customer_id = p_shopify_customer_id
-      or (v_email is not null and lower(c.email) = v_email)
-    );
+    and c.shopify_customer_id = p_shopify_customer_id;
 
   select coalesce(array_agg(x.id), array[]::uuid[])
     into v_checkout_ids
   from henvalt.checkouts x
   where x.tenant_id = p_tenant_id
     and x.shopify_connection_id = p_shopify_connection_id
-    and (
-      x.customer_id = any(v_customer_ids)
-      or (v_email is not null and lower(x.email) = v_email)
-    );
+    and x.customer_id = any(v_customer_ids);
 
   select coalesce(array_agg(x.id), array[]::uuid[])
     into v_order_ids
@@ -190,6 +184,38 @@ begin
         and v_email is not null
         and lower(x.email_normalized) = v_email
     )
+    or exists (
+      select 1 from henvalt.customers c
+      where c.tenant_id=p_tenant_id
+        and c.shopify_connection_id=p_shopify_connection_id
+        and v_email is not null
+        and lower(c.email)=v_email
+        and c.shopify_customer_id is distinct from p_shopify_customer_id
+    )
+    or exists (
+      select 1 from henvalt.checkouts x
+      where x.tenant_id=p_tenant_id
+        and x.shopify_connection_id=p_shopify_connection_id
+        and v_email is not null
+        and lower(x.email)=v_email
+        and not (x.customer_id = any(v_customer_ids))
+    )
+    or exists (
+      select 1 from henvalt.canonical_events x
+      where x.tenant_id=p_tenant_id
+        and x.shopify_connection_id=p_shopify_connection_id
+        and v_email is not null
+        and lower(x.email)=v_email
+        and x.customer_reference is distinct from p_shopify_customer_id
+    )
+    or exists (
+      select 1 from henvalt.webhook_events x
+      where x.tenant_id=p_tenant_id
+        and x.shopify_connection_id=p_shopify_connection_id
+        and v_email is not null
+        and lower(coalesce(x.payload #>> '{customer,email}',x.payload #>> '{email}',''))=v_email
+        and coalesce(x.payload #>> '{customer,id}',x.payload #>> '{id}','') <> p_shopify_customer_id
+    )
     into v_ambiguous;
 
   v_ambiguous := v_ambiguous
@@ -277,7 +303,6 @@ begin
         and x.shopify_connection_id=p_shopify_connection_id
         and (
           x.customer_reference=p_shopify_customer_id
-          or (v_email is not null and lower(x.email)=v_email)
         )
     )
     or exists (
@@ -287,9 +312,6 @@ begin
         and (
           x.payload #>> '{customer,id}'=p_shopify_customer_id
           or x.payload #>> '{id}'=p_shopify_customer_id
-          or (v_email is not null and lower(coalesce(
-            x.payload #>> '{customer,email}', x.payload #>> '{email}', ''
-          ))=v_email)
         )
     )
   into v_found;
