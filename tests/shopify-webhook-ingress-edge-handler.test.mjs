@@ -138,3 +138,12 @@ test("a format-valid but unknown capability is rejected by the connection lookup
     });
   assert.equal(response.status, 404);
 });
+
+test("maps a delivery identity conflict to HTTP 409 rather than retryable 503", async () => {
+  const response = await handleShopifyWebhookIngress(request(), env,
+    async () => Response.json([{
+      http_status: 409, result_status: "delivery_identity_conflict",
+    }]));
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "delivery_identity_conflict");
+});

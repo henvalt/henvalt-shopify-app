@@ -172,6 +172,7 @@ export async function handleShopifyWebhookIngress(request, env, fetchImpl = fetc
   if (row.http_status === 401) return json(401, { error: "invalid_hmac" });
   if (row.http_status === 404) return json(404, { error: "unknown_connection" });
   if (row.http_status === 422) return json(422, { error: "malformed_event" });
+  if (row.http_status === 409) return json(409, { error: "delivery_identity_conflict" });
   if (row.http_status !== 200 || !UUID_RE.test(String(row.webhook_id || ""))) {
     return json(503, { error: "durable_ingest_not_confirmed" });
   }

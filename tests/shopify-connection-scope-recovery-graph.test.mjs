@@ -35,6 +35,26 @@ test('recovery interventions and delivery requests inherit identity from parent 
   assert.match(lineage, /update of shopify_connection_id,intervention_id,opportunity_id/);
 });
 
+test('each lineage parent is compared before the next parent can overwrite its identity', () => {
+  assert.equal(
+    (lineage.match(/v_connection_id := coalesce\(v_connection_id,v_parent_connection_id\);/g) || []).length,
+    7
+  );
+  for (const marker of [
+    'SHOPIFY_CONNECTION_SCOPE_EVENT_PARENT_MISMATCH',
+    'SHOPIFY_CONNECTION_SCOPE_OPPORTUNITY_PARENT_MISMATCH',
+    'SHOPIFY_CONNECTION_SCOPE_INTERVENTION_PARENT_MISMATCH',
+    'SHOPIFY_CONNECTION_SCOPE_DELIVERY_PARENT_MISMATCH'
+  ]) {
+    assert.match(lineage, new RegExp(marker + '[\\s\\S]*?v_connection_id := coalesce'));
+  }
+});
+
+test('orders trigger references only columns present in the production order model', () => {
+  assert.match(lineage, /create trigger trg_propagate_shopify_connection_scope before insert or update of shopify_connection_id,metadata,customer_id,checkout_id on henvalt\.orders/);
+  assert.doesNotMatch(lineage, /update of [^;]*source_event_id[^;]* on henvalt\.orders/);
+});
+
 test('connection identity must be active and belong to the same tenant', () => {
   assert.match(migration, /where sc\.id=v_connection_id and sc\.active=true/);
   assert.match(migration, /v_parent_tenant_id is distinct from v_tenant_id/);

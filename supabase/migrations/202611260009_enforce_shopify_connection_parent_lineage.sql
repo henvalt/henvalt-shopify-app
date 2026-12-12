@@ -45,6 +45,11 @@ begin
       if not found or v_parent_tenant_id is distinct from v_tenant_id then
         raise exception 'SHOPIFY_CONNECTION_SCOPE_EVENT_PARENT_MISMATCH' using errcode='23514';
       end if;
+      if v_connection_id is not null and v_parent_connection_id is not null
+         and v_connection_id is distinct from v_parent_connection_id then
+        raise exception 'SHOPIFY_CONNECTION_SCOPE_PARENT_MISMATCH' using errcode='23514';
+      end if;
+      v_connection_id := coalesce(v_connection_id,v_parent_connection_id);
     end if;
   elsif tg_table_name in ('recovery_sequences','recovery_interventions') then
     v_opportunity_id := nullif(v_row->>'opportunity_id','')::uuid;
@@ -54,6 +59,11 @@ begin
     if not found or v_parent_tenant_id is distinct from v_tenant_id then
       raise exception 'SHOPIFY_CONNECTION_SCOPE_OPPORTUNITY_PARENT_MISMATCH' using errcode='23514';
     end if;
+    if v_connection_id is not null and v_parent_connection_id is not null
+       and v_connection_id is distinct from v_parent_connection_id then
+      raise exception 'SHOPIFY_CONNECTION_SCOPE_PARENT_MISMATCH' using errcode='23514';
+    end if;
+    v_connection_id := coalesce(v_connection_id,v_parent_connection_id);
   elsif tg_table_name='delivery_requests' then
     v_intervention_id := nullif(v_row->>'intervention_id','')::uuid;
     select ri.shopify_connection_id,ri.tenant_id
@@ -62,6 +72,11 @@ begin
     if not found or v_parent_tenant_id is distinct from v_tenant_id then
       raise exception 'SHOPIFY_CONNECTION_SCOPE_INTERVENTION_PARENT_MISMATCH' using errcode='23514';
     end if;
+    if v_connection_id is not null and v_parent_connection_id is not null
+       and v_connection_id is distinct from v_parent_connection_id then
+      raise exception 'SHOPIFY_CONNECTION_SCOPE_PARENT_MISMATCH' using errcode='23514';
+    end if;
+    v_connection_id := coalesce(v_connection_id,v_parent_connection_id);
   elsif tg_table_name='delivery_attempts' then
     v_delivery_id := nullif(v_row->>'delivery_request_id','')::uuid;
     select dr.shopify_connection_id,dr.tenant_id
@@ -70,6 +85,11 @@ begin
     if not found or v_parent_tenant_id is distinct from v_tenant_id then
       raise exception 'SHOPIFY_CONNECTION_SCOPE_DELIVERY_PARENT_MISMATCH' using errcode='23514';
     end if;
+    if v_connection_id is not null and v_parent_connection_id is not null
+       and v_connection_id is distinct from v_parent_connection_id then
+      raise exception 'SHOPIFY_CONNECTION_SCOPE_PARENT_MISMATCH' using errcode='23514';
+    end if;
+    v_connection_id := coalesce(v_connection_id,v_parent_connection_id);
   end if;
 
   -- A customer reference must never bridge two Shopify stores in one tenant.
