@@ -61,7 +61,7 @@ function createDb({ token = 'x'.repeat(40), sender = payload.from_email } = {}) 
       heldLocks = 0;
       events.push({ kind: 'session-lost' });
     },
-    get heldLocks() { return heldLocks; },
+    getHeldLocks() { return heldLocks; },
   };
 }
 
@@ -330,7 +330,7 @@ test('a second invocation for the same claimed request cannot make a second prov
 
 
 test('fault injection: lost PostgreSQL session drops advisory locks while provider fetch is still pending', async () => {
-  const { db, events, dropSession, heldLocks } = createDb();
+  const { db, events, dropSession, getHeldLocks } = createDb();
   let providerCalls = 0;
   let providerStarted;
   let resolveProvider;
@@ -350,7 +350,7 @@ test('fault injection: lost PostgreSQL session drops advisory locks while provid
   const responsePromise = handler(request());
   await started;
   assert.equal(providerCalls, 1);
-  assert.equal(heldLocks, 3, 'policy, tenant and recipient locks are held during provider handoff');
+  assert.equal(getHeldLocks(), 3, 'policy, tenant and recipient locks are held during provider handoff');
   assert.ok(events.some((event) => event.kind === 'sql' && event.query === 'COMMIT'));
 
   // Model PostgreSQL's server-side behavior on an unexpected session disconnect:
@@ -358,7 +358,7 @@ test('fault injection: lost PostgreSQL session drops advisory locks while provid
   // still-pending provider HTTP promise. This is fault injection, not a real
   // PostgreSQL/Session Pooler integration test.
   dropSession();
-  assert.equal(heldLocks, 0);
+  assert.equal(getHeldLocks(), 0);
   assert.ok(events.some((event) => event.kind === 'session-lost'));
 
   // The provider request is deliberately still pending at the point locks vanish.
