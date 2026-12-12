@@ -29,7 +29,7 @@ create table henvalt.checkouts (
 );
 create table henvalt.orders (
   id uuid primary key, tenant_id uuid not null, shopify_connection_id uuid,
-  metadata jsonb not null default '{}', source_event_id uuid, customer_id uuid, checkout_id uuid
+  metadata jsonb not null default '{}', customer_id uuid, checkout_id uuid
 );
 create table henvalt.sessions (
   id uuid primary key, tenant_id uuid not null, shopify_connection_id uuid,
@@ -221,5 +221,51 @@ begin
     raise exception 'FAIL: service_role cannot execute identity guard';
   end if;
 end $$;
+
+-- Exercise the cross-parent case that the shared parent variable previously
+-- missed: event and customer must resolve to the same Shopify connection.
+insert into henvalt.canonical_events(id,tenant_id,source,shopify_connection_id)
+values ('12121212-1212-4212-8212-121212121212',
+        '11111111-1111-4111-8111-111111111111','shopify',
+        'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+insert into henvalt.customers(id,tenant_id,shopify_connection_id)
+values ('13131313-1313-4313-8313-131313131313',
+        '11111111-1111-4111-8111-111111111111',
+        'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+insert into henvalt.orders(id,tenant_id,customer_id,metadata)
+values ('14141414-1414-4414-8414-141414141414',
+        '11111111-1111-4111-8111-111111111111',
+        '13131313-1313-4313-8313-131313131313',
+        '{"last_event_id":"12121212-1212-4212-8212-121212121212"}');
+do $
+begin
+  if (select shopify_connection_id from henvalt.orders
+      where id='14141414-1414-4414-8414-141414141414')
+     is distinct from 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid then
+    raise exception 'FAIL: matching event/customer lineage did not propagate';
+  end if;
+end $;
+
+insert into henvalt.canonical_events(id,tenant_id,source,shopify_connection_id)
+values ('15151515-1515-4515-8515-151515151515',
+        '11111111-1111-4111-8111-111111111111','shopify',
+        'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+insert into henvalt.customers(id,tenant_id,shopify_connection_id)
+values ('16161616-1616-4616-8616-161616161616',
+        '11111111-1111-4111-8111-111111111111',
+        'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
+do $
+begin
+  begin
+    insert into henvalt.orders(id,tenant_id,customer_id,metadata)
+    values ('17171717-1717-4717-8717-171717171717',
+            '11111111-1111-4111-8111-111111111111',
+            '16161616-1616-4616-8616-161616161616',
+            '{"last_event_id":"15151515-1515-4515-8515-151515151515"}');
+    raise exception 'FAIL: order with cross-store event/customer parents was accepted';
+  exception when check_violation then
+    if sqlerrm not like '%SHOPIFY_CONNECTION_SCOPE_PARENT_MISMATCH%' then raise; end if;
+  end;
+end $;
 
 \echo 'PASS: real lineage triggers, identity immutability, source lock, tenant checks, deactivation behavior and grants'
