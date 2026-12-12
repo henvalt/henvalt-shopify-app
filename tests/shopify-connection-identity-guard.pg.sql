@@ -269,7 +269,7 @@ begin
             '{"last_event_id":"15151515-1515-4515-8515-151515151515"}');
     raise exception 'FAIL: order with cross-store event/customer parents was accepted';
   exception when check_violation then
-    if sqlerrm not like '%SHOPIFY_CONNECTION_SCOPE_PARENT_MISMATCH%' then raise; end if;
+    if sqlerrm not like '%SHOPIFY_CONNECTION_SCOPE_CUSTOMER_STORE_MISMATCH%' then raise; end if;
   end;
 end $lineage$;
 
