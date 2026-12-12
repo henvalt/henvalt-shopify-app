@@ -382,6 +382,9 @@ BEGIN
   UPDATE henvalt.billing_accounts
      SET status='ACTIVE', monthly_email_limit=1, usage_cap_amount=100000
    WHERE tenant_id='00000000-0000-0000-0000-000000000001';
+  UPDATE henvalt.delivery_requests
+     SET status='UNKNOWN', provider_claimed_at=NULL, provider_egress_started_at=NULL
+   WHERE id='00000000-0000-0000-0000-000000000015';
   DELETE FROM henvalt.email_usage_measurements;
   DELETE FROM henvalt.mailersend_email_usage_reservations;
 
@@ -392,7 +395,7 @@ BEGIN
     '00000000-0000-0000-0000-000000000017',
     '00000000-0000-0000-0000-000000000001',
     '00000000-0000-0000-0000-000000000014',
-    NULL,'second-reservation@example.test','PENDING',NULL,'EMAIL','mailersend',1,NULL
+    NULL,'second-reservation@example.test','UNKNOWN',NULL,'EMAIL','mailersend',1,NULL
   ) ON CONFLICT(id) DO NOTHING;
 
   v_first := henvalt.reserve_mailersend_email_usage_slot(
@@ -410,7 +413,7 @@ BEGIN
   SELECT count(*) INTO v_count
     FROM henvalt.mailersend_email_usage_reservations
    WHERE tenant_id='00000000-0000-0000-0000-000000000001'
-     AND status='RESERVED';
+     AND state='RESERVED';
   IF v_count<>1 THEN RAISE EXCEPTION 'ASSERT_ONE_IN_FLIGHT_RESERVATION_EXPECTED: %',v_count; END IF;
 
   -- The attempt measurement replaces, rather than doubles, its reservation.
@@ -420,12 +423,16 @@ BEGIN
     '00000000-0000-0000-0000-000000000001',
     '00000000-0000-0000-0000-000000000016',1
   );
-  SELECT status INTO v_state
+  PERFORM henvalt.record_delivery_result(
+    '00000000-0000-0000-0000-000000000015',
+    'mailersend','reservation-accepted',202,'ACCEPTED',NULL,false,'{}'::jsonb
+  );
+  SELECT state INTO v_state
     FROM henvalt.mailersend_email_usage_reservations
    WHERE tenant_id='00000000-0000-0000-0000-000000000001'
      AND delivery_request_id='00000000-0000-0000-0000-000000000015';
   IF v_state IS DISTINCT FROM 'CONSUMED' THEN
-    RAISE EXCEPTION 'ASSERT_RESERVATION_NOT_CONSUMED_BY_ATTEMPT_MEASUREMENT';
+    RAISE EXCEPTION 'ASSERT_RESERVATION_NOT_CONSUMED_BY_RESULT_RECORDING';
   END IF;
 
   v_first := henvalt.reserve_mailersend_email_usage_slot(
@@ -436,7 +443,7 @@ BEGIN
     '00000000-0000-0000-0000-000000000001',
     '00000000-0000-0000-0000-000000000017'
   );
-  IF v_first IS DISTINCT FROM true OR v_second IS DISTINCT FROM false THEN
+  IF v_first IS DISTINCT FROM false OR v_second IS DISTINCT FROM false THEN
     RAISE EXCEPTION 'ASSERT_CONSUMED_USAGE_REMAINS_COUNTED: %, %',v_first,v_second;
   END IF;
 
