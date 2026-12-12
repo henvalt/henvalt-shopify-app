@@ -69,7 +69,7 @@ create or replace function henvalt.persist_shopify_privacy_request(
 returns table(id uuid, status text)
 language plpgsql
 security definer
-set search_path = 'pg_catalog', 'henvalt', 'pg_temp'
+set search_path = ''
 as $function$
 declare
   v_id uuid;
