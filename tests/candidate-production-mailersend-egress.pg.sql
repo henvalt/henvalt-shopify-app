@@ -140,15 +140,6 @@ CREATE TABLE henvalt.orders (
   cancelled_at timestamptz,
   ordered_at timestamptz
 );
-CREATE TABLE henvalt.webhook_events (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  tenant_id uuid,
-  payload jsonb,
-  metadata jsonb,
-  topic text,
-  processing_status text,
-  received_at timestamptz
-);
 CREATE TABLE henvalt.email_suppressions (
   tenant_id uuid NOT NULL,
   customer_id uuid,
