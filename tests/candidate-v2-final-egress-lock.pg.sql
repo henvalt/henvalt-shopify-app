@@ -332,6 +332,8 @@ DECLARE
   v_ok boolean;
   v_state text;
   v_guard text;
+  v_billing_guard text;
+  v_billing_trigger_count integer;
 BEGIN
   SELECT pg_get_functiondef(
     'henvalt.guard_tenant_mailersend_egress()'::regprocedure
@@ -340,6 +342,19 @@ BEGIN
      OR position('henvalt:mailer-send-usage-reservation:' IN v_guard)=0
      OR position('lock_tenant_mailersend_egress' IN v_guard)>0 THEN
     RAISE EXCEPTION 'ASSERT_USAGE_MEASUREMENT_GUARD_USES_RESERVATION_LOCK';
+  END IF;
+
+  SELECT count(*) INTO v_billing_trigger_count
+    FROM pg_trigger
+   WHERE tgrelid='henvalt.billing_accounts'::regclass
+     AND tgname='billing_accounts_mailersend_egress_lock'
+     AND NOT tgisinternal;
+  SELECT pg_get_functiondef(
+    'henvalt.guard_billing_account_mailersend_egress()'::regprocedure
+  ) INTO v_billing_guard;
+  IF v_billing_trigger_count<>1
+     OR position('henvalt.lock_tenant_mailersend_egress' IN v_billing_guard)=0 THEN
+    RAISE EXCEPTION 'ASSERT_DIRECT_BILLING_ACCOUNT_WRITES_ARE_TENANT_LOCKED';
   END IF;
 
   v_ok := henvalt.begin_mailersend_delivery_egress_v2(
