@@ -161,6 +161,8 @@ echo "PASS: production token RPC serializes consent revocation, suppression, and
 INSERT INTO henvalt.customers (id, tenant_id, shopify_customer_id, email, email_consent)
 VALUES ('$customer', '$tenant', 'shopify-customer-1', '$email', true)
 ON CONFLICT (id) DO UPDATE SET email='$email', email_consent=true;
+UPDATE henvalt.opportunities SET customer_id='$customer'
+ WHERE id='$opportunity' AND tenant_id='$tenant';
 DELETE FROM henvalt.email_suppressions WHERE tenant_id='$tenant';
 UPDATE henvalt.delivery_requests
    SET status='UNKNOWN', provider_claimed_at=NULL
