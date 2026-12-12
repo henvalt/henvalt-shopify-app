@@ -271,6 +271,6 @@ begin
   exception when check_violation then
     if sqlerrm not like '%SHOPIFY_CONNECTION_SCOPE_PARENT_MISMATCH%' then raise; end if;
   end;
-end $;
+end $lineage$;
 
 \echo 'PASS: real lineage triggers, identity immutability, source lock, tenant checks, deactivation behavior and grants'
