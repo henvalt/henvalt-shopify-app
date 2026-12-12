@@ -228,24 +228,34 @@ ON CONFLICT (id) DO UPDATE SET
   provider_claim_token_hash=EXCLUDED.provider_claim_token_hash;
 
 INSERT INTO henvalt.delivery_attempts (
-  id, tenant_id, delivery_request_id, claim_token_hash,
-  fence_epoch, lease_expires_at, egress_started_at, state
+  id, tenant_id, delivery_request_id, attempt_number, provider,
+  provider_message_id, provider_status_code, state, error_class,
+  retryable, provider_response, claim_token_hash,
+  fence_epoch, lease_expires_at, egress_started_at
 ) VALUES (
   '00000000-0000-0000-0000-000000000016',
   '00000000-0000-0000-0000-000000000001',
   '00000000-0000-0000-0000-000000000015',
+  1, 'mailersend', NULL, NULL, 'PENDING', NULL,
+  false, '{}'::jsonb,
   encode(extensions.digest('v2-race-claim-token', 'sha256'), 'hex'),
   1,
   clock_timestamp() + interval '5 minutes',
-  NULL,
-  'PENDING'
+  NULL
 )
 ON CONFLICT (id) DO UPDATE SET
+  attempt_number=1,
+  provider='mailersend',
+  provider_message_id=NULL,
+  provider_status_code=NULL,
+  state='PENDING',
+  error_class=NULL,
+  retryable=false,
+  provider_response='{}'::jsonb,
   claim_token_hash=EXCLUDED.claim_token_hash,
   fence_epoch=1,
   lease_expires_at=clock_timestamp()+interval '5 minutes',
-  egress_started_at=NULL,
-  state='PENDING';
+  egress_started_at=NULL;
 
 DO $assert$
 DECLARE
