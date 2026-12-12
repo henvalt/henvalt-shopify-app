@@ -497,7 +497,7 @@ BEGIN
   v_definition := pg_get_functiondef(v_oid);
   v_patched := replace(v_definition,
     '  v_rejected_deliveries integer := 0;',
-    '  v_rejected_deliveries integer := 0;\n  v_recipient_email text;');
+    E'  v_rejected_deliveries integer := 0;\n  v_recipient_email text;');
   IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_SUPPRESS_CUSTOMER_DECLARE_PATCH_FAILED'; END IF;
   v_definition := v_patched;
   v_patched := replace(v_definition,
@@ -512,7 +512,7 @@ BEGIN
   v_definition := pg_get_functiondef(v_oid);
   v_patched := replace(v_definition,
     '  v_updated integer;',
-    '  v_updated integer;\n  v_tenant_id uuid;\n  v_recipient_email text;');
+    E'  v_updated integer;\n  v_tenant_id uuid;\n  v_recipient_email text;');
   IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_APPLY_ELIGIBILITY_DECLARE_PATCH_FAILED'; END IF;
   v_definition := v_patched;
   v_patched := replace(v_definition,
@@ -528,7 +528,7 @@ BEGIN
   v_definition := pg_get_functiondef(v_oid);
   v_patched := replace(v_definition,
     '  v_existing uuid;',
-    '  v_existing uuid;\n  v_existing_email text;');
+    E'  v_existing uuid;\n  v_existing_email text;');
   IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_ORDER_PROJECTION_DECLARE_PATCH_FAILED'; END IF;
   v_definition := v_patched;
   v_patched := replace(v_definition,
@@ -549,7 +549,7 @@ BEGIN
   v_definition := pg_get_functiondef(v_oid);
   v_patched := replace(v_definition,
     '  v_should_mark_recovered boolean := false;',
-    '  v_should_mark_recovered boolean := false;\n  v_recipient_email text;');
+    E'  v_should_mark_recovered boolean := false;\n  v_recipient_email text;');
   IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_STOP_RECOVERY_DECLARE_PATCH_FAILED'; END IF;
   v_definition := v_patched;
   v_patched := replace(v_definition,
@@ -596,7 +596,7 @@ BEGIN
   v_definition := pg_get_functiondef(v_oid);
   v_patched := replace(v_definition,
     '  v_tenant henvalt.tenants%ROWTYPE;',
-    '  v_tenant henvalt.tenants%ROWTYPE;\n  v_tenant_id uuid;');
+    E'  v_tenant henvalt.tenants%ROWTYPE;\n  v_tenant_id uuid;');
   IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_SENDER_PROFILE_DECLARE_PATCH_FAILED'; END IF;
   v_definition := v_patched;
   v_patched := replace(v_definition,
@@ -643,7 +643,7 @@ BEGIN
   v_definition := pg_get_functiondef(v_oid);
   v_patched := replace(v_definition,
     '  v_connection record;',
-    '  v_connection record;\n  v_tenant_id uuid;');
+    E'  v_connection record;\n  v_tenant_id uuid;');
   IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_DISCONNECT_DECLARE_FAILED'; END IF;
   v_definition := v_patched;
   v_patched := replace(v_definition,
@@ -710,7 +710,7 @@ BEGIN
   v_definition := pg_get_functiondef(v_oid);
   v_patched := replace(v_definition,
     '  v_count integer;',
-    '  v_count integer;\n  v_tenant_id uuid;');
+    E'  v_count integer;\n  v_tenant_id uuid;');
   IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_STALE_INTERVENTION_DECLARE_PATCH_FAILED'; END IF;
   v_definition := v_patched;
   v_patched := replace(v_definition,
@@ -763,7 +763,7 @@ BEGIN
   v_definition := pg_get_functiondef(v_oid);
   v_patched := replace(v_definition,
     '  v_intervention henvalt.recovery_interventions%ROWTYPE;',
-    '  v_intervention henvalt.recovery_interventions%ROWTYPE;\n  v_tenant_id uuid;\n  v_recipient_email text;');
+    E'  v_intervention henvalt.recovery_interventions%ROWTYPE;\n  v_tenant_id uuid;\n  v_recipient_email text;');
   IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_FAILURE_RESOLUTION_DECLARE_FAILED'; END IF;
   v_definition := v_patched;
   v_patched := replace(v_definition,
