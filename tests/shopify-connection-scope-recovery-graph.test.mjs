@@ -38,7 +38,7 @@ test('recovery interventions and delivery requests inherit identity from parent 
 test('each lineage parent is compared before the next parent can overwrite its identity', () => {
   assert.equal(
     (lineage.match(/v_connection_id := coalesce\(v_connection_id,v_parent_connection_id\);/g) || []).length,
-    4
+    7
   );
   for (const marker of [
     'SHOPIFY_CONNECTION_SCOPE_EVENT_PARENT_MISMATCH',
