@@ -354,6 +354,26 @@ The live FK graph confirms:
 No erasure function was changed or executed in this pass. The candidate lockdown is unexecuted.
 
 
+
+## Follow-up dependency and export-completeness review (candidate only, 2026-12-12)
+
+A second pass against the live staging column definitions and foreign keys found that connection-owned tables still permit nullable `shopify_connection_id` values. Filtering only for the requested connection could therefore silently omit legacy/unpinned records that reference a scoped customer or dependent row.
+
+The candidate exporter was tightened to withhold the entire export for manual review when:
+- A legacy customer row with no connection pin has the same Shopify customer ID.
+- A checkout, order, session, opportunity, recovery sequence, intervention, delivery request, or delivery attempt outside the pinned connection points to one of the scoped IDs.
+- A Store A order/opportunity/session contains a cross-store checkout, session, or canonical-event relationship.
+- A delivery request's optional recovery-sequence reference does not resolve to the same scoped recovery IDs.
+- A tenant-only processing error or audit record points to any scoped root ID; known background-job payload ID paths point to scoped records.
+- A delivery-generation incident, retry command, or retry job references a scoped delivery/intervention. Those records can contain personal data or cause future processing, and are not yet part of the export payload.
+
+The candidate export now includes `session_aliases` reached through the scoped session references. It does not export incident/retry details; it withholds the export for manual review if those related records exist until their data and retention policy is explicitly handled.
+
+New synthetic two-store test fixtures cover cross-store order checkout/session links, opportunity checkout/source-event links, session/customer links, unpinned orders/interventions, delivery recovery links, session aliases, and a delivery-generation incident. These are test source only; none have been executed.
+
+**Important:** this improves fail-closed coverage but does not establish complete Shopify privacy compliance. The migration and all SQL tests still require execution in a disposable PostgreSQL environment, followed by a field-by-field export completeness review. No live database was changed.
+
+
 ## Follow-up static-review finding — email suppression ownership
 
 A tenant-wide email suppression can be attached to a customer in another Shopify connection while sharing the requested customer's email. The exporter must withhold the result for manual review when a matching suppression is unlinked or points outside the pinned customer's ID set. A two-store regression fixture covers this ambiguity. This is a candidate-only change and remains unexecuted.
