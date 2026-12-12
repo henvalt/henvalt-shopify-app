@@ -116,11 +116,12 @@ CREATE TABLE henvalt.session_aliases (
 );
 GRANT SELECT, INSERT, UPDATE, DELETE ON henvalt.session_aliases TO service_role;
 CREATE TABLE henvalt.recovery_interventions (
-  id uuid PRIMARY KEY,
-  tenant_id uuid,
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL,
   opportunity_id uuid,
   status henvalt.intervention_status,
-  updated_at timestamptz DEFAULT now()
+  updated_at timestamptz DEFAULT now(),
+  delivery_frozen_at timestamptz
 );
 CREATE TABLE henvalt.webhook_events (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -150,12 +151,6 @@ CREATE TABLE henvalt.opportunities (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL,
   customer_id uuid NOT NULL
-);
-CREATE TABLE henvalt.recovery_interventions (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  tenant_id uuid NOT NULL,
-  status text,
-  delivery_frozen_at timestamptz
 );
 CREATE TABLE henvalt.delivery_requests (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
