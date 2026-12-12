@@ -39,7 +39,7 @@ wait_for_marker() {
 
 wait_for_marker "$tmpdir/provider-stub.log" "PROVIDER_STUB_PENDING"
 # Independent provider stub: this process is not tied to the PostgreSQL backend.
-(sleep 4; printf '%s\\n' "PROVIDER_STUB_RESOLVED" >"$tmpdir/provider-resolved.log") &
+(sleep 4; printf '%s\n' "PROVIDER_STUB_RESOLVED" >"$tmpdir/provider-resolved.log") &
 provider_pid=$!
 backend_pid="$(head -n 1 "$tmpdir/provider-stub.log" | tr -d '[:space:]')"
 if [[ ! "$backend_pid" =~ ^[0-9]+$ ]]; then
