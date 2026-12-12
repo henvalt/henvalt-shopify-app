@@ -140,14 +140,14 @@ DECLARE
   v_anchor text;
   v_replacement text;
 BEGIN
-  -- A NULL activation timestamp must use a stable cycle anchor. Falling back
-  -- to now() on every call moves the start of the billing window forward and
-  -- can make a concurrent reservation disappear from the next quota check.
+  -- A NULL activation timestamp must use the stable billing-account creation
+  -- timestamp. A month-start fallback combined with 30-day stepping can move
+  -- the window forward at a month boundary and drop a one-day-old reservation.
   v_oid := to_regprocedure('henvalt.assert_mailersend_delivery_entitlement(uuid)');
   IF v_oid IS NULL THEN RAISE EXCEPTION 'MAILERSEND_ENTITLEMENT_ASSERTION_MISSING'; END IF;
   v_definition := pg_get_functiondef(v_oid);
-  v_anchor := 'COALESCE(v_account.activated_at, now())';
-  v_replacement := 'COALESCE(v_account.activated_at, date_trunc(''month'', now()))';
+  v_anchor := 'COALESCE(v_account.activated_at, date_trunc(''month'', now()))';
+  v_replacement := 'COALESCE(v_account.activated_at, v_account.created_at)';
   v_patched := replace(v_definition,v_anchor,v_replacement);
   IF v_patched=v_definition THEN
     RAISE EXCEPTION 'MAILERSEND_BILLING_CYCLE_STABLE_ANCHOR_PATCH_FAILED';
