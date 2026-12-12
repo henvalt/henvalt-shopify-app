@@ -139,3 +139,21 @@ The candidate lineage design must therefore:
 2. Pin only rows whose source chain can be traced to a verified connection identity; do not infer ownership from email, Shopify entity IDs, or domain metadata lacking verified-ingress provenance.
 3. Propagate pins down parent-child relationships only when all parent references resolve to exactly one connection and agree. Mixed, orphaned, or ambiguous relationships stay NULL and block privacy export/redaction with `REVIEW_REQUIRED`.
 4. Keep new ingress writes connection-aware from the first durable write; legacy unpinned records must not silently inherit the current active connection.
+
+
+### Ingress writer audit — additional NO-GO finding, 2026-12-12
+
+Read-only inspection of the live database function catalog found no `receive_shopify_webhook_v1` function. The relevant live writers are `henvalt.ingest_raw_webhook(uuid,text,text,text,text,jsonb,jsonb)` and `henvalt.ingest_raw_webhook_v2(uuid,text,text,text,text,jsonb,jsonb)`.
+
+The live `ingest_raw_webhook_v2` function accepts caller-supplied `tenant_id`, payload, and metadata; it does not itself verify an HMAC, resolve a Shopify connection, or require a durable HMAC attestation. The live `resolve_shopify_tenant(text)` function resolves a tenant from an active shop-domain match only. The live catalog has a separate `verify_shopify_webhook_hmac(text,text)` helper, but the database function definitions alone do not prove that the deployed Cloudflare Worker and n8n path call it in the required order or persist an immutable attestation.
+
+The repository's current `cloudflare/worker.js` source validates the raw-body HMAC before forwarding to n8n, but it falls back from `X-Shopify-Webhook-Id` to `X-Shopify-Event-Id`. The repository README also says the production Worker is managed separately and must be compared with the live Worker before any deployment. Therefore the repository source is not proof of the deployed ingress behavior.
+
+**Required correction before lineage backfill or privacy compliance activation:**
+- Compare the deployed Cloudflare Worker with the reviewed source and remove the event-ID fallback; require the Shopify delivery ID.
+- Audit the live HENVALT_INGEST workflow and its actual webhook-ingest RPC arguments to establish exactly how `metadata.shop_domain`, webhook ID, tenant ID, and HMAC result are produced.
+- Replace caller-asserted metadata with a trusted ingress contract that binds the verified request to one exact installed connection and persists a server-authored attestation that cannot be supplied by arbitrary payload fields.
+- Do not treat the existing `verify_shopify_webhook_hmac` helper or a successful Worker check as proof that the shop-domain header identifies the intended connection. The webhook body HMAC and the header-derived shop identity are separate facts; the latter must be independently pinned to the installed connection.
+- Revoke or constrain any alternate ingestion RPC path that can write Shopify webhook rows without the same trusted ingress contract.
+
+Until this is complete, legacy webhook metadata is not a safe source for store-connection backfill. The new customer export and all Shopify privacy erasure topics remain fail-closed.
