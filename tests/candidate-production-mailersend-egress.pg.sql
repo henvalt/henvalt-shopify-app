@@ -876,7 +876,7 @@ BEGIN
     INTO v_definition;
   IF position('lock_customer_communication_identity' IN v_definition) = 0
      OR position('lock_customer_communication_identity' IN v_definition)
-        > position('FROM henvalt.opportunities' IN v_definition) THEN
+        > position('IF p_opportunity_id IS DISTINCT FROM v_allowed_opportunity_id' IN v_definition) THEN
     RAISE EXCEPTION 'ASSERT_ONE_OFF_PREPARE_LOCK_MISSING_OR_LATE';
   END IF;
 
@@ -884,7 +884,7 @@ BEGIN
     INTO v_definition;
   IF position('lock_customer_communication_identity' IN v_definition) = 0
      OR position('lock_customer_communication_identity' IN v_definition)
-        > position('FROM henvalt.delivery_requests' IN v_definition) THEN
+        > position('IF lower(btrim(COALESCE(p_recipient' IN v_definition) THEN
     RAISE EXCEPTION 'ASSERT_ONE_OFF_REAUTHORIZE_LOCK_MISSING_OR_LATE';
   END IF;
 
