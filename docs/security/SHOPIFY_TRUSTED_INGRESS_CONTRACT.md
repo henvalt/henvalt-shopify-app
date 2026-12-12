@@ -27,7 +27,7 @@ The 3 incomplete connection IDs and the malformed domain must be reconciled thro
 4. Requires `SHOPIFY_INGRESS_RECEIPT_URL` and `SHOPIFY_INGRESS_RECEIPT_TOKEN`.
 5. Sends the raw bytes and a strict header allowlist only to that trusted receipt endpoint.
 6. Does not call `N8N_INGEST_URL` as a fallback.
-7. Returns success only when the receipt endpoint responds with an accepted/duplicate status and a valid durable webhook UUID.
+7. Requires a valid webhook UUID plus a valid replay-job UUID and a nonterminal job state for `accepted` / `replay_accepted`; a `duplicate` is acknowledged only when the webhook is explicitly `PROCESSED`. The live `henvalt.job_status` enum currently defines `QUEUED`, `CLAIMED`, `RUNNING`, `RETRY_WAIT`, `SUCCEEDED`, and `DEAD_LETTER`; only the first four are accepted as active replay states.
 
 This candidate deliberately fails closed with 503 while the trusted receipt endpoint is absent. It is not a drop-in production release until the receipt endpoint is implemented, reviewed, and integration-tested.
 
@@ -45,7 +45,7 @@ Implement a Supabase Edge Function (or equivalently isolated trusted service) na
 - Call one transactionally atomic database RPC that verifies the HMAC (or receives a verifiable server-authored verification result), resolves the same connection, inserts the webhook receipt, and creates the replay/background job. Do not split receipt persistence and job creation across independent commits.
 - Persist a server-authored immutable attestation containing at least: connection ID, normalized shop domain, Shopify delivery ID, topic, raw-body SHA-256, HMAC verification timestamp, and ingress contract version. Do not merge caller-supplied metadata over these fields.
 - Enforce idempotency by exact `(shopify_connection_id, delivery_id)`, not event ID, payload entity ID, tenant-only identity, or an untrusted idempotency key.
-- Return JSON only after commit: `{status: "accepted" | "replay_accepted" | "duplicate", webhook_id: "<uuid>"}`. A duplicate may return the existing durable receipt only if its connection ID and delivery ID match exactly.
+- Return JSON only after commit. For `accepted` / `replay_accepted`, return `{status, webhook_id: "<uuid>", replay_job_id: "<uuid>", replay_job_state: "QUEUED" | "CLAIMED" | "RUNNING" | "RETRY_WAIT"}`. The Worker rejects missing/malformed IDs and any other job state. For `duplicate`, return `{status: "duplicate", webhook_id: "<uuid>", webhook_status: "PROCESSED"}` only when the existing receipt matches the exact connection ID and delivery ID and the webhook is already processed. The Worker rejects duplicate acknowledgements for every other webhook state.
 - Return non-2xx for any ambiguity, mismatch, missing prerequisite, transaction failure, or unavailable dependency. Never acknowledge a receipt that did not commit.
 
 ## Database work still required
@@ -72,7 +72,7 @@ The RPC and migration are not implemented yet. They must be built against the ac
 - Concurrent duplicate deliveries => exactly one receipt and one job.
 - Receipt insert succeeds but job insert fails => transaction rollback; zero durable receipt.
 - Caller-supplied tenant ID, connection ID, metadata attestation, or alternate domain cannot override server-resolved identity.
-- Worker receives an accepted response only for a valid committed receipt UUID.
+- Worker receives `accepted` / `replay_accepted` only with valid webhook + replay-job UUIDs and an active `job_status` enum value (`QUEUED`, `CLAIMED`, `RUNNING`, `RETRY_WAIT`).\n- Worker receives `duplicate` only when the durable webhook state is explicitly `PROCESSED`.\n- Missing replay-job IDs, malformed IDs, terminal job states (`SUCCEEDED`, `DEAD_LETTER`), and unprocessed duplicates return 503.
 - Worker must never call legacy n8n ingress, even when the receipt endpoint is unavailable.
 
 ## Release boundary
