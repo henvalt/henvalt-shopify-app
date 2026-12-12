@@ -33,7 +33,20 @@ CREATE TABLE henvalt.shopify_connections (
 );
 CREATE TABLE henvalt.billing_accounts (
   tenant_id uuid PRIMARY KEY,
-  status text
+  status text,
+  test_mode boolean NOT NULL DEFAULT false,
+  currency char(3) NOT NULL DEFAULT 'USD',
+  activated_at timestamptz,
+  usage_cap_amount numeric(18,2) NOT NULL DEFAULT 100,
+  monthly_email_limit integer NOT NULL DEFAULT 2000
+);
+CREATE TABLE henvalt.billing_measurements (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id uuid NOT NULL,
+  currency char(3) NOT NULL,
+  henvalt_fee numeric(18,2) NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  status text NOT NULL
 );
 INSERT INTO henvalt.billing_accounts(tenant_id,status)
 VALUES('00000000-0000-0000-0000-000000000001','ACTIVE');
@@ -41,7 +54,8 @@ CREATE TABLE henvalt.email_usage_measurements (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid,
   delivery_attempt_id uuid,
-  billable_units integer
+  billable_units integer,
+  created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE TABLE henvalt.communication_jurisdiction_policies (
   country_code text PRIMARY KEY,
@@ -772,9 +786,24 @@ BEGIN
   v_lock_pos := position('lock_customer_communication_identity(p_tenant_id, v_recipient_email)' IN v_definition);
   v_customer_lock_pos := position('FOR SHARE OF c' IN v_definition);
   v_update_pos := position('UPDATE henvalt.delivery_requests dr' IN v_definition);
+  IF position('henvalt:mailer-send-global-eligibility' IN v_definition) = 0
+     OR position('henvalt:mailer-send-tenant:' IN v_definition) = 0
+     OR position('pg_advisory_xact_lock_shared' IN v_definition) = 0
+     OR NOT (
+       position('henvalt:mailer-send-global-eligibility' IN v_definition)
+       < position('henvalt:mailer-send-tenant:' IN v_definition)
+       AND position('henvalt:mailer-send-tenant:' IN v_definition) < v_lock_pos
+     ) THEN
+    RAISE EXCEPTION 'ASSERT_PRODUCTION_TOKEN_GLOBAL_TENANT_RECIPIENT_LOCK_ORDER_MISSING';
+  END IF;
   IF v_lock_pos = 0 OR v_customer_lock_pos = 0 OR v_update_pos = 0
      OR NOT (v_lock_pos < v_customer_lock_pos AND v_customer_lock_pos < v_update_pos) THEN
     RAISE EXCEPTION 'ASSERT_PRODUCTION_TOKEN_EGRESS_LOCK_ORDER_MISSING';
+  END IF;
+  IF position('assert_mailersend_delivery_entitlement(p_tenant_id)' IN v_definition) = 0
+     OR position('assert_mailersend_delivery_entitlement(p_tenant_id)' IN v_definition)
+        > v_update_pos THEN
+    RAISE EXCEPTION 'ASSERT_FINAL_TOKEN_BILLING_ENTITLEMENT_RECHECK_MISSING';
   END IF;
   IF position('AND lower(btrim(dr.recipient_reference)) = v_recipient_email' IN v_definition) = 0
      OR position('AND dr.opportunity_id = v_opportunity_id' IN v_definition) = 0 THEN
@@ -785,6 +814,20 @@ BEGIN
      OR position('FROM henvalt.email_suppressions es' IN v_definition) = 0 THEN
     RAISE EXCEPTION 'ASSERT_PRODUCTION_TOKEN_ELIGIBILITY_CHECKS_LOST';
   END IF;
+  IF position('assert_mailersend_delivery_entitlement' IN
+       pg_get_functiondef('henvalt.assert_mailersend_delivery_entitlement(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION 'ASSERT_FINAL_BILLING_ENTITLEMENT_HELPER_MISSING';
+  END IF;
+
+  IF position('v_account.status = ''ACTIVE''' IN
+       pg_get_functiondef('henvalt.assert_mailersend_delivery_entitlement(uuid)'::regprocedure)) = 0
+     OR position('v_account.usage_cap_amount' IN
+       pg_get_functiondef('henvalt.assert_mailersend_delivery_entitlement(uuid)'::regprocedure)) = 0
+     OR position('v_account.monthly_email_limit' IN
+       pg_get_functiondef('henvalt.assert_mailersend_delivery_entitlement(uuid)'::regprocedure)) = 0 THEN
+    RAISE EXCEPTION 'ASSERT_FINAL_BILLING_STATUS_OR_USAGE_LIMIT_CHECK_MISSING';
+  END IF;
+
   IF position('mark_mailersend_provider_egress_started' IN v_definition) > 0 THEN
     RAISE EXCEPTION 'ASSERT_STAGING_MARKER_LEAKED_INTO_PRODUCTION_CANDIDATE';
   END IF;
@@ -1013,3 +1056,69 @@ BEGIN
   END IF;
 END;
 $assert$;
+
+
+DO $billing_entitlement$
+DECLARE
+  v_denied boolean;
+BEGIN
+  -- Active account with available limits is accepted.
+  PERFORM henvalt.assert_mailersend_delivery_entitlement(
+    '00000000-0000-0000-0000-000000000001'
+  );
+
+  -- A cancellation committed before final token release must deny.
+  UPDATE henvalt.billing_accounts SET status='CANCELLED'
+   WHERE tenant_id='00000000-0000-0000-0000-000000000001';
+  v_denied := false;
+  BEGIN
+    PERFORM henvalt.assert_mailersend_delivery_entitlement(
+      '00000000-0000-0000-0000-000000000001'
+    );
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_denied := true;
+  END;
+  IF NOT v_denied THEN RAISE EXCEPTION 'ASSERT_CANCELLED_BILLING_ACCOUNT_NOT_DENIED'; END IF;
+
+  UPDATE henvalt.billing_accounts SET status='ACTIVE', usage_cap_amount=100,
+    monthly_email_limit=2000
+   WHERE tenant_id='00000000-0000-0000-0000-000000000001';
+
+  -- The current 30-day recovered-fee cap must be rechecked at token release.
+  INSERT INTO henvalt.billing_measurements(tenant_id,currency,henvalt_fee,status)
+  VALUES('00000000-0000-0000-0000-000000000001','USD',100,'MEASURED');
+  v_denied := false;
+  BEGIN
+    PERFORM henvalt.assert_mailersend_delivery_entitlement(
+      '00000000-0000-0000-0000-000000000001'
+    );
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_denied := true;
+  END;
+  IF NOT v_denied THEN RAISE EXCEPTION 'ASSERT_USAGE_FEE_CAP_NOT_DENIED'; END IF;
+  DELETE FROM henvalt.billing_measurements;
+
+  -- The current monthly email ceiling must also be rechecked.
+  UPDATE henvalt.billing_accounts SET usage_cap_amount=1000, monthly_email_limit=1
+   WHERE tenant_id='00000000-0000-0000-0000-000000000001';
+  INSERT INTO henvalt.email_usage_measurements(tenant_id,delivery_attempt_id,billable_units)
+  VALUES(
+    '00000000-0000-0000-0000-000000000001',
+    '00000000-0000-0000-0000-000000000099',
+    1
+  );
+  v_denied := false;
+  BEGIN
+    PERFORM henvalt.assert_mailersend_delivery_entitlement(
+      '00000000-0000-0000-0000-000000000001'
+    );
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_denied := true;
+  END;
+  IF NOT v_denied THEN RAISE EXCEPTION 'ASSERT_MONTHLY_EMAIL_LIMIT_NOT_DENIED'; END IF;
+  DELETE FROM henvalt.email_usage_measurements;
+  UPDATE henvalt.billing_accounts SET monthly_email_limit=2000
+   WHERE tenant_id='00000000-0000-0000-0000-000000000001';
+END;
+$billing_entitlement$;
+
