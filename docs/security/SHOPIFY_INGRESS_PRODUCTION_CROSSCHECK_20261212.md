@@ -130,7 +130,7 @@ A genuine lineage-validation defect was found and corrected in the PR #50 candid
 - Before the correction, a later parent lookup could overwrite an earlier parent's connection ID before the earlier ID had been reconciled into `v_connection_id`. This could permit inconsistent store lineage across two parent references when no explicit connection ID had already been supplied.
 - Commit `1c3594334cb4c6099433067576c5dfb5a1a6ceea` now compares each parent against the accumulated connection identity immediately and carries that identity forward before looking up the next parent.
 - Commit `afe1a200c633e6407be18bf399b2c4a89d73738c` adds static regression assertions for all parent comparisons and confirms the order trigger references only columns in the production order model.
-- CI for the corrected head is running; do not call this fix verified until the workflow results are green and PostgreSQL acceptance checks pass.
+- Verification on PR #50 head `4483d9f1d07d3caadd49a887a0ad62a6719e7413`: connection-scope contract passed; PostgreSQL 17 identity/lineage acceptance passed; capability contract and PostgreSQL 17 capability acceptance passed; Shopify static validation and OAuth owner-claim concurrency passed. The separate HENVALT safety/interlock and billing-lock jobs were still running at the last check. The Shopify deploy job was skipped. This verifies the tested lineage path in disposable PostgreSQL, not production deployment or the full migration chain.
 
 The production catalog still confirms that the eleven connection-scope columns introduced by migrations `202611260005`–`202611260008` are absent from production. This is expected before deployment and means none of the downstream connection-scoped functions/triggers can be treated as live.
 
