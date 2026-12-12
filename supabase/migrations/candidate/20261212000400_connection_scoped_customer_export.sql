@@ -411,6 +411,31 @@ begin
         )
     )
     or exists (
+      select 1 from henvalt.delivery_generation_incidents dgi
+      where dgi.tenant_id=p_tenant_id
+        and (
+          dgi.delivery_request_id = any(v_delivery_request_ids)
+          or dgi.intervention_id = any(v_intervention_ids)
+          or dgi.provider_event_id = any(v_provider_event_ids)
+        )
+    )
+    or exists (
+      select 1 from henvalt.delivery_retry_commands drc
+      where drc.tenant_id=p_tenant_id
+        and (
+          drc.delivery_request_id = any(v_delivery_request_ids)
+          or drc.intervention_id = any(v_intervention_ids)
+        )
+    )
+    or exists (
+      select 1 from henvalt.delivery_retry_jobs drj
+      where drj.tenant_id=p_tenant_id
+        and (
+          drj.delivery_request_id = any(v_delivery_request_ids)
+          or drj.intervention_id = any(v_intervention_ids)
+        )
+    )
+    or exists (
       select 1 from henvalt.conversation_messages cm
       where cm.tenant_id=p_tenant_id
         and cm.conversation_id in (
@@ -488,6 +513,15 @@ begin
       select jsonb_agg(to_jsonb(x) - 'tenant_id' - 'shopify_connection_id' - 'metadata')
       from henvalt.sessions x
       where x.id = any(v_session_ids)
+    ), '[]'::jsonb),
+    'session_aliases', coalesce((
+      select jsonb_agg(to_jsonb(x) - 'tenant_id')
+      from henvalt.session_aliases x
+      where x.tenant_id=p_tenant_id
+        and x.session_reference in (
+          select s.session_reference from henvalt.sessions s
+          where s.id = any(v_session_ids)
+        )
     ), '[]'::jsonb),
     'recovery_sequences', coalesce((
       select jsonb_agg(to_jsonb(x) - 'tenant_id' - 'shopify_connection_id')
