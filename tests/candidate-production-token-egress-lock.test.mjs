@@ -205,8 +205,8 @@ test('monthly email reservations and usage measurements share one lock without t
   assert.ok(reservationMigration.includes("v_replacement := 'COALESCE(v_account.activated_at, v_account.created_at)'"));
   assert.ok(reservationMigration.includes('stable billing-account creation'));
   assert.ok(reservationMigration.includes('CREATE TRIGGER billing_accounts_mailersend_egress_lock'));
-  assert.ok(reservationMigration.includes('ON TABLE henvalt.delivery_attempts'));
-  assert.ok(reservationMigration.includes('FROM PUBLIC, anon, authenticated, service_role'));
+  assert.ok(migration.includes('ON TABLE henvalt.delivery_attempts'));
+  assert.ok(migration.includes('FROM PUBLIC, anon, authenticated, service_role'));
   const billingGuardStart = reservationMigration.indexOf('CREATE OR REPLACE FUNCTION henvalt.guard_billing_account_mailersend_egress');
   const billingGuardEnd = reservationMigration.indexOf('$function$;', billingGuardStart);
   const billingGuard = reservationMigration.slice(billingGuardStart, billingGuardEnd);
