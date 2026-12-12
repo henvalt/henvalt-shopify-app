@@ -116,7 +116,7 @@ writer_pid=""
 grep -q "REVOCATION_WRITER_ACQUIRED" "$tmpdir/revoke-after.log"
 
 # 3. Active suppression obtains the identity lock first; token RPC must reject.
-"${psql_cmd[@]}" -c "UPDATE henvalt.customers SET email_consent=true WHERE id='$customer'; UPDATE henvalt.delivery_requests SET provider_claimed_at=NULL WHERE id='$request';"
+"${psql_cmd[@]}" -c "UPDATE henvalt.customers SET email_consent=true WHERE id='$customer'; UPDATE henvalt.delivery_requests SET provider_claimed_at=NULL WHERE id='$request'; UPDATE henvalt.mailersend_email_usage_reservations SET state='RELEASED', updated_at=now() WHERE tenant_id='$tenant' AND delivery_request_id='$request' AND state='RESERVED';"
 {
   printf '%s\n' "BEGIN;"
   printf "SELECT henvalt.lock_customer_communication_identity('%s', '%s');\n" "$tenant" "$email"
