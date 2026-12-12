@@ -186,6 +186,7 @@ END;
 $function$;
 
 \ir ../supabase/migrations/20261207150000_v2_mailersend_final_egress_identity_lock.sql
+\ir ../supabase/migrations/20261207160000_mailersend_monthly_email_reservations.sql
 
 
 -- Seed a deterministic v2 delivery request and attempt for the two-session race.
@@ -294,3 +295,73 @@ END;
 $assert$;
 
 SELECT 'PASS: v2 final-egress candidate migration applies and orders recipient lock before lifecycle row locks.' AS result;
+
+
+DO $reservation_acceptance$
+DECLARE
+  v_first boolean;
+  v_second boolean;
+  v_state text;
+  v_count integer;
+BEGIN
+  UPDATE henvalt.billing_accounts
+     SET status='ACTIVE', monthly_email_limit=1, usage_cap_amount=100000
+   WHERE tenant_id='00000000-0000-0000-0000-000000000001';
+  DELETE FROM henvalt.email_usage_measurements;
+  DELETE FROM henvalt.mailersend_email_usage_reservations;
+
+  INSERT INTO henvalt.delivery_requests(
+    id,tenant_id,intervention_id,opportunity_id,recipient_reference,status,
+    provider_claimed_at,channel,provider,generation_number,provider_egress_started_at
+  ) VALUES (
+    '00000000-0000-0000-0000-000000000017',
+    '00000000-0000-0000-0000-000000000001',
+    '00000000-0000-0000-0000-000000000014',
+    NULL,'second-reservation@example.test','PENDING',NULL,'EMAIL','mailersend',1,NULL
+  ) ON CONFLICT(id) DO NOTHING;
+
+  v_first := henvalt.reserve_mailersend_email_usage_slot(
+    '00000000-0000-0000-0000-000000000001',
+    '00000000-0000-0000-0000-000000000015'
+  );
+  v_second := henvalt.reserve_mailersend_email_usage_slot(
+    '00000000-0000-0000-0000-000000000001',
+    '00000000-0000-0000-0000-000000000017'
+  );
+  IF v_first IS DISTINCT FROM true OR v_second IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'ASSERT_MONTHLY_EMAIL_RESERVATION_CAP_FAILED: %, %',v_first,v_second;
+  END IF;
+
+  SELECT count(*) INTO v_count
+    FROM henvalt.mailersend_email_usage_reservations
+   WHERE tenant_id='00000000-0000-0000-0000-000000000001'
+     AND status='RESERVED';
+  IF v_count<>1 THEN RAISE EXCEPTION 'ASSERT_ONE_IN_FLIGHT_RESERVATION_EXPECTED: %',v_count; END IF;
+
+  -- The attempt measurement replaces, rather than doubles, its reservation.
+  INSERT INTO henvalt.email_usage_measurements(
+    tenant_id,delivery_attempt_id,billable_units
+  ) VALUES (
+    '00000000-0000-0000-0000-000000000001',
+    '00000000-0000-0000-0000-000000000016',1
+  );
+  SELECT status INTO v_state
+    FROM henvalt.mailersend_email_usage_reservations
+   WHERE tenant_id='00000000-0000-0000-0000-000000000001'
+     AND delivery_request_id='00000000-0000-0000-0000-000000000015';
+  IF v_state IS DISTINCT FROM 'CONSUMED' THEN
+    RAISE EXCEPTION 'ASSERT_RESERVATION_NOT_CONSUMED_BY_ATTEMPT_MEASUREMENT';
+  END IF;
+
+  v_first := henvalt.reserve_mailersend_email_usage_slot(
+    '00000000-0000-0000-0000-000000000001',
+    '00000000-0000-0000-0000-000000000015'
+  );
+  v_second := henvalt.reserve_mailersend_email_usage_slot(
+    '00000000-0000-0000-0000-000000000017'
+  );
+  IF v_first IS DISTINCT FROM true OR v_second IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'ASSERT_CONSUMED_USAGE_REMAINS_COUNTED: %, %',v_first,v_second;
+  END IF;
+END;
+$reservation_acceptance$;
