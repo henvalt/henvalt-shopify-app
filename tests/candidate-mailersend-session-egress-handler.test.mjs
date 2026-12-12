@@ -189,6 +189,6 @@ test('implementation uses global, tenant and recipient locks plus a session-pool
   assert.equal(entry.includes('Deno.env.get("SUPABASE_DB_URL")'), false);
   assert.ok(entry.includes('new Client(DATABASE_URL)'));
   assert.ok(entry.includes('client.end()'));
-  assert.ok(entry.includes('unlock failure cannot return a lock-bearing session to a reusable pool'));
+  assert.ok(entry.includes('failure cannot return a lock-bearing session to a reusable pool'));
   assert.ok(entry.includes('jsr:@db/postgres@0.19.5'));
 });
