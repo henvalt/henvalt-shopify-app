@@ -38,10 +38,13 @@ begin
     raise exception 'tenant, verified connection, and Shopify customer id are required';
   end if;
 
-  if not exists (
-    select 1 from henvalt.shopify_connections c
-    where c.id = p_shopify_connection_id and c.tenant_id = p_tenant_id
-  ) then
+  perform 1
+  from henvalt.shopify_connections c
+  where c.id = p_shopify_connection_id
+    and c.tenant_id = p_tenant_id
+  for key share;
+
+  if not found then
     raise exception 'privacy export connection does not belong to tenant';
   end if;
 
@@ -429,6 +432,8 @@ declare
   v_customer_email text;
   v_result jsonb;
   v_updated integer;
+  v_connection_domain text;
+  v_connection_shop_id text;
 begin
   if p_privacy_request_id is null or p_lease_token is null then
     raise exception 'request id and lease token are required';
@@ -449,6 +454,20 @@ begin
     or v_request.shopify_connection_id is null
   then
     raise exception 'privacy request lease or pinned connection is not current';
+  end if;
+
+  select lower(c.shop_domain), c.shopify_shop_id
+    into v_connection_domain, v_connection_shop_id
+  from henvalt.shopify_connections c
+  where c.id=v_request.shopify_connection_id
+    and c.tenant_id=v_request.tenant_id
+  for key share;
+
+  if not found
+    or v_connection_domain is distinct from lower(v_request.shop_domain)
+    or v_connection_shop_id is distinct from v_request.shopify_shop_id
+  then
+    raise exception 'privacy request pinned connection identity no longer matches';
   end if;
 
   v_customer_email := nullif(lower(trim(coalesce(
