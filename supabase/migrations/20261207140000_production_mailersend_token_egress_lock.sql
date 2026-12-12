@@ -794,6 +794,20 @@ BEGIN
     E'       AND COALESCE(NULLIF(w.metadata->>''payment_reconciliation_next_at'','''')::timestamptz, now()) <= now()\n       AND w.tenant_id = ANY(v_locked_tenant_ids)');
   IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_DEFERRED_RECONCILIATION_FILTER_FAILED'; END IF;
   EXECUTE v_patched;
+
+  -- Billing measurements feed the usage-cap check at final send authorization.
+  -- Acquire tenant eligibility before the ledger row lock and before inserting
+  -- the measurement so the send's tenant shared lock sees a committed total.
+  v_oid := to_regprocedure('henvalt.measure_billing_entry(uuid,numeric)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'MAILERSEND_BILLING_MEASUREMENT_RPC_MISSING'; END IF;
+  v_definition := pg_get_functiondef(v_oid);
+  v_patched := replace(
+    v_definition,
+    E'  SELECT tenant_id, amount, currency, billable, created_at\n    INTO v_tenant_id, v_amount, v_currency, v_billable, v_created_at\n    FROM henvalt.revenue_ledger\n   WHERE id = p_ledger_entry_id\n   FOR UPDATE;',
+    E'  SELECT tenant_id INTO v_tenant_id\n    FROM henvalt.revenue_ledger\n   WHERE id = p_ledger_entry_id;\n\n  IF v_tenant_id IS NULL THEN\n    RAISE EXCEPTION ''Ledger entry not found'';\n  END IF;\n\n  PERFORM henvalt.lock_tenant_mailersend_egress(v_tenant_id);\n\n  SELECT tenant_id, amount, currency, billable, created_at\n    INTO v_tenant_id, v_amount, v_currency, v_billable, v_created_at\n    FROM henvalt.revenue_ledger\n   WHERE id = p_ledger_entry_id\n   FOR UPDATE;'
+  );
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_BILLING_MEASUREMENT_TENANT_LOCK_PATCH_FAILED'; END IF;
+  EXECUTE v_patched;
 END;
 $patch$;
 
