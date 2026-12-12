@@ -942,6 +942,20 @@ BEGIN
   );
   IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_BILLING_MEASUREMENT_TENANT_LOCK_PATCH_FAILED'; END IF;
   EXECUTE v_patched;
+
+  -- Resolve or consume the reservation only after the provider result is
+  -- persisted. Failed attempts release a slot only when no earlier billable
+  -- attempt exists for the same request.
+  v_oid := to_regprocedure('henvalt.record_delivery_result(uuid,text,text,integer,henvalt.delivery_state,text,boolean,jsonb)');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'MAILERSEND_USAGE_RESERVATION_RESULT_RPC_MISSING'; END IF;
+  v_definition := pg_get_functiondef(v_oid);
+  v_patched := replace(
+    v_definition,
+    'RETURNING id INTO v_attempt_id;',
+    E'RETURNING id INTO v_attempt_id;\n\n  UPDATE henvalt.mailersend_email_usage_reservations r\n     SET state = CASE\n       WHEN p_state IN (''ACCEPTED'',''DELIVERED'',''UNKNOWN'') THEN ''CONSUMED''\n       WHEN p_state IN (''FAILED'',''REJECTED'')\n         AND NOT EXISTS (\n           SELECT 1\n             FROM henvalt.email_usage_measurements eum\n             JOIN henvalt.delivery_attempts da ON da.id = eum.delivery_attempt_id\n            WHERE da.tenant_id = v_tenant_id\n              AND da.delivery_request_id = p_delivery_request_id\n         ) THEN ''RELEASED''\n       ELSE r.state\n     END,\n         updated_at = now()\n   WHERE r.tenant_id = v_tenant_id\n     AND r.delivery_request_id = p_delivery_request_id\n     AND r.state IN (''RESERVED'',''CONSUMED'');'
+  );
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_USAGE_RESERVATION_RESULT_PATCH_FAILED'; END IF;
+  EXECUTE v_patched;
 END;
 $patch$;
 
