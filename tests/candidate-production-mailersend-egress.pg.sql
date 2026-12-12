@@ -906,6 +906,17 @@ BEGIN
     RAISE EXCEPTION 'ASSERT_MONTHLY_USAGE_RESERVATION_TABLE_OR_RPC_ACL_INVALID';
   END IF;
 
+  SELECT pg_get_functiondef(
+    'henvalt.record_delivery_result(uuid,text,text,integer,henvalt.delivery_state,text,boolean,jsonb)'::regprocedure
+  ) INTO v_definition;
+  IF position('lock_tenant_mailersend_egress(v_tenant_id)' IN v_definition) = 0
+     OR position('mailer-send-usage-reservation:' IN v_definition) = 0
+     OR position('lock_tenant_mailersend_egress(v_tenant_id)' IN v_definition)
+        > position('FOR UPDATE' IN v_definition)
+     OR position('UPDATE henvalt.mailersend_email_usage_reservations' IN v_definition) = 0 THEN
+    RAISE EXCEPTION 'ASSERT_DELIVERY_RESULT_USAGE_RESERVATION_LOCK_OR_STATE_PATCH_MISSING';
+  END IF;
+
   IF position('mark_mailersend_provider_egress_started' IN v_definition) > 0 THEN
     RAISE EXCEPTION 'ASSERT_STAGING_MARKER_LEAKED_INTO_PRODUCTION_CANDIDATE';
   END IF;
