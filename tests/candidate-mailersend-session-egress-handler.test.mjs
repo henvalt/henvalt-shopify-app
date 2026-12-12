@@ -51,7 +51,7 @@ function createDb({ token = 'x'.repeat(40), sender = payload.from_email } = {}) 
       }
       return { rows: [] };
     },
-    async release() { sessionAlive = false; heldLocks = 0; events.push({ kind: 'release' }); },
+    async release() { heldLocks = 0; events.push({ kind: 'release' }); },
   };
   return {
     db,
