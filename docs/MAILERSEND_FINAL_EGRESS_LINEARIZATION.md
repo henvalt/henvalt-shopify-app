@@ -128,3 +128,44 @@ This review is not production approval. Keep PR #55 draft and isolated from `mai
 - The connected n8n workflow read failed internally during this review, so the actual currently active workflow and its complete caller graph remain unverified.
 
 **Cutover gate:** do not apply the legacy-RPC retirement migration or assume production uses the v2 result contract until the live HENVALT_DELIVERY graph is read and verified to call the v2 Edge Function and v2 result RPC, and the one-off route is confirmed disabled or separately authorized. The repository snapshots alone do not satisfy that gate.
+
+
+## Atomic monthly email-slot reservation (2026-12-12)
+
+The previous final-entitlement helper checked committed `email_usage_measurements`
+only. Because multiple sends to different recipients hold compatible shared
+tenant locks, they could all observe the same final monthly slot before any
+post-attempt measurement was written.
+
+Candidate migration
+`20261207160000_mailersend_monthly_email_reservations.sql` adds a
+tenant/request-keyed reservation table. The reservation helper takes a short
+`billing_accounts FOR UPDATE` lock, rechecks current billing entitlement and
+the count of measured usage plus active reservations, then inserts one
+reservation in the same transaction as the final authorization boundary.
+
+- Legacy v1 token release reserves the slot before claiming the delivery
+  request. If the claim or token release fails, the transaction rolls back the
+  reservation.
+- V2 final egress reserves after identity/lifecycle validation and before the
+  durable egress marker. If that marker denies, the reservation is removed in
+  the same transaction.
+- When an attempt usage measurement is inserted, an AFTER INSERT trigger marks
+  the corresponding reservation `CONSUMED`. The persisted measurement then
+  counts in place of the reservation, avoiding double counting.
+- A reservation with no corresponding usage measurement remains `RESERVED`.
+  This is deliberately conservative for ambiguous provider handoffs; it can
+  temporarily consume a slot until manual reconciliation.
+- Repeated authorization for the same request in the same cycle is idempotent.
+  A new request cannot reuse that reservation.
+
+The production-shaped PostgreSQL fixture now applies the reservation migration
+after both the v1 and v2 egress candidates. SQL acceptance tests cover the
+one-slot ceiling, consumption by an attempt measurement, and idempotent replay.
+A two-session shell race starts two distinct requests against a one-email limit
+and expects exactly one reservation to succeed. These tests are source only
+until the candidate workflow completes successfully.
+
+This does not prove the full production delivery pipeline is correct. The
+active n8n caller graph, deployed handler cutover, reservation reconciliation
+for ambiguous sends, and disposable PostgreSQL workflow must still be verified.
