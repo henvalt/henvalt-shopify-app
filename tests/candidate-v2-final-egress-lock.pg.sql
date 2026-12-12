@@ -331,10 +331,10 @@ BEGIN
   SELECT pg_get_functiondef(
     'henvalt.guard_tenant_mailersend_egress()'::regprocedure
   ) INTO v_guard;
-  IF position('FROM henvalt.billing_accounts' IN v_guard)=0
-     OR position('FOR UPDATE' IN v_guard)=0
+  IF position('pg_advisory_xact_lock' IN v_guard)=0
+     OR position('henvalt:mailer-send-usage-reservation:' IN v_guard)=0
      OR position('lock_tenant_mailersend_egress' IN v_guard)>0 THEN
-    RAISE EXCEPTION 'ASSERT_USAGE_MEASUREMENT_GUARD_USES_BILLING_ROW_LOCK';
+    RAISE EXCEPTION 'ASSERT_USAGE_MEASUREMENT_GUARD_USES_RESERVATION_LOCK';
   END IF;
 
   v_ok := henvalt.begin_mailersend_delivery_egress_v2(
