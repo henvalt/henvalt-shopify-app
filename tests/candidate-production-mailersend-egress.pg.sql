@@ -1246,11 +1246,34 @@ UPDATE henvalt.delivery_requests
 CREATE TEMP TABLE usage_test_attempt(id uuid);
 
 DO $reserve_initial$
+DECLARE
+  v_ok boolean;
 BEGIN
-  IF henvalt.reserve_mailersend_email_usage_slot(
+  IF NOT EXISTS (
+    SELECT 1 FROM henvalt.delivery_requests dr
+     WHERE dr.id='00000000-0000-0000-0000-000000000005'
+       AND dr.tenant_id='00000000-0000-0000-0000-000000000001'
+       AND dr.status='UNKNOWN'
+       AND dr.channel='EMAIL'
+       AND lower(coalesce(dr.provider,''))='mailersend'
+       AND dr.provider_claimed_at IS NULL
+  ) THEN
+    RAISE EXCEPTION 'ASSERT_RESERVATION_FIXTURE_REQUEST_NOT_ELIGIBLE';
+  END IF;
+
+  BEGIN
+    PERFORM henvalt.assert_mailersend_delivery_entitlement(
+      '00000000-0000-0000-0000-000000000001'
+    );
+  EXCEPTION WHEN OTHERS THEN
+    RAISE EXCEPTION 'ASSERT_RESERVATION_FIXTURE_ENTITLEMENT_FAILED: %',SQLERRM;
+  END;
+
+  v_ok := henvalt.reserve_mailersend_email_usage_slot(
     '00000000-0000-0000-0000-000000000001',
     '00000000-0000-0000-0000-000000000005'
-  ) IS NOT TRUE THEN
+  );
+  IF v_ok IS NOT TRUE THEN
     RAISE EXCEPTION 'ASSERT_FIRST_USAGE_RESERVATION_DENIED';
   END IF;
 END;
