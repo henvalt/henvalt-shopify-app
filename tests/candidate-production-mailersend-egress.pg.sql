@@ -406,6 +406,7 @@ DECLARE
   v_tenant_id uuid;
   v_order_id text;
   v_existing uuid;
+  v_email text;
 BEGIN
   IF v_tenant_id IS NULL THEN
     RAISE EXCEPTION 'Canonical event not found';
@@ -918,9 +919,14 @@ BEGIN
   IF position('lock_customer_communication_identity_pair' IN v_definition) = 0
      OR position('lock_customer_communication_identity_pair' IN v_definition)
         > position('UPDATE henvalt.orders' IN v_definition)
+     OR position('SELECT lower(c.email) INTO v_existing_email' IN v_definition) = 0
+     OR position('SELECT lower(c.email) INTO v_existing_email' IN v_definition)
+        > position('lock_customer_communication_identity_pair' IN v_definition)
      OR position('lock_tenant_mailersend_egress' IN v_definition) = 0
      OR position('lock_tenant_mailersend_egress' IN v_definition)
-        > position('v_order_id :=' IN v_definition) THEN
+        > position('v_order_id :=' IN v_definition)
+     OR position('lock_tenant_mailersend_egress' IN v_definition)
+        > position('lock_customer_communication_identity_pair' IN v_definition) THEN
     RAISE EXCEPTION 'ASSERT_ORDER_PROJECTION_RECIPIENT_OR_TENANT_LOCK_MISSING_OR_LATE';
   END IF;
 
