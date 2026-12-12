@@ -186,6 +186,10 @@ CREATE TABLE henvalt.delivery_attempts (
   attempted_at timestamptz DEFAULT now(),
   UNIQUE (delivery_request_id, attempt_number)
 );
+-- Deliberately model an over-permissive pre-migration grant. The candidate
+-- migration must revoke this so the patched SECURITY DEFINER RPC is the only
+-- path that can create usage-bearing delivery attempts.
+GRANT SELECT, INSERT, UPDATE, DELETE ON henvalt.delivery_attempts TO service_role;
 CREATE TABLE henvalt.unsubscribe_tokens (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid,
@@ -1434,3 +1438,23 @@ WHERE id IN (
 );
 
 
+
+
+DO $attempt_write_boundary$
+BEGIN
+  IF has_table_privilege('service_role','henvalt.delivery_attempts','INSERT')
+     OR has_table_privilege('service_role','henvalt.delivery_attempts','UPDATE')
+     OR has_table_privilege('service_role','henvalt.delivery_attempts','DELETE')
+     OR has_table_privilege('authenticated','henvalt.delivery_attempts','INSERT')
+     OR has_table_privilege('anon','henvalt.delivery_attempts','INSERT') THEN
+    RAISE EXCEPTION 'ASSERT_DELIVERY_ATTEMPT_DIRECT_DML_NOT_REVOKED';
+  END IF;
+  IF NOT has_function_privilege(
+    'service_role',
+    'henvalt.record_delivery_result(uuid,text,text,integer,henvalt.delivery_state,text,boolean,jsonb)',
+    'EXECUTE'
+  ) THEN
+    RAISE EXCEPTION 'ASSERT_DELIVERY_RESULT_RPC_NOT_EXECUTABLE';
+  END IF;
+END;
+$attempt_write_boundary$;
