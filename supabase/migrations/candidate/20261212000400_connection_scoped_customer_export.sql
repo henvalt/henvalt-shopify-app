@@ -433,6 +433,23 @@ begin
     v_request.payload #>> '{email}'
   ))), '');
 
+  if nullif(trim(v_request.customer_id), '') is null then
+    update henvalt.shopify_privacy_requests
+    set result_payload=null,
+        result_expires_at=null
+    where id=p_privacy_request_id
+      and status='PROCESSING'
+      and lease_token=p_lease_token
+      and lease_expires_at > now();
+    get diagnostics v_updated = row_count;
+    if v_updated <> 1 then raise exception 'privacy request lease expired during identity review'; end if;
+    return jsonb_build_object(
+      'found', false,
+      'review_required', true,
+      'reason', 'shopify_customer_id_missing_connection_scoped_export_requires_review'
+    );
+  end if;
+
   v_result := henvalt.export_shopify_customer_data_scoped(
     v_request.tenant_id,
     v_request.shopify_connection_id,
