@@ -183,5 +183,6 @@ test('monthly email ceiling uses atomic reservations and consumes them with atte
   assert.ok(reservationMigration.includes("r.status='RESERVED'"));
   assert.ok(reservationMigration.includes('MAILERSEND_MONTHLY_EMAIL_LIMIT_REACHED') ||
     migration.includes('reserve_mailersend_email_usage_slot'));
-  assert.ok(reservationMigration.includes('ASSERT_MAILERSEND'));
+  assert.ok(reservationMigration.includes('HENVALT email usage limit reached'));
+  assert.ok(reservationMigration.includes('mailersend_email_usage_reservations'));
 });
