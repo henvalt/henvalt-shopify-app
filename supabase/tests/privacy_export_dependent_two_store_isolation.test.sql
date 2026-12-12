@@ -385,7 +385,7 @@ begin
   insert into henvalt.delivery_generation_incidents(
     tenant_id,intervention_id,delivery_request_id,incident_type,details
   ) values (
-    v_tenant,v_intervention_a,v_delivery_a,'privacy-export-test',
+    v_tenant,v_intervention_a,v_delivery_a,'LATE_PROVIDER_ACCEPTANCE',
     jsonb_build_object('recipient',v_email)
   ) returning id into v_incident_id;
   v_result := henvalt.export_shopify_customer_data_scoped(v_tenant,v_conn_a,v_customer_id_a,v_email);
