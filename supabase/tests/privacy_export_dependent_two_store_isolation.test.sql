@@ -111,10 +111,10 @@ begin
   returning id into v_provider_b;
 
   insert into henvalt.customer_conversations(tenant_id,delivery_request_id,customer_id,opportunity_id,recovery_id,intervention_id,reply_token_hash)
-  values (v_tenant,v_delivery_a,v_customer_a,v_opp_a,v_sequence_a,v_intervention_a,'reply-a-'||gen_random_uuid()::text)
+  values (v_tenant,v_delivery_a,v_customer_a,v_opp_a,v_sequence_a,v_intervention_a,repeat('a',64))
   returning id into v_conversation_a;
   insert into henvalt.customer_conversations(tenant_id,delivery_request_id,customer_id,opportunity_id,recovery_id,intervention_id,reply_token_hash)
-  values (v_tenant,v_delivery_b,v_customer_b,v_opp_b,v_sequence_b,v_intervention_b,'reply-b-'||gen_random_uuid()::text)
+  values (v_tenant,v_delivery_b,v_customer_b,v_opp_b,v_sequence_b,v_intervention_b,repeat('b',64))
   returning id into v_conversation_b;
 
   insert into henvalt.conversation_messages(tenant_id,conversation_id,provider_event_id,sender_email,recipient_email,body_text)
@@ -262,7 +262,7 @@ begin
   insert into henvalt.customer_conversations(
     tenant_id,delivery_request_id,customer_id,opportunity_id,recovery_id,intervention_id,reply_token_hash
   ) values (
-    v_tenant,v_delivery_b,v_customer_a,v_opp_a,v_sequence_a,v_intervention_a,'bad-conversation-'||gen_random_uuid()::text
+    v_tenant,v_delivery_b,v_customer_a,v_opp_a,v_sequence_a,v_intervention_a,repeat('c',64)
   ) returning id into v_bad_conversation;
 
   v_result := henvalt.export_shopify_customer_data_scoped(v_tenant,v_conn_a,v_customer_id_a,v_email);
