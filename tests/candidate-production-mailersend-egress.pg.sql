@@ -61,6 +61,8 @@ CREATE TABLE henvalt.email_usage_measurements (
   billable_units integer,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE UNIQUE INDEX email_usage_measurements_delivery_attempt_id_key
+  ON henvalt.email_usage_measurements(delivery_attempt_id);
 CREATE TABLE henvalt.communication_jurisdiction_policies (
   country_code text PRIMARY KEY,
   policy_profile text,
@@ -753,6 +755,29 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION henvalt.measure_email_usage_after_attempt()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'henvalt', 'pg_temp'
+AS $function$
+BEGIN
+  IF NEW.state NOT IN ('ACCEPTED','DELIVERED','UNKNOWN') THEN
+    RETURN NEW;
+  END IF;
+  INSERT INTO henvalt.email_usage_measurements(
+    tenant_id,delivery_attempt_id,billable_units,created_at
+  ) VALUES (NEW.tenant_id,NEW.id,1,NEW.attempted_at)
+  ON CONFLICT (delivery_attempt_id) DO NOTHING;
+  RETURN NEW;
+END;
+$function$;
+
+CREATE TRIGGER measure_email_usage_after_attempt
+AFTER INSERT ON henvalt.delivery_attempts
+FOR EACH ROW
+EXECUTE FUNCTION henvalt.measure_email_usage_after_attempt();
+
 CREATE OR REPLACE FUNCTION henvalt.record_delivery_result(
   p_delivery_request_id uuid, p_provider text, p_provider_message_id text,
   p_provider_status_code integer, p_state henvalt.delivery_state,
@@ -1325,8 +1350,7 @@ SELECT henvalt.record_delivery_result(
   '00000000-0000-0000-0000-000000000005',
   'mailersend','fixture-accepted-2',202,'ACCEPTED',NULL,false,'{}'::jsonb
 );
-INSERT INTO henvalt.email_usage_measurements(tenant_id,delivery_attempt_id,billable_units)
-SELECT '00000000-0000-0000-0000-000000000001',id,1 FROM usage_test_attempt;
+-- The production-shaped AFTER INSERT trigger records the accepted attempt once.
 
 SELECT henvalt.record_delivery_result(
   '00000000-0000-0000-0000-000000000005',
@@ -1350,5 +1374,63 @@ BEGIN
   END IF;
 END;
 $reservation_consumed$;
+
+-- A provider delivery status is not a second outbound send for the same request.
+INSERT INTO henvalt.delivery_requests(
+  id,tenant_id,recipient_reference,status,channel,provider,provider_claimed_at
+) VALUES
+  ('00000000-0000-0000-0000-000000000006','00000000-0000-0000-0000-000000000001','status-update@example.test','UNKNOWN','EMAIL','mailersend',NULL),
+  ('00000000-0000-0000-0000-000000000007','00000000-0000-0000-0000-000000000001','failed-then-accepted@example.test','UNKNOWN','EMAIL','mailersend',NULL);
+
+SELECT henvalt.record_delivery_result(
+  '00000000-0000-0000-0000-000000000006','mailersend','status-accepted',202,'ACCEPTED',NULL,false,'{}'::jsonb
+);
+SELECT henvalt.record_delivery_result(
+  '00000000-0000-0000-0000-000000000006','mailersend','status-delivered',200,'DELIVERED',NULL,false,'{}'::jsonb
+);
+SELECT henvalt.record_delivery_result(
+  '00000000-0000-0000-0000-000000000007','mailersend','retry-failed',400,'FAILED','provider_rejected',false,'{}'::jsonb
+);
+SELECT henvalt.record_delivery_result(
+  '00000000-0000-0000-0000-000000000007','mailersend','retry-accepted',202,'ACCEPTED',NULL,false,'{}'::jsonb
+);
+
+DO $per_request_usage_dedupe$
+DECLARE v_status_update_units integer; v_retry_units integer;
+BEGIN
+  SELECT count(*) INTO v_status_update_units
+    FROM henvalt.email_usage_measurements eum
+    JOIN henvalt.delivery_attempts da ON da.id=eum.delivery_attempt_id
+   WHERE da.delivery_request_id='00000000-0000-0000-0000-000000000006';
+  SELECT count(*) INTO v_retry_units
+    FROM henvalt.email_usage_measurements eum
+    JOIN henvalt.delivery_attempts da ON da.id=eum.delivery_attempt_id
+   WHERE da.delivery_request_id='00000000-0000-0000-0000-000000000007';
+  IF v_status_update_units<>1 THEN
+    RAISE EXCEPTION 'ASSERT_ACCEPTED_DELIVERED_COUNTS_ONE_BILLABLE_EMAIL: %',v_status_update_units;
+  END IF;
+  IF v_retry_units<>1 THEN
+    RAISE EXCEPTION 'ASSERT_FAILED_THEN_ACCEPTED_COUNTS_ONE_BILLABLE_EMAIL: %',v_retry_units;
+  END IF;
+END;
+$per_request_usage_dedupe$;
+
+DELETE FROM henvalt.email_usage_measurements eum
+USING henvalt.delivery_attempts da
+WHERE da.id=eum.delivery_attempt_id
+  AND da.delivery_request_id IN (
+    '00000000-0000-0000-0000-000000000006',
+    '00000000-0000-0000-0000-000000000007'
+  );
+DELETE FROM henvalt.delivery_attempts
+WHERE delivery_request_id IN (
+  '00000000-0000-0000-0000-000000000006',
+  '00000000-0000-0000-0000-000000000007'
+);
+DELETE FROM henvalt.delivery_requests
+WHERE id IN (
+  '00000000-0000-0000-0000-000000000006',
+  '00000000-0000-0000-0000-000000000007'
+);
 
 
