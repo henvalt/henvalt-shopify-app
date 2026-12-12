@@ -158,6 +158,12 @@ reservation.
 - The usage-measurement trigger uses that same reservation lock. It does not
   try to upgrade v2's shared tenant eligibility lock to exclusive, avoiding a
   shared-to-exclusive advisory-lock upgrade deadlock.
+- Production grants `service_role` direct DML on `billing_accounts`. Candidate
+  migration 16000 adds a BEFORE trigger that takes the exclusive tenant
+  eligibility lock for direct INSERT/UPDATE/DELETE, so a status/cap change
+  cannot bypass the in-flight provider handoff boundary. The race suite now
+  tests a direct `UPDATE henvalt.billing_accounts`, not only a control-plane
+  RPC.
 - The candidate PostgreSQL fixtures cover the reservation lifecycle, v2
   attempt-measurement path, and a two-session one-slot race where exactly one
   of two distinct requests may reserve the final slot.
