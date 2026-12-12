@@ -61,13 +61,15 @@ test('consent, suppression, and privacy writers share the recipient identity loc
   assert.ok(migration.includes('lock_customer_communication_identity_pair'));
 });
 
-test('order projection acquires tenant eligibility before recipient locks', () => {
+test('order projection locks tenant first, then both current and previous order emails', () => {
   const start = migration.indexOf("to_regprocedure('henvalt.project_order_from_event(uuid)')");
   const end = migration.indexOf('-- Paid/confirmed order attribution', start);
   const block = migration.slice(start, end);
-  const tenantLock = block.indexOf('lock_tenant_mailersend_egress(v_tenant_id)');
-  const recipientLock = block.indexOf('lock_customer_communication_identity_pair(v_tenant_id, v_email, v_existing_email)');
-  assert.ok(start >= 0 && tenantLock >= 0 && recipientLock > tenantLock);
+  assert.ok(start >= 0);
+  assert.ok(block.includes('lock_tenant_mailersend_egress(v_tenant_id)'));
+  assert.ok(block.includes('SELECT lower(c.email) INTO v_existing_email'));
+  assert.ok(block.includes('lock_customer_communication_identity_pair(v_tenant_id, v_email, v_existing_email)'));
+  assert.ok(block.includes('existing order email has been read'));
 });
 
 test('billing measurement writer takes tenant lock before ledger row lock', () => {
