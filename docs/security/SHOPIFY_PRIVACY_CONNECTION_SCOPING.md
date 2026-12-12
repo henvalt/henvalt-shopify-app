@@ -226,3 +226,6 @@ Two new candidate files have been added:
 This is an interim safety stop, not a functioning customer export. It intentionally withholds the export until connection-scoped collection and two-store tests are implemented. The old low-level tenant export routine still exists and must be reviewed for effective privileges and other callers; this candidate wrapper change alone does not prove all alternate entry points are closed.
 
 No candidate migration or test has been executed. No staging or production changes have been made.
+
+
+The same live ACL review found that the low-level `export_shopify_customer_data(uuid,text,text)` routine is `SECURITY DEFINER` and grants `EXECUTE` to `service_role`. That is an additional direct API/PostgREST entry point to the tenant-wide exporter, separate from the lease worker. The candidate fail-closed migration now revokes direct execution from `public`, `anon`, `authenticated`, and `service_role`; the disposable regression test asserts that `service_role` no longer has execute privilege. This must still be validated in a disposable database, and any legitimate internal callers must be migrated to a scoped implementation before the change is deployed.
