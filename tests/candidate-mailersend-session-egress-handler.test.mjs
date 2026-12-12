@@ -19,8 +19,11 @@ const payload = {
 
 function createDb({ token = 'x'.repeat(40), sender = payload.from_email } = {}) {
   const events = [];
+  let sessionAlive = true;
+  let heldLocks = 0;
   const db = {
     async queryObject(query, args = []) {
+      if (!sessionAlive) throw new Error('synthetic PostgreSQL session lost');
       const normalized = query.replace(/\s+/g, ' ').trim();
       events.push({ kind: 'sql', query: normalized, args });
       if (normalized.includes('recipient_reference')) {
@@ -29,8 +32,14 @@ function createDb({ token = 'x'.repeat(40), sender = payload.from_email } = {}) 
       if (normalized.includes('sending_identities')) {
         return { rows: sender ? [{ sender_reference: sender }] : [] };
       }
-      if (normalized.includes('pg_advisory_lock_shared(') || normalized.includes('pg_advisory_lock(')) return { rows: [{ locked: null }] };
-      if (normalized.includes('pg_advisory_unlock_shared(') || normalized.includes('pg_advisory_unlock(')) return { rows: [{ unlocked: true }] };
+      if (normalized.includes('pg_advisory_lock_shared(') || normalized.includes('pg_advisory_lock(')) {
+        heldLocks++;
+        return { rows: [{ locked: null }] };
+      }
+      if (normalized.includes('pg_advisory_unlock_shared(') || normalized.includes('pg_advisory_unlock(')) {
+        heldLocks = Math.max(0, heldLocks - 1);
+        return { rows: [{ unlocked: true }] };
+      }
       if (normalized === 'BEGIN' || normalized === 'COMMIT' || normalized === 'ROLLBACK') {
         return { rows: [] };
       }
@@ -42,9 +51,18 @@ function createDb({ token = 'x'.repeat(40), sender = payload.from_email } = {}) 
       }
       return { rows: [] };
     },
-    async release() { events.push({ kind: 'release' }); },
+    async release() { sessionAlive = false; heldLocks = 0; events.push({ kind: 'release' }); },
   };
-  return { db, events };
+  return {
+    db,
+    events,
+    dropSession() {
+      sessionAlive = false;
+      heldLocks = 0;
+      events.push({ kind: 'session-lost' });
+    },
+    get heldLocks() { return heldLocks; },
+  };
 }
 
 const request = (body = payload) => new Request('https://edge.test/deliver', {
@@ -308,4 +326,45 @@ test('a second invocation for the same claimed request cannot make a second prov
   assert.equal((await second.json()).error, 'delivery_egress_failed_closed');
   assert.equal(claimCount, 2);
   assert.equal(providerCalls, 1);
+});
+
+
+test('fault injection: lost PostgreSQL session drops advisory locks while provider fetch is still pending', async () => {
+  const { db, events, dropSession, heldLocks } = createDb();
+  let providerCalls = 0;
+  let providerStarted;
+  let resolveProvider;
+  const started = new Promise((resolve) => { providerStarted = resolve; });
+  const providerResponse = new Promise((resolve) => { resolveProvider = resolve; });
+
+  const handler = createStrictDeliveryHandler({
+    serviceRoleKey: 'service-secret',
+    acquireDbSession: async () => db,
+    fetchImpl: async () => {
+      providerCalls++;
+      providerStarted();
+      return providerResponse;
+    },
+  });
+
+  const responsePromise = handler(request());
+  await started;
+  assert.equal(providerCalls, 1);
+  assert.equal(heldLocks, 3, 'policy, tenant and recipient locks are held during provider handoff');
+  assert.ok(events.some((event) => event.kind === 'sql' && event.query === 'COMMIT'));
+
+  // Model PostgreSQL's server-side behavior on an unexpected session disconnect:
+  // session-level advisory locks are released immediately, independent of the
+  // still-pending provider HTTP promise. This is fault injection, not a real
+  // PostgreSQL/Session Pooler integration test.
+  dropSession();
+  assert.equal(heldLocks, 0);
+  assert.ok(events.some((event) => event.kind === 'session-lost'));
+
+  // The provider request is deliberately still pending at the point locks vanish.
+  resolveProvider(new Response(JSON.stringify({ message: 'accepted after DB session loss' }), { status: 202 }));
+  const response = await responsePromise;
+  assert.equal(response.status, 202);
+  assert.equal(providerCalls, 1);
+  assert.equal(heldLocks, 0);
 });
