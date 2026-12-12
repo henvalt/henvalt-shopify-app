@@ -54,6 +54,10 @@ begin
   end if;
 
   v_result := henvalt.process_shopify_privacy_queue(2, 120);
+  if coalesce((v_result->>'review_required')::integer, 0) <> 2
+     or coalesce((v_result->>'failed')::integer, 0) <> 0 then
+    raise exception 'privacy queue did not safely review both erasure requests: %', v_result;
+  end if;
 
   select status into v_status
   from henvalt.shopify_privacy_requests
