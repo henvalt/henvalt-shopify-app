@@ -137,6 +137,7 @@ begin
       or x.opportunity_id = any(v_opportunity_ids)
       or x.intervention_id = any(v_intervention_ids)
       or x.delivery_request_id = any(v_delivery_request_ids)
+      or x.recovery_id = any(v_recovery_ids)
     );
 
   select coalesce(array_agg(x.id), array[]::uuid[])
