@@ -236,3 +236,6 @@ The same live ACL review found that the low-level `export_shopify_customer_data(
 - Staging has an active cron job invoking `henvalt.process_shopify_privacy_queue(5,120)` every minute. At the time of inspection, staging had zero privacy request rows and zero stored export payloads. This is a point-in-time observation, not a guarantee about future queue contents.
 - Production also exposes a `SECURITY DEFINER` `henvalt.export_shopify_customer_data(uuid,text,text)` routine with `EXECUTE` granted to `service_role`. The production privacy worker wrapper was not present in the returned function inventory for this check, so do not infer that the staging cron path is deployed in production.
 - The candidate privilege revocation therefore needs a production-specific migration/review as well; do not assume the staging candidate migration alone addresses the production API surface.
+
+
+A follow-up read of the production function definition confirms it contains the same tenant/email-based export predicates as staging, including the same broad JSON collections. Production's low-level function is `SECURITY DEFINER` and has `EXECUTE` granted to `service_role`. This confirms the unsafe direct export capability exists in production; it does not prove that any cross-store export has actually been requested or disclosed.
