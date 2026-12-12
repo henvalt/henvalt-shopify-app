@@ -310,3 +310,16 @@ A new disposable regression test,
 - Payload/metadata/header/attachment fields are excluded from some sections pending a deliberate PII and secret-field policy; export completeness must be reviewed against Shopify's current privacy requirements before release.
 - Customer erasure and per-connection shop erasure remain unimplemented.
 - No SQL tests or candidate migrations have been executed. No staging or production changes have been made.
+
+
+## Follow-up implementation refinement and CI result (2026-12-12)
+
+The candidate connection-scoped export was tightened after reviewing the live FK definitions:
+- Recovery interventions are now selected only when both their opportunity and recovery sequence resolve to the pinned connection.
+- Delivery requests are selected only through scoped interventions, with any optional opportunity reference also required to be scoped.
+- Conversation records are included only when customer, opportunity, intervention, delivery request, and recovery sequence references all resolve to the same scoped ID sets.
+- A candidate conversation with a mixed-store relationship, or a conversation message whose provider event does not resolve through a scoped delivery request, forces manual review.
+- The export wrapper now locks and revalidates the pinned connection's tenant, domain, and signed Shopify shop ID before producing the result.
+- Functions use an empty search path and schema-qualified application objects. Internal scoped export helper execution is revoked from API/service roles.
+
+The GitHub Actions run associated with the current PR head completed successfully, but its only successful job was `static-validation` (Shopify TOML and extension-source checks). The Shopify app deployment job was skipped. **This workflow does not execute PostgreSQL migrations or SQL regression tests**, so it is not evidence that the candidate SQL compiles or passes.
