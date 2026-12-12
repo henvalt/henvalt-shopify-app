@@ -185,3 +185,19 @@ Do not delete these wholesale for `shop/redact`. Billing and audit records need 
 5. `shop/redact` and `customers/redact` need different retention rules. Store removal should not automatically delete tenant billing history; individual customer erasure may require anonymization in accounting ledgers instead of deletion.
 
 No destructive routine has been authored or run. The next code step is a schema-specific ownership inventory and a staged delete/anonymize plan, followed by populated two-store tests.
+
+
+## Additional critical finding: customer data export is also tenant-scoped
+
+The live staging `export_shopify_customer_data_with_lease` validates the privacy request lease, then calls `export_shopify_customer_data(tenant_id, customer_id, email)`. The underlying export routine matches customers and dependent data by tenant and/or email, without a `shopify_connection_id` predicate.
+
+This is not only a deletion-isolation issue. A `customers/data_request` received for Store A can currently include matching customer, checkout, order, event, delivery, conversation, suppression, and other records from Store B when both stores belong to one tenant or share the same customer email.
+
+Therefore the privacy launch gate covers all three topics:
+- `customers/data_request`: export must be pinned to the verified connection and must not disclose another store's data.
+- `customers/redact`: deletion/anonymization must be pinned to the verified connection.
+- `shop/redact`: store teardown must remove only that connection's data.
+
+The export function's JSON response currently includes broad tenant-scoped operational records and some tenant-wide records such as email suppressions, processing errors, background jobs, and audit entries. Each must be classified as connection-owned, customer-owned, tenant-wide, or legally retained. The export must include only records that can be authoritatively attributed to the requesting connection/customer; ambiguous rows should not be silently included.
+
+This finding raises the severity of the issue: do not enable production compliance webhooks until export isolation is tested as rigorously as deletion isolation.
