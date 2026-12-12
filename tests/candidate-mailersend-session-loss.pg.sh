@@ -71,7 +71,14 @@ if grep -q "PROVIDER_STUB_RESOLVED" "$tmpdir/provider-stub.log"; then
   exit 1
 fi
 
+set +e
 wait "$egress_pid"
+egress_status=$?
+set -e
 egress_pid=""
-grep -q "PROVIDER_STUB_RESOLVED" "$tmpdir/provider-stub.log"
+if [[ "$egress_status" -eq 0 ]]; then
+  echo "Expected the client attached to the terminated PostgreSQL backend to fail" >&2
+  exit 1
+fi
+grep -q "PROVIDER_STUB_PENDING" "$tmpdir/provider-stub.log"
 echo "PASS: PostgreSQL session loss releases the advisory lock while provider work remains pending; revocation can acquire first."
