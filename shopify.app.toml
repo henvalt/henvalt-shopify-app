@@ -1,14 +1,14 @@
 client_id = "1c0fd15c032fa26cd15ad7a63577a506"
 name = "HENVALT"
-application_url = "https://henvalt-dashboard.lovable.app"
-embedded = false
+application_url = "https://henvalt-dashboard.pages.dev"
+embedded = true
 
 [build]
 automatically_update_urls_on_dev = false
 
 [access_scopes]
 scopes = "read_orders,read_customers,write_pixels,read_pixels,read_customer_events"
-use_legacy_install_flow = true
+use_legacy_install_flow = false
 
 [auth]
 redirect_urls = [
@@ -17,3 +17,7 @@ redirect_urls = [
 
 [webhooks]
 api_version = "2026-10"
+
+[[webhooks.subscriptions]]
+compliance_topics = ["customers/data_request", "customers/redact", "shop/redact"]
+uri = "https://ocyplckdojdubyrsxcxa.supabase.co/functions/v1/henvalt-shopify-privacy"
