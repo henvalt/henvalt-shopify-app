@@ -180,7 +180,7 @@ begin
     or exists (
       select 1 from henvalt.email_suppressions x
       where x.tenant_id = p_tenant_id
-        and x.customer_id is null
+        and (x.customer_id is null or not (x.customer_id = any(v_customer_ids)))
         and v_email is not null
         and lower(x.email_normalized) = v_email
     )
