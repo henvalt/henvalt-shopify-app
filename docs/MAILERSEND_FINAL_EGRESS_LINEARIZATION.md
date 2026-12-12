@@ -178,3 +178,36 @@ Ambiguous provider handoffs remain conservatively reserved until a definitive
 provider result or manual reconciliation. No provider request is made by the
 tests.
 
+
+
+## Read-only production direct-writer inventory (2026-12-12)
+
+The live production grant inventory was queried read-only for the send-eligibility
+and delivery tables.
+
+- `service_role` has direct SELECT/INSERT/UPDATE/DELETE on
+  `billing_accounts`; candidate migration 16000 now attaches the tenant
+  eligibility lock trigger to this table.
+- `service_role` has direct SELECT/INSERT/UPDATE/DELETE on
+  `communication_jurisdiction_policies`; candidate migration 14000 attaches
+  the global eligibility lock trigger.
+- `service_role` has direct SELECT/INSERT/UPDATE/DELETE on
+  `email_usage_measurements`; candidate migrations 14000/16000 attach the
+  usage-reservation lock trigger.
+- `service_role` has SELECT only on `country_code_registry`,
+  `delivery_attempts`, `shopify_connections`, `tenants`, and
+  `tenant_memberships` among the queried objects.
+- No direct `service_role` DML grant rows were returned for
+  `email_suppressions` or `delivery_requests`; their mutation paths are
+  function-mediated in this inventory.
+- `pixel_keys` does have direct `service_role` DML, but it is not an input to
+  the MailerSend send-eligibility decision and remains a separate Shopify pixel
+  security audit item.
+- Before this candidate, no non-internal triggers were present on the queried
+  production billing, jurisdiction-policy, country-registry, suppression, or
+  email-usage tables. The candidate migrations therefore add new enforcement
+  boundaries rather than relying on pre-existing triggers.
+
+This is a scoped inventory of the queried objects, not a complete proof that
+all privileged callers across the entire database follow the desired lock
+hierarchy. The full writer/function inventory remains a pre-deployment blocker.
