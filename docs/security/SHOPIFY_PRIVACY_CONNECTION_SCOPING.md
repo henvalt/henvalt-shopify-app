@@ -239,3 +239,6 @@ The same live ACL review found that the low-level `export_shopify_customer_data(
 
 
 A follow-up read of the production function definition confirms it contains the same tenant/email-based export predicates as staging, including the same broad JSON collections. Production's low-level function is `SECURITY DEFINER` and has `EXECUTE` granted to `service_role`. This confirms the unsafe direct export capability exists in production; it does not prove that any cross-store export has actually been requested or disclosed.
+
+
+A separate candidate migration, `supabase/migrations/candidate/20261212000300_privacy_export_api_entrypoint_lockdown.sql`, isolates the direct `service_role` privilege revocation for environments where the staging queue-worker replacement in migration 002 is not present (notably the currently inspected production schema). It is additive and idempotent, but remains unexecuted and requires caller/dependency review before any production application.
