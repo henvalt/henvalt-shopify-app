@@ -360,6 +360,13 @@ BEGIN
     RETURN false;
   END IF;
 
+  -- Match the sender/writer hierarchy: tenant eligibility before usage slot.
+  PERFORM pg_catalog.pg_advisory_xact_lock_shared(
+    pg_catalog.hashtextextended(
+      'henvalt:mailer-send-tenant:' || p_tenant_id::text,
+      0
+    )
+  );
   PERFORM pg_catalog.pg_advisory_xact_lock(
     pg_catalog.hashtextextended(
       'henvalt:mailer-send-usage-reservation:' || p_tenant_id::text,
