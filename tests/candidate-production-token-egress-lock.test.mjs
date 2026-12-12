@@ -198,4 +198,6 @@ test('monthly email reservations and usage measurements share one lock without t
   assert.ok(reservationMigration.includes('dr.current_attempt_id IS NOT NULL'));
   assert.ok(reservationMigration.includes('reserve_mailersend_email_usage_slot'));
   assert.ok(reservationMigration.includes("state='RELEASED'"));
+  assert.ok(reservationMigration.includes("date_trunc('month', now())"));
+  assert.equal(reservationMigration.includes("COALESCE(v_account.activated_at, now())"), false);
 });
