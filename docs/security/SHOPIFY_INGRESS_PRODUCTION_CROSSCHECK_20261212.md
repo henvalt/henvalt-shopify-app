@@ -58,6 +58,16 @@ These existing functions are not a substitute for the proposed trusted receipt t
 - The inspected production data has shown only `execute_intervention` and `HENVALT_TEST_JOB` job types. Data observation alone does not establish every type a consumer supports.
 - The n8n MCP read for workflow ID `VTpfGKNtu1CSQ4Rv` and its version history failed internally during this cross-check. The repository documentation identifies that ID as `HENVALT_INGEST`, but the live graph and queue consumer have not been independently retrieved in this run.
 
+## Live OAuth webhook destination cross-check
+
+A read-only fetch of the deployed Supabase Edge Function `henvalt-shopify-oauth` confirmed active version 28 currently registers Shopify webhook subscriptions to:
+
+`https://henvalt-clean-ingress-v1.chmuhammadrehan18.workers.dev/shopify/webhooks`
+
+The deployed callback uses that URI in its `webhookSubscriptionCreate` mutation and verifies subscriptions against the same URI. This is not the candidate trusted-ingress Worker contract on PR #59. Therefore, the candidate Worker hardening is not yet on the OAuth registration path; existing and newly completed OAuth installs continue to point at the legacy-named Worker until a separately reviewed callback cutover is prepared.
+
+This read is source inspection only. It did not call Shopify, alter subscriptions, change the deployed Edge Function, or deploy a Worker. Do not change the callback destination until the trusted receipt endpoint, durable RPC, queue consumer, connection repair, and end-to-end tests are ready together.
+
 ## Repository contract mismatch — additional search result
 
 The candidate note `docs/N8N_SHOPIFY_INGEST_REPLAY_ENTRY_CANDIDATE.md` calls `henvalt.load_shopify_webhook_replay_job(uuid,text,uuid)` the “authoritative migration 008” signature. A fresh targeted GitHub code-search pass on the default branch searched for:
