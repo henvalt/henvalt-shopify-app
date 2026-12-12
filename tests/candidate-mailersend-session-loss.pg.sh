@@ -13,40 +13,34 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Same two-int advisory key is used by both the in-flight egress session and
-# the revocation writer. The provider stub is intentionally independent of
-# PostgreSQL and remains pending after its DB session is terminated.
-{
-  "${psql_cmd[@]}" -c "
-    SELECT pg_backend_pid();
-    SELECT pg_advisory_lock(918273, 645321);
-    SELECT 'PROVIDER_STUB_PENDING';
-    SELECT pg_sleep(30);
-  "
-} >"$tmpdir/provider-stub.log" 2>&1 &
-egress_pid=$!
+# Keep one real PostgreSQL backend open and idle while it owns the session lock.
+# Use an interactive psql stream so the backend PID/lock marker is flushed
+# before the connection is terminated (a multi-statement -c call buffers output
+# until the complete command string finishes).
+coproc EGRESS_PSQL { "${psql_cmd[@]}"; }
+egress_pid="$EGRESS_PSQL_PID"
+egress_out=${EGRESS_PSQL[0]}
+egress_in=${EGRESS_PSQL[1]}
 
-wait_for_marker() {
-  local file="$1" marker="$2"
-  for _ in $(seq 1 100); do
-    if grep -q "$marker" "$file" 2>/dev/null; then return 0; fi
-    sleep 0.05
-  done
-  echo "Timed out waiting for $marker" >&2
-  cat "$file" >&2 || true
-  return 1
-}
-
-wait_for_marker "$tmpdir/provider-stub.log" "PROVIDER_STUB_PENDING"
-# Independent provider stub: this process is not tied to the PostgreSQL backend.
-(sleep 4; printf '%s\n' "PROVIDER_STUB_RESOLVED" >"$tmpdir/provider-resolved.log") &
-provider_pid=$!
-backend_pid="$(head -n 1 "$tmpdir/provider-stub.log" | tr -d '[:space:]')"
-if [[ ! "$backend_pid" =~ ^[0-9]+$ ]]; then
-  echo "Could not resolve the PostgreSQL backend PID" >&2
-  cat "$tmpdir/provider-stub.log" >&2
+printf '%s\n' "SELECT pg_backend_pid();" >&"$egress_in"
+if ! IFS= read -r -t 10 backend_pid <&"$egress_out"; then
+  echo "Timed out waiting for PostgreSQL backend PID" >&2
   exit 1
 fi
+if [[ ! "$backend_pid" =~ ^[0-9]+$ ]]; then
+  echo "Could not resolve the PostgreSQL backend PID: $backend_pid" >&2
+  exit 1
+fi
+
+printf '%s\n' "SELECT 'EGRESS_LOCK_HELD' FROM (SELECT pg_advisory_lock(918273, 645321)) AS held;" >&"$egress_in"
+if ! IFS= read -r -t 10 lock_marker <&"$egress_out" || [[ "$lock_marker" != "EGRESS_LOCK_HELD" ]]; then
+  echo "Timed out acquiring the session advisory lock" >&2
+  exit 1
+fi
+
+# Independent provider stub remains pending regardless of DB session death.
+(sleep 4; printf '%s\n' "PROVIDER_STUB_RESOLVED" >"$tmpdir/provider-resolved.log") &
+provider_pid=$!
 
 terminated="$("${psql_cmd[@]}" -c "SELECT pg_terminate_backend($backend_pid);")"
 if [[ "$terminated" != "t" ]]; then
