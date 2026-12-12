@@ -1,0 +1,80 @@
+# Shopify ingress production cross-check — 2026-12-12
+
+Status: read-only production verification and candidate planning note. No production changes.
+
+## Executive result
+
+The repository contains a replay-entry design note that describes a lease-fenced replay API. The live production catalog does **not** currently contain that API. The trusted receipt endpoint cannot be implemented safely by assuming those functions exist.
+
+Keep PR #59 draft and keep the candidate Worker undeployed. Do not add a guessed replay job type or claim the existing n8n consumer is verified.
+
+## Verified production catalog
+
+Project: `ocyplckdojdubyrsxcxa`
+
+### Shopify connection and webhook schema
+
+- `henvalt.shopify_connections` has `id`, `tenant_id`, `shop_domain`, nullable `shopify_shop_id`, `active`, token secret references, scopes, and token refresh state.
+- `shopify_connections.shop_domain` is globally unique.
+- `(tenant_id, shopify_shop_id)` is unique, but nullable shop IDs are still allowed.
+- `henvalt.webhook_events` has `id`, `tenant_id`, `source`, `source_event_id`, `topic`, `idempotency_key`, `payload`, `received_at`, `processed_at`, `processing_status`, and `metadata`.
+- `webhook_events` has no `shopify_connection_id` column or FK.
+- Current webhook uniqueness is tenant-scoped: `(tenant_id, idempotency_key)` and `(tenant_id, source, source_event_id)`. That is not the required connection-scoped Shopify delivery key.
+
+### Functions that are actually present
+
+- `henvalt.ingest_raw_webhook_v2(uuid,text,text,text,text,jsonb,jsonb)`
+- `henvalt.resolve_shopify_tenant(text)`
+- `henvalt.verify_shopify_webhook_hmac(text,text)`
+- `henvalt.mark_webhook_processed(uuid)`
+- `henvalt.mark_webhook_failed(uuid,text)`
+- `henvalt.defer_payment_webhook_reconciliation(uuid,text)`
+- `henvalt.reconcile_deferred_payment_webhooks(integer)`
+
+The current catalog does **not** contain any of these names:
+
+- `receive_shopify_webhook_v1`
+- `load_shopify_webhook_replay_job`
+- `claim_shopify_webhook_replay_job`
+- `mark_webhook_processed_fenced`
+- `mark_webhook_failed_fenced`
+- `defer_payment_webhook_reconciliation_fenced`
+
+The production migration ledger's latest version is `20261114174204`. The only Shopify webhook/replay-related migration names found in the ledger are the 2026-10-14 HMAC and replay-safe ingest migrations, plus the later payment reconciliation and consent-source migrations. There is no production migration corresponding to the replay loader / fenced-write contract described below.
+
+### Existing function behavior relevant to the boundary
+
+- `resolve_shopify_tenant(text)` resolves an active tenant by shop domain with `LIMIT 1`; it does not return a connection ID or assert exactly one connection.
+- `ingest_raw_webhook_v2` accepts a caller-supplied tenant ID and caller-supplied metadata. It can reclaim/reprocess a prior tenant-scoped row and does not atomically enqueue a replay job.
+- `verify_shopify_webhook_hmac(text,text)` uses the Vault secret named `henvalt_shopify_app_secret` and verifies a base64 raw body. It is callable by `service_role`; it does not resolve a Shopify connection.
+- The current non-fenced webhook markers exist, but the lease-fenced variants do not.
+
+These existing functions are not a substitute for the proposed trusted receipt transaction.
+
+## Queue facts
+
+- `henvalt.background_jobs` has `tenant_id`, `job_type`, JSON payload, enum status, retry/lock fields, correlation ID, and tenant/idempotency uniqueness.
+- `henvalt.claim_next_job(text,text[])` supports filtering by job type.
+- The inspected production data has shown only `execute_intervention` and `HENVALT_TEST_JOB` job types. Data observation alone does not establish every type a consumer supports.
+- The n8n MCP read for workflow ID `VTpfGKNtu1CSQ4Rv` and its version history failed internally during this cross-check. The repository documentation identifies that ID as `HENVALT_INGEST`, but the live graph and queue consumer have not been independently retrieved in this run.
+
+## Repository contract mismatch to resolve
+
+`docs/N8N_SHOPIFY_INGEST_REPLAY_ENTRY_CANDIDATE.md` describes `henvalt.load_shopify_webhook_replay_job(uuid,text,uuid)` as the authoritative migration 008 signature and names several `*_fenced` RPCs. This is a candidate design statement, not evidence that those functions are deployed. Production catalog inspection confirms they are absent.
+
+Before implementing or importing the replay entry, reconcile the candidate note against the actual migration file, its commit, and the production migration ledger. Do not label the loader "authoritative" or build code that assumes it exists until this is reconciled.
+
+## Safe next implementation sequence
+
+1. Retrieve the actual active `HENVALT_INGEST` published graph and its queue trigger/consumer using the n8n connection. If the connector remains unavailable, obtain an exported workflow JSON through the owner; do not replace it with a guessed graph.
+2. Identify the exact existing job claim and completion contract used by that consumer. Decide whether Shopify replay is a new supported job type or a separate durable inbox path. Do not infer from current data alone.
+3. Reconcile the missing migration 008 / replay loader discrepancy. Locate the original SQL and prove its checksum/version and prerequisites, or design a new versioned migration against the live schema.
+4. Design one atomic database transaction that resolves exactly one active connection, requires canonical shop domain and non-null Shopify shop ID, stores immutable raw-body HMAC attestation, inserts the connection-pinned webhook receipt, and creates the job/inbox item the verified consumer actually handles.
+5. Add composite tenant/connection integrity and connection-scoped delivery uniqueness. Do not backfill old rows from un-attested metadata.
+6. Build the Edge Function only against the final RPC contract; test raw bytes, HMAC, Worker authentication, replay/duplicate races, and rollback when enqueue fails.
+7. Update the existing `HENVALT_INGEST` workflow only after its exact active graph and all mutation nodes are available for review. Preserve the three-workflow architecture.
+8. Run isolated PostgreSQL and n8n acceptance tests with provider egress denied. Keep the candidate Worker fail-closed until all stages pass.
+
+## Release boundary
+
+Candidate-only. No production SQL, migrations, Edge Function deployment, Worker deployment, secrets, webhook registration, n8n edits/publication/execution, provider requests, customer messages, or billing actions were performed.
