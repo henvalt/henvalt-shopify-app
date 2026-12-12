@@ -28,6 +28,7 @@ declare
   v_webhook_a uuid; v_webhook_b uuid;
   v_event_a uuid; v_event_b uuid;
   v_suppression_id uuid;
+  v_incident_id uuid;
   v_bad_intervention uuid; v_bad_delivery uuid; v_bad_conversation uuid;
   v_bad_order uuid; v_bad_opportunity uuid;
   v_unscoped_order uuid; v_unscoped_intervention uuid; v_bad_delivery_recovery uuid;
@@ -67,6 +68,10 @@ begin
   insert into henvalt.sessions(tenant_id,shopify_connection_id,customer_id,session_reference)
   values (v_tenant,v_conn_b,v_customer_b,'session-b-'||gen_random_uuid()::text)
   returning id into v_session_b;
+
+  insert into henvalt.session_aliases(tenant_id,alias_reference,session_reference)
+  values (v_tenant,'session-alias-a-'||gen_random_uuid()::text,
+    (select session_reference from henvalt.sessions where id=v_session_a));
 
   insert into henvalt.orders(tenant_id,shopify_connection_id,customer_id,shopify_order_id,checkout_id,total_value,currency)
   values (v_tenant,v_conn_a,v_customer_a,'order-a-'||gen_random_uuid()::text,v_checkout_a,10,'USD')
@@ -182,6 +187,12 @@ begin
   if not exists(select 1 from jsonb_array_elements(v_result->'sessions') x where x->>'id'=v_session_a::text)
      or exists(select 1 from jsonb_array_elements(v_result->'sessions') x where x->>'id'=v_session_b::text) then
     raise exception 'session isolation failed';
+  end if;
+  if not exists(
+    select 1 from jsonb_array_elements(v_result->'session_aliases') x
+    where x->>'alias_reference' like 'session-alias-a-%'
+  ) then
+    raise exception 'Store A session alias missing from privacy export';
   end if;
   if not exists(select 1 from jsonb_array_elements(v_result->'opportunities') x where x->>'id'=v_opp_a::text)
      or exists(select 1 from jsonb_array_elements(v_result->'opportunities') x where x->>'id'=v_opp_b::text) then
@@ -369,6 +380,19 @@ begin
     raise exception 'mixed-store delivery opportunity link did not force manual review';
   end if;
   delete from henvalt.delivery_requests where id=v_bad_delivery;
+
+  -- Operational delivery incidents may contain customer data; do not silently omit them.
+  insert into henvalt.delivery_generation_incidents(
+    tenant_id,intervention_id,delivery_request_id,incident_type,details
+  ) values (
+    v_tenant,v_intervention_a,v_delivery_a,'privacy-export-test',
+    jsonb_build_object('recipient',v_email)
+  ) returning id into v_incident_id;
+  v_result := henvalt.export_shopify_customer_data_scoped(v_tenant,v_conn_a,v_customer_id_a,v_email);
+  if coalesce((v_result->>'review_required')::boolean,false) is not true then
+    raise exception 'delivery generation incident did not force manual review';
+  end if;
+  delete from henvalt.delivery_generation_incidents where id=v_incident_id;
 
   -- Delivery request must not reference a recovery sequence from Store B.
   insert into henvalt.delivery_requests(
