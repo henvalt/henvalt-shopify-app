@@ -14,7 +14,7 @@ create or replace function henvalt.export_shopify_customer_data_scoped(
 returns jsonb
 language plpgsql
 security definer
-set search_path = 'pg_catalog', 'henvalt', 'pg_temp'
+set search_path = ''
 as $function$
 declare
   v_email text := nullif(lower(trim(p_customer_email)), '');
@@ -422,7 +422,7 @@ create or replace function henvalt.export_shopify_customer_data_with_lease(
 returns jsonb
 language plpgsql
 security definer
-set search_path = 'pg_catalog', 'henvalt', 'pg_temp'
+set search_path = ''
 as $function$
 declare
   v_request henvalt.shopify_privacy_requests%rowtype;
