@@ -298,3 +298,36 @@ writer_pid=""
 grep -q "GLOBAL_POLICY_WRITER_ACQUIRED" "$tmpdir/global-policy-writer-after.log"
 
 echo "PASS: global jurisdiction-policy writers serialize against the in-flight provider handoff."
+
+
+# 8. Monthly email usage must reserve capacity atomically across concurrent
+# sends to different recipients. No provider request is made by this test.
+"${psql_cmd[@]}" -c "
+UPDATE henvalt.billing_accounts SET status='ACTIVE', monthly_email_limit=1
+ WHERE tenant_id='$tenant';
+DELETE FROM henvalt.email_usage_measurements;
+DELETE FROM henvalt.mailersend_email_usage_reservations;
+INSERT INTO henvalt.delivery_requests(
+  id,tenant_id,opportunity_id,recipient_reference,status,channel,provider
+) VALUES (
+  '00000000-0000-0000-0000-000000000017',
+  '$tenant','$opportunity','second-reservation@example.test','UNKNOWN','EMAIL','mailersend'
+) ON CONFLICT(id) DO NOTHING;
+"
+{
+  "${psql_cmd[@]}" -c "SELECT henvalt.reserve_mailersend_email_usage_slot('$tenant','$request');" >"$tmpdir/reserve-a.log" 2>&1
+} &
+reserve_a_pid=$!
+{
+  "${psql_cmd[@]}" -c "SELECT henvalt.reserve_mailersend_email_usage_slot('$tenant','00000000-0000-0000-0000-000000000017');" >"$tmpdir/reserve-b.log" 2>&1
+} &
+reserve_b_pid=$!
+wait "$reserve_a_pid"
+wait "$reserve_b_pid"
+reserved_true_count=$(grep -h -c '^t$' "$tmpdir/reserve-a.log" "$tmpdir/reserve-b.log" | awk '{sum += $1} END {print sum+0}')
+if [[ "$reserved_true_count" -ne 1 ]]; then
+  echo "Concurrent monthly usage reservation admitted $reserved_true_count sends; expected exactly one" >&2
+  cat "$tmpdir/reserve-a.log" "$tmpdir/reserve-b.log" >&2
+  exit 1
+fi
+echo "PASS: concurrent monthly usage reservations admit exactly one send at a one-email limit."
