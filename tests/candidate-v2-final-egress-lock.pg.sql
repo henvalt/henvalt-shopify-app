@@ -297,6 +297,76 @@ $assert$;
 SELECT 'PASS: v2 final-egress candidate migration applies and orders recipient lock before lifecycle row locks.' AS result;
 
 
+-- Emulate production's attempt-state usage measurement trigger. The v2
+-- final-egress transaction already holds a shared tenant advisory lock; the
+-- measurement trigger must take the billing-account row lock, not upgrade that
+-- advisory lock to exclusive.
+CREATE OR REPLACE FUNCTION henvalt.test_measure_email_usage_after_attempt()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $function$
+BEGIN
+  IF NEW.state='UNKNOWN' THEN
+    INSERT INTO henvalt.email_usage_measurements(
+      tenant_id,delivery_attempt_id,billable_units
+    ) VALUES (NEW.tenant_id,NEW.id,1);
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
+DROP TRIGGER IF EXISTS test_measure_email_usage_after_attempt
+  ON henvalt.delivery_attempts;
+CREATE TRIGGER test_measure_email_usage_after_attempt
+AFTER UPDATE OF state ON henvalt.delivery_attempts
+FOR EACH ROW
+EXECUTE FUNCTION henvalt.test_measure_email_usage_after_attempt();
+
+DO $v2_usage_measurement$
+DECLARE
+  v_ok boolean;
+  v_state text;
+  v_guard text;
+BEGIN
+  SELECT pg_get_functiondef(
+    'henvalt.guard_tenant_mailersend_egress()'::regprocedure
+  ) INTO v_guard;
+  IF position('FROM henvalt.billing_accounts' IN v_guard)=0
+     OR position('FOR UPDATE' IN v_guard)=0
+     OR position('lock_tenant_mailersend_egress' IN v_guard)>0 THEN
+    RAISE EXCEPTION 'ASSERT_USAGE_MEASUREMENT_GUARD_USES_BILLING_ROW_LOCK';
+  END IF;
+
+  v_ok := henvalt.begin_mailersend_delivery_egress_v2(
+    '00000000-0000-0000-0000-000000000001',
+    '00000000-0000-0000-0000-000000000015',
+    '00000000-0000-0000-0000-000000000016',
+    'v2-race-claim-token',
+    1,
+    NULL,NULL,NULL
+  );
+  IF v_ok IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'ASSERT_V2_EGRESS_WITH_ATTEMPT_USAGE_MEASUREMENT_FAILED';
+  END IF;
+
+  SELECT status INTO v_state
+    FROM henvalt.mailersend_email_usage_reservations
+   WHERE tenant_id='00000000-0000-0000-0000-000000000001'
+     AND delivery_request_id='00000000-0000-0000-0000-000000000015';
+  IF v_state IS DISTINCT FROM 'CONSUMED' THEN
+    RAISE EXCEPTION 'ASSERT_V2_ATTEMPT_MEASUREMENT_DID_NOT_CONSUME_RESERVATION';
+  END IF;
+
+  DELETE FROM henvalt.email_usage_measurements;
+  DELETE FROM henvalt.mailersend_email_usage_reservations;
+  UPDATE henvalt.delivery_attempts
+     SET state='PENDING', egress_started_at=NULL
+   WHERE id='00000000-0000-0000-0000-000000000016';
+  DROP TRIGGER test_measure_email_usage_after_attempt
+    ON henvalt.delivery_attempts;
+END;
+$v2_usage_measurement$;
+
 DO $reservation_acceptance$
 DECLARE
   v_first boolean;
