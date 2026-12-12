@@ -331,3 +331,24 @@ The expanded dependent-chain test now seeds both stores with the same email and 
 ### Identity matching tightened
 
 The candidate export now resolves the customer row by the exact Shopify customer ID within the pinned connection. Email is used only as an ambiguity signal, never as a positive selector for another customer row or event. Matching email-only checkouts, webhook events, canonical events, or tenant-only records that cannot be tied to the exact Shopify customer ID cause manual review. This avoids exporting a second customer record from the same store merely because it shares an email address.
+
+
+## Customer erasure entry-point review (read-only, 2026-12-12)
+
+The live FK and function review found additional hazards:
+- Staging `redact_shopify_customer_data_checked(uuid,text,text)` is a `SECURITY DEFINER` function with `service_role` execution and calls the legacy tenant-wide `redact_shopify_customer_data` routine. Revoking the low-level routine alone would not stop service_role from invoking this wrapper, because the wrapper runs as its owner.
+- Production does not currently contain that checked wrapper, but both staging and production grant `service_role` execution on the low-level tenant-wide customer redactor and the tenant-deleting shop redactor.
+- Candidate migration `20261212000500_lockdown_legacy_tenant_wide_redaction.sql` now revokes direct API/service-role execution on both legacy redactors and conditionally revokes the staging checked wrapper when present. A privilege regression test covers these grants.
+- The lease-backed customer and shop wrappers currently return manual-review dispositions; they do not invoke the destructive legacy functions.
+
+### FK implications for a future customer erasure transaction
+
+The live FK graph confirms:
+- Deleting a customer cascades to `customer_conversations` and `unsubscribe_tokens`; it sets customer references to NULL in checkouts, opportunities, orders, sessions, and email suppressions.
+- Deleting delivery requests cascades to delivery attempts and conversations, but is restricted by delivery-generation incidents, retry commands, and retry jobs. Email usage reservations also reference delivery requests.
+- Deleting delivery attempts is restricted by email usage measurements.
+- Deleting interventions is restricted by delivery-generation incidents and retry commands; messages, tracking tokens, conversations, and delivery requests have cascading references.
+- Deleting opportunities cascades to recovery sequences/interventions/conversations, while attribution and revenue-ledger references may be set NULL.
+- These records include operational/accounting evidence. A future erasure routine must explicitly classify each dependent record for deletion vs anonymization/retention and must not let FK cascade behavior silently decide privacy policy.
+
+No erasure function was changed or executed in this pass. The candidate lockdown is unexecuted.
