@@ -187,4 +187,11 @@ begin
 end;
 $function$;
 
+-- The legacy low-level exporter is SECURITY DEFINER and currently grants
+-- EXECUTE to service_role. Remove the direct PostgREST/API entry point. The
+-- postgres function owner retains implicit execution for controlled internal
+-- maintenance; the privacy queue wrapper no longer calls this function.
+revoke all on function henvalt.export_shopify_customer_data(uuid, text, text)
+  from public, anon, authenticated, service_role;
+
 commit;
