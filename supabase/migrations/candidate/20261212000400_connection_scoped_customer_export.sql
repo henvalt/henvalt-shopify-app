@@ -218,7 +218,51 @@ begin
     )
     into v_ambiguous;
 
+  -- Reject cross-connection relationships even when the row itself carries
+  -- the requested connection UUID. Tenant-qualified FKs alone do not prove
+  -- that a referenced checkout/session belongs to the same Shopify store.
   v_ambiguous := v_ambiguous
+    or exists (
+      select 1 from henvalt.orders o
+      where o.tenant_id=p_tenant_id
+        and o.shopify_connection_id=p_shopify_connection_id
+        and (o.customer_id = any(v_customer_ids) or o.checkout_id = any(v_checkout_ids))
+        and (
+          (o.customer_id is not null and not (o.customer_id = any(v_customer_ids)))
+          or (o.checkout_id is not null and not (o.checkout_id = any(v_checkout_ids)))
+        )
+    )
+    or exists (
+      select 1 from henvalt.opportunities o
+      where o.tenant_id=p_tenant_id
+        and o.shopify_connection_id=p_shopify_connection_id
+        and (o.customer_id = any(v_customer_ids) or o.checkout_id = any(v_checkout_ids))
+        and (
+          (o.customer_id is not null and not (o.customer_id = any(v_customer_ids)))
+          or (o.checkout_id is not null and not (o.checkout_id = any(v_checkout_ids)))
+        )
+    )
+    or exists (
+      select 1 from henvalt.sessions s
+      where s.tenant_id=p_tenant_id
+        and s.shopify_connection_id=p_shopify_connection_id
+        and (
+          s.customer_id = any(v_customer_ids)
+          or s.session_reference in (
+            select c.session_reference from henvalt.checkouts c
+            where c.id = any(v_checkout_ids) and c.session_reference is not null
+          )
+        )
+        and (
+          (s.customer_id is not null and not (s.customer_id = any(v_customer_ids)))
+          or exists (
+            select 1 from henvalt.checkouts other_store_checkout
+            where other_store_checkout.tenant_id=p_tenant_id
+              and other_store_checkout.session_reference=s.session_reference
+              and other_store_checkout.shopify_connection_id is distinct from p_shopify_connection_id
+          )
+        )
+    )
     or exists (
       select 1 from henvalt.recovery_interventions ri
       where ri.tenant_id=p_tenant_id
