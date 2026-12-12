@@ -28,6 +28,64 @@ CREATE INDEX mailersend_email_usage_reservations_active_cycle_idx
   ON henvalt.mailersend_email_usage_reservations(tenant_id, cycle_start)
   WHERE status='RESERVED';
 
+-- Usage-measurement writes must serialize with slot reservations using the
+-- billing-account row, not an exclusive tenant advisory lock. V2 final-egress
+-- holds a shared tenant lock while its attempt-state trigger writes the usage
+-- measurement; upgrading that shared lock to exclusive can deadlock concurrent
+-- sends. The billing row is already the short atomic reservation mutex.
+CREATE OR REPLACE FUNCTION henvalt.guard_tenant_mailersend_egress()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  v_old_tenant_id uuid;
+  v_new_tenant_id uuid;
+BEGIN
+  IF TG_OP='DELETE' THEN
+    PERFORM 1 FROM henvalt.billing_accounts
+     WHERE tenant_id=OLD.tenant_id
+     FOR UPDATE;
+    RETURN OLD;
+  ELSIF TG_OP='UPDATE' THEN
+    v_old_tenant_id := OLD.tenant_id;
+    v_new_tenant_id := NEW.tenant_id;
+    IF v_old_tenant_id IS DISTINCT FROM v_new_tenant_id THEN
+      IF v_old_tenant_id IS NULL THEN
+        PERFORM 1 FROM henvalt.billing_accounts
+         WHERE tenant_id=v_new_tenant_id FOR UPDATE;
+      ELSIF v_new_tenant_id IS NULL THEN
+        PERFORM 1 FROM henvalt.billing_accounts
+         WHERE tenant_id=v_old_tenant_id FOR UPDATE;
+      ELSIF v_old_tenant_id < v_new_tenant_id THEN
+        PERFORM 1 FROM henvalt.billing_accounts
+         WHERE tenant_id=v_old_tenant_id FOR UPDATE;
+        PERFORM 1 FROM henvalt.billing_accounts
+         WHERE tenant_id=v_new_tenant_id FOR UPDATE;
+      ELSE
+        PERFORM 1 FROM henvalt.billing_accounts
+         WHERE tenant_id=v_new_tenant_id FOR UPDATE;
+        PERFORM 1 FROM henvalt.billing_accounts
+         WHERE tenant_id=v_old_tenant_id FOR UPDATE;
+      END IF;
+    ELSE
+      PERFORM 1 FROM henvalt.billing_accounts
+       WHERE tenant_id=v_new_tenant_id FOR UPDATE;
+    END IF;
+    RETURN NEW;
+  ELSE
+    PERFORM 1 FROM henvalt.billing_accounts
+     WHERE tenant_id=NEW.tenant_id
+     FOR UPDATE;
+    RETURN NEW;
+  END IF;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION henvalt.guard_tenant_mailersend_egress()
+  FROM PUBLIC, anon, authenticated;
+
 ALTER TABLE henvalt.mailersend_email_usage_reservations ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE henvalt.mailersend_email_usage_reservations
   FROM PUBLIC, anon, authenticated, service_role;
