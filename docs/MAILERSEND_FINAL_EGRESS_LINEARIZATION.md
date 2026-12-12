@@ -47,6 +47,14 @@ The practical database-only contract should be an explicit **linearized send-sta
 
 This is a defensible ordering contract only if the complete set of relevant writers is proven to use the exact same lock key and lock order. The current v2 egress function must be inspected/updated to take that recipient lock itself; relying on the earlier token claim lock is insufficient because that lock is transaction-scoped and has already been released.
 
+## Follow-up lock-order audit (2026-12-12)
+
+A static lock-order review found that the candidate order-projection writer originally acquired the recipient key before the tenant eligibility key. The strict sender acquires tenant before recipient, so those two paths could deadlock. The candidate migration now acquires tenant first, then both old/new recipient keys in deterministic email order. A Node contract assertion covers this ordering.
+
+The same review found that the v2 final-egress RPC acquired only the recipient key. That omitted serialization against tenant-wide controls (for example uninstall and sender-profile changes) and global jurisdiction policy changes. Its candidate patch now takes shared global eligibility, shared tenant, and recipient transaction locks in the same global → tenant → recipient order as the strict session-locked sender. The PostgreSQL fixture and Node contract now assert this order.
+
+These are source-level corrections only. The PostgreSQL fixture and race tests have not been executed; do not treat the lock-order design as proven until they pass against the disposable production-shaped schema.
+
 ## Strict session-lock handoff candidate (2026-12-07)
 
 A candidate implementation now exists in:
