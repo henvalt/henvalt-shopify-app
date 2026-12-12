@@ -221,7 +221,89 @@ begin
   -- Reject cross-connection relationships even when the row itself carries
   -- the requested connection UUID. Tenant-qualified FKs alone do not prove
   -- that a referenced checkout/session belongs to the same Shopify store.
+  -- Legacy or cross-store rows with a direct FK to this store's roots
+  -- must not disappear merely because their own connection pin is NULL or
+  -- points elsewhere. Such records require manual review.
   v_ambiguous := v_ambiguous
+    or exists (
+      select 1 from henvalt.customers c
+      where c.tenant_id=p_tenant_id
+        and c.shopify_connection_id is null
+        and c.shopify_customer_id=p_shopify_customer_id
+    )
+    or exists (
+      select 1 from henvalt.checkouts c
+      where c.tenant_id=p_tenant_id
+        and c.shopify_connection_id is distinct from p_shopify_connection_id
+        and c.customer_id = any(v_customer_ids)
+    )
+    or exists (
+      select 1 from henvalt.orders o
+      where o.tenant_id=p_tenant_id
+        and o.shopify_connection_id is distinct from p_shopify_connection_id
+        and (o.customer_id = any(v_customer_ids) or o.checkout_id = any(v_checkout_ids))
+    )
+    or exists (
+      select 1 from henvalt.sessions s
+      where s.tenant_id=p_tenant_id
+        and s.shopify_connection_id is distinct from p_shopify_connection_id
+        and (
+          s.customer_id = any(v_customer_ids)
+          or s.session_reference in (
+            select c.session_reference from henvalt.checkouts c
+            where c.id = any(v_checkout_ids) and c.session_reference is not null
+          )
+        )
+    )
+    or exists (
+      select 1 from henvalt.opportunities o
+      where o.tenant_id=p_tenant_id
+        and o.shopify_connection_id is distinct from p_shopify_connection_id
+        and (o.customer_id = any(v_customer_ids) or o.checkout_id = any(v_checkout_ids))
+    )
+    or exists (
+      select 1 from henvalt.recovery_sequences rs
+      where rs.tenant_id=p_tenant_id
+        and rs.shopify_connection_id is distinct from p_shopify_connection_id
+        and rs.opportunity_id = any(v_opportunity_ids)
+    )
+    or exists (
+      select 1 from henvalt.recovery_interventions ri
+      where ri.tenant_id=p_tenant_id
+        and ri.shopify_connection_id is distinct from p_shopify_connection_id
+        and (ri.opportunity_id = any(v_opportunity_ids) or ri.sequence_id = any(v_recovery_ids))
+    )
+    or exists (
+      select 1 from henvalt.delivery_requests dr
+      where dr.tenant_id=p_tenant_id
+        and dr.shopify_connection_id is distinct from p_shopify_connection_id
+        and (
+          dr.intervention_id = any(v_intervention_ids)
+          or dr.opportunity_id = any(v_opportunity_ids)
+          or dr.recovery_id = any(v_recovery_ids)
+        )
+    )
+    or exists (
+      select 1 from henvalt.delivery_attempts da
+      where da.tenant_id=p_tenant_id
+        and da.shopify_connection_id is distinct from p_shopify_connection_id
+        and da.delivery_request_id = any(v_delivery_request_ids)
+    )
+    or exists (
+      select 1 from henvalt.canonical_events ce
+      where ce.tenant_id=p_tenant_id
+        and ce.shopify_connection_id is null
+        and ce.customer_reference=p_shopify_customer_id
+    )
+    or exists (
+      select 1 from henvalt.webhook_events we
+      where we.tenant_id=p_tenant_id
+        and we.shopify_connection_id is null
+        and (
+          we.payload #>> '{customer,id}'=p_shopify_customer_id
+          or we.payload #>> '{id}'=p_shopify_customer_id
+        )
+    )
     or exists (
       select 1 from henvalt.orders o
       where o.tenant_id=p_tenant_id
