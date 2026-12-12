@@ -352,3 +352,8 @@ The live FK graph confirms:
 - These records include operational/accounting evidence. A future erasure routine must explicitly classify each dependent record for deletion vs anonymization/retention and must not let FK cascade behavior silently decide privacy policy.
 
 No erasure function was changed or executed in this pass. The candidate lockdown is unexecuted.
+
+
+## Follow-up static-review finding — email suppression ownership
+
+A tenant-wide email suppression can be attached to a customer in another Shopify connection while sharing the requested customer's email. The exporter must withhold the result for manual review when a matching suppression is unlinked or points outside the pinned customer's ID set. A two-store regression fixture covers this ambiguity. This is a candidate-only change and remains unexecuted.
