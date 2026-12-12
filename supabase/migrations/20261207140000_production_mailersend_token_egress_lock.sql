@@ -956,6 +956,14 @@ BEGIN
   v_oid := to_regprocedure('henvalt.record_delivery_result(uuid,text,text,integer,henvalt.delivery_state,text,boolean,jsonb)');
   IF v_oid IS NULL THEN RAISE EXCEPTION 'MAILERSEND_USAGE_RESERVATION_RESULT_RPC_MISSING'; END IF;
   v_definition := pg_get_functiondef(v_oid);
+  v_patched := regexp_replace(
+    v_definition,
+    '(IF p_state IS NULL THEN)',
+    E'SELECT tenant_id INTO v_tenant_id\\n    FROM henvalt.delivery_requests\\n   WHERE id = p_delivery_request_id;\\n\\n  IF v_tenant_id IS NOT NULL THEN\\n    PERFORM henvalt.lock_tenant_mailersend_egress(v_tenant_id);\\n    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(''henvalt:mailer-send-usage-reservation:'' || v_tenant_id::text, 0));\\n  END IF;\\n\\n\\1',
+    'n'
+  );
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_USAGE_RESERVATION_RESULT_LOCK_PATCH_FAILED'; END IF;
+  v_definition := v_patched;
   v_patched := replace(
     v_definition,
     'RETURNING id INTO v_attempt_id;',
