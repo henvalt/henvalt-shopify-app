@@ -60,7 +60,14 @@ test('v2 final egress takes the shared recipient lock before parent and request 
   assert.ok(v2EgressLockMigration.includes('uuid,uuid,uuid,text,bigint,uuid,text,integer'));
   assert.ok(v2EgressLockMigration.includes('V2_FINAL_EGRESS_RPC_MISSING'));
   assert.ok(v2EgressLockMigration.includes('lock_customer_communication_identity'));
+  assert.ok(v2EgressLockMigration.includes('pg_advisory_xact_lock_shared'));
+  assert.ok(v2EgressLockMigration.includes('henvalt:mailer-send-global-eligibility'));
+  assert.ok(v2EgressLockMigration.includes('henvalt:mailer-send-tenant:'));
   assert.ok(v2EgressLockMigration.includes('dr.recipient_reference'));
+  const globalLock = v2EgressLockMigration.indexOf('henvalt:mailer-send-global-eligibility');
+  const tenantLock = v2EgressLockMigration.indexOf('henvalt:mailer-send-tenant:');
+  const recipientLock = v2EgressLockMigration.indexOf('lock_customer_communication_identity');
+  assert.ok(globalLock >= 0 && tenantLock > globalLock && recipientLock > tenantLock);
   assert.ok(v2EgressLockMigration.includes('v_anchor'));
   const start = v2Migration.indexOf('CREATE OR REPLACE FUNCTION henvalt.begin_mailersend_delivery_egress_v2');
   const end = v2Migration.indexOf('CREATE OR REPLACE FUNCTION henvalt.record_mailersend_delivery_result_v2', start);
