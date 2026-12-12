@@ -177,22 +177,15 @@ test('candidate explicitly documents that session locks span HTTP, but transacti
   assert.ok(v2EgressLockMigration.includes('does not hold a lock across MailerSend network I/O'));
 });
 
-test('monthly email ceiling uses atomic reservations and consumes them with attempt measurements', () => {
-  assert.ok(reservationMigration.includes('CREATE TABLE henvalt.mailersend_email_usage_reservations'));
-  assert.ok(reservationMigration.includes('SELECT *'));
-  assert.ok(reservationMigration.includes('FOR UPDATE'));
-  assert.ok(reservationMigration.includes('reserve_mailersend_email_usage_slot'));
-  assert.ok(reservationMigration.includes('mailersend_consume_usage_reservation'));
-  assert.ok(reservationMigration.includes("status='CONSUMED'"));
-  assert.ok(reservationMigration.includes("r.status='RESERVED'"));
-  assert.ok(reservationMigration.includes('MAILERSEND_MONTHLY_EMAIL_LIMIT_REACHED') ||
-    migration.includes('reserve_mailersend_email_usage_slot'));
-  assert.ok(reservationMigration.includes('HENVALT email usage limit reached'));
-  assert.ok(reservationMigration.includes('mailersend_email_usage_reservations'));
+test('monthly email reservations and usage measurements share one lock without tenant-lock upgrades', () => {
+  assert.ok(migration.includes('CREATE OR REPLACE FUNCTION henvalt.reserve_mailersend_email_usage_slot'));
+  assert.ok(migration.includes('mailer-send-usage-reservation:'));
+  assert.ok(migration.includes("state IN ('RESERVED','CONSUMED','RELEASED')"));
+  assert.ok(migration.includes('record_delivery_result'));
   const guardStart = reservationMigration.indexOf('CREATE OR REPLACE FUNCTION henvalt.guard_tenant_mailersend_egress');
   const guardEnd = reservationMigration.indexOf('$function$;', guardStart);
   const usageGuard = reservationMigration.slice(guardStart, guardEnd);
-  assert.ok(usageGuard.includes('FROM henvalt.billing_accounts'));
-  assert.ok(usageGuard.includes('FOR UPDATE'));
+  assert.ok(usageGuard.includes('pg_catalog.pg_advisory_xact_lock'));
+  assert.ok(usageGuard.includes('henvalt:mailer-send-usage-reservation:'));
   assert.equal(usageGuard.includes('lock_tenant_mailersend_egress'), false);
 });
