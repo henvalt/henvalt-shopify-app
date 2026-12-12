@@ -377,3 +377,24 @@ New synthetic two-store test fixtures cover cross-store order checkout/session l
 ## Follow-up static-review finding — email suppression ownership
 
 A tenant-wide email suppression can be attached to a customer in another Shopify connection while sharing the requested customer's email. The exporter must withhold the result for manual review when a matching suppression is unlinked or points outside the pinned customer's ID set. A two-store regression fixture covers this ambiguity. This is a candidate-only change and remains unexecuted.
+
+
+
+## Cross-PR note — MailerSend usage reservations (candidate PR #55, 2026-12-12)
+
+A separate MailerSend final-egress candidate introduces
+`henvalt.mailersend_email_usage_reservations`. It is tenant-owned operational
+billing evidence with `tenant_id`, `delivery_request_id`, `reserved_at`,
+`state`, and `updated_at`; it stores no recipient email, message body, or
+provider credential. The tenant FK cascades on tenant deletion, but the
+delivery-request reference is intentionally not cascaded or nulled because
+the reservation participates in monthly usage accounting.
+
+This table is **not** currently part of the scoped customer export payload or
+the customer-erasure routine. Before the MailerSend candidate is promoted,
+the privacy/retention policy must explicitly decide whether to retain the
+request reference as pseudonymous billing evidence, or to detach/delete it
+while preserving the tenant-level usage count. Do not silently cascade this
+row during customer erasure: doing so could undercount email usage and permit
+additional sends. It must be added to the customer-erasure dependency and
+billing-retention review.
