@@ -714,6 +714,34 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION henvalt.measure_billing_entry(
+  p_ledger_entry_id uuid,
+  p_henvalt_percentage numeric
+)
+RETURNS uuid
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $function$
+DECLARE
+  v_tenant_id uuid;
+  v_amount numeric(18,2);
+  v_currency char(3);
+  v_billable boolean;
+  v_created_at timestamptz;
+BEGIN
+  SELECT tenant_id, amount, currency, billable, created_at
+    INTO v_tenant_id, v_amount, v_currency, v_billable, v_created_at
+    FROM henvalt.revenue_ledger
+   WHERE id = p_ledger_entry_id
+   FOR UPDATE;
+
+  IF v_tenant_id IS NULL THEN
+    RAISE EXCEPTION 'Ledger entry not found';
+  END IF;
+  RETURN NULL;
+END;
+$function$;
+
 \ir ../supabase/migrations/20261207140000_production_mailersend_token_egress_lock.sql
 
 DO $assert$
@@ -1045,6 +1073,14 @@ BEGIN
      OR position('lock_tenant_mailersend_egress' IN v_definition)
         > position('INSERT INTO henvalt.canonical_events' IN v_definition) THEN
     RAISE EXCEPTION 'ASSERT_PIXEL_EVENT_TENANT_LOCK_MISSING_OR_LATE';
+  END IF;
+
+  SELECT pg_get_functiondef('henvalt.measure_billing_entry(uuid,numeric)'::regprocedure)
+    INTO v_definition;
+  IF position('lock_tenant_mailersend_egress(v_tenant_id)' IN v_definition) = 0
+     OR position('lock_tenant_mailersend_egress(v_tenant_id)' IN v_definition)
+        > position('FOR UPDATE' IN v_definition) THEN
+    RAISE EXCEPTION 'ASSERT_BILLING_MEASUREMENT_TENANT_LOCK_MISSING_OR_LATE';
   END IF;
 
   SELECT pg_get_functiondef('henvalt.resolve_intervention_send_failure(uuid,henvalt.intervention_status,text)'::regprocedure)
