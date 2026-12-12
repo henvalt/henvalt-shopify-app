@@ -249,7 +249,9 @@ DECLARE
   v_type text;
 BEGIN
   IF v_tenant IS NOT NULL AND v_mid IS NOT NULL THEN
-    NULL;
+    PERFORM 1 FROM henvalt.delivery_requests
+     WHERE tenant_id=v_tenant
+     FOR UPDATE;
   END IF;
   RETURN '{}'::jsonb;
 END;
@@ -924,6 +926,17 @@ BEGIN
 
   IF position('mark_mailersend_provider_egress_started' IN v_definition) > 0 THEN
     RAISE EXCEPTION 'ASSERT_STAGING_MARKER_LEAKED_INTO_PRODUCTION_CANDIDATE';
+  END IF;
+
+  SELECT pg_get_functiondef('henvalt.process_mailersend_webhook_event(jsonb,text)'::regprocedure)
+    INTO v_definition;
+  IF position('lock_tenant_mailersend_egress(v_tenant)' IN v_definition) = 0
+     OR position('lock_customer_communication_identity(v_tenant, v_email)' IN v_definition) = 0
+     OR position('lock_tenant_mailersend_egress(v_tenant)' IN v_definition)
+        > position('lock_customer_communication_identity(v_tenant, v_email)' IN v_definition)
+     OR position('lock_tenant_mailersend_egress(v_tenant)' IN v_definition)
+        > position('FOR UPDATE' IN v_definition) THEN
+    RAISE EXCEPTION 'ASSERT_MAILERSEND_WEBHOOK_TENANT_RECIPIENT_LOCK_ORDER_MISSING';
   END IF;
 
   SELECT pg_get_functiondef('henvalt.apply_shopify_email_consent_update(uuid,text,text,boolean,jsonb)'::regprocedure)
