@@ -78,3 +78,10 @@ The RPC and migration are not implemented yet. They must be built against the ac
 ## Release boundary
 
 This branch is candidate-only. Do not deploy the Worker, set the new secrets, deploy an Edge Function, apply migrations, activate compliance webhooks, or run live Shopify webhook tests until the endpoint, database RPC, connection repair, n8n cutover, and CI tests have all passed review. The existing live Worker and n8n workflow have not been verified in this session.
+
+
+## Additional queue compatibility check
+
+A read-only production check of `henvalt.background_jobs` found only two job types in the current data: `execute_intervention` and `HENVALT_TEST_JOB`. This does not prove the enum or consumer cannot support a new job type, but it means there is no observed production evidence that a Shopify webhook replay job is currently consumed. The n8n workflow search endpoint also failed during this inspection, so the active `HENVALT_INGEST` graph and its queue consumer could not be verified.
+
+Do not enqueue a guessed job type. Before implementing the receipt RPC, inspect the actual workflow consumer and its supported job contract, then add the new job type and consumer together with an integration test proving exactly-once durable receipt-to-processing handoff.
