@@ -146,7 +146,7 @@ BEGIN
   v_oid := to_regprocedure('henvalt.assert_mailersend_delivery_entitlement(uuid)');
   IF v_oid IS NULL THEN RAISE EXCEPTION 'MAILERSEND_ENTITLEMENT_ASSERTION_MISSING'; END IF;
   v_definition := pg_get_functiondef(v_oid);
-  v_anchor := 'COALESCE(v_account.activated_at, date_trunc(''month'', now()))';
+  v_anchor := 'COALESCE(v_account.activated_at, now())';
   v_replacement := 'COALESCE(v_account.activated_at, v_account.created_at)';
   v_patched := replace(v_definition,v_anchor,v_replacement);
   IF v_patched=v_definition THEN
