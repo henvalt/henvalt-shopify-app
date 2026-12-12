@@ -578,9 +578,14 @@ BEGIN
     RAISE EXCEPTION 'DELIVERY_CUSTOMER_NOT_FOUND' USING ERRCODE = '42501';
   END IF;
 
-  -- Revalidate the current billing status and both usage ceilings. The tenant
-  -- xact lock above serializes this read against billing/usage writers.
-  PERFORM henvalt.assert_mailersend_delivery_entitlement(p_tenant_id);
+  -- Atomically reserve one current monthly email slot after rechecking
+  -- billing status, recovered-fee cap, and existing usage reservations.
+  IF NOT henvalt.reserve_mailersend_email_usage_slot(
+    p_tenant_id, p_delivery_request_id
+  ) THEN
+    RAISE EXCEPTION 'DELIVERY_MONTHLY_USAGE_RESERVATION_DENIED'
+      USING ERRCODE = '42501';
+  END IF;
 
   UPDATE henvalt.delivery_requests dr$anchor$
   );
