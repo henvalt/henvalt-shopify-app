@@ -29,6 +29,7 @@ declare
   v_event_a uuid; v_event_b uuid;
   v_suppression_id uuid;
   v_bad_intervention uuid; v_bad_delivery uuid; v_bad_conversation uuid;
+  v_bad_order uuid; v_bad_opportunity uuid;
   v_shop_a text := 'expanded-a-' || gen_random_uuid()::text;
   v_shop_b text := 'expanded-b-' || gen_random_uuid()::text;
   v_domain_a text := 'expanded-a-' || replace(gen_random_uuid()::text, '-', '') || '.myshopify.com';
@@ -253,6 +254,41 @@ begin
   update henvalt.email_suppressions
   set customer_id=v_customer_a
   where id=v_suppression_id;
+
+  -- A Store A order that points to Store B's checkout must be withheld.
+  insert into henvalt.orders(
+    tenant_id,shopify_connection_id,customer_id,shopify_order_id,checkout_id,total_value,currency
+  ) values (
+    v_tenant,v_conn_a,v_customer_a,'bad-order-'||gen_random_uuid()::text,v_checkout_b,15,'USD'
+  ) returning id into v_bad_order;
+  v_result := henvalt.export_shopify_customer_data_scoped(v_tenant,v_conn_a,v_customer_id_a,v_email);
+  if coalesce((v_result->>'review_required')::boolean,false) is not true then
+    raise exception 'mixed-store order checkout relationship did not force manual review';
+  end if;
+  delete from henvalt.orders where id=v_bad_order;
+
+  -- Same cross-store checkout link must be rejected on an opportunity.
+  insert into henvalt.opportunities(
+    tenant_id,shopify_connection_id,customer_id,checkout_id,opportunity_type,value_at_risk,currency,idempotency_key
+  ) values (
+    v_tenant,v_conn_a,v_customer_a,v_checkout_b,'ABANDONED_CHECKOUT',15,'USD','bad-opp-'||gen_random_uuid()::text
+  ) returning id into v_bad_opportunity;
+  v_result := henvalt.export_shopify_customer_data_scoped(v_tenant,v_conn_a,v_customer_id_a,v_email);
+  if coalesce((v_result->>'review_required')::boolean,false) is not true then
+    raise exception 'mixed-store opportunity checkout relationship did not force manual review';
+  end if;
+  delete from henvalt.opportunities where id=v_bad_opportunity;
+
+  -- A Store A session referenced by a Store A checkout but assigned to Store B's customer is ambiguous.
+  update henvalt.checkouts c
+  set session_reference=(select s.session_reference from henvalt.sessions s where s.id=v_session_a)
+  where c.id=v_checkout_a;
+  update henvalt.sessions set customer_id=v_customer_b where id=v_session_a;
+  v_result := henvalt.export_shopify_customer_data_scoped(v_tenant,v_conn_a,v_customer_id_a,v_email);
+  if coalesce((v_result->>'review_required')::boolean,false) is not true then
+    raise exception 'mixed-store session customer relationship did not force manual review';
+  end if;
+  update henvalt.sessions set customer_id=v_customer_a where id=v_session_a;
 
   -- Mixed-store recovery sequence reference must withhold the export.
   insert into henvalt.recovery_interventions(
