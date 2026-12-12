@@ -78,7 +78,7 @@ UPDATE henvalt.delivery_requests
 
 {
   printf '%s\n' "BEGIN;"
-  printf "SELECT henvalt.begin_mailersend_delivery_egress_v2('%s','%s','%s','%s',1,NULL,NULL,NULL);\\n" "$tenant" "$request" "$attempt" "$claim"
+  printf "SELECT henvalt.begin_mailersend_delivery_egress_v2('%s','%s','%s','%s',1,NULL,NULL,NULL);\n" "$tenant" "$request" "$attempt" "$claim"
   printf '%s\n' "SELECT 'V2_EGRESS_LOCK_HELD';"
   printf '%s\n' "SELECT pg_sleep(1.5);"
   printf '%s\n' "COMMIT;"
