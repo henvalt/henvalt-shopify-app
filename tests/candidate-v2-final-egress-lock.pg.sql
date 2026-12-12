@@ -358,6 +358,7 @@ BEGIN
     '00000000-0000-0000-0000-000000000015'
   );
   v_second := henvalt.reserve_mailersend_email_usage_slot(
+    '00000000-0000-0000-0000-000000000001',
     '00000000-0000-0000-0000-000000000017'
   );
   IF v_first IS DISTINCT FROM true OR v_second IS DISTINCT FROM false THEN
