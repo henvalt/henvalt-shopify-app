@@ -326,3 +326,8 @@ The GitHub Actions run associated with the current PR head completed successfull
 
 
 The expanded dependent-chain test now seeds both stores with the same email and independent sessions, opportunities, recovery sequences, interventions, delivery requests/attempts, provider events, conversations/messages, recovery messages, tracking tokens, unsubscribe tokens, Shopify webhook events, canonical events, and a customer-linked suppression. It asserts Store A's export includes A's rows and excludes B's rows. It also injects mixed-store sequence, delivery-opportunity, and conversation-delivery references and asserts each causes a manual-review disposition. This is test source only; it has not been executed.
+
+
+### Identity matching tightened
+
+The candidate export now resolves the customer row by the exact Shopify customer ID within the pinned connection. Email is used only as an ambiguity signal, never as a positive selector for another customer row or event. Matching email-only checkouts, webhook events, canonical events, or tenant-only records that cannot be tied to the exact Shopify customer ID cause manual review. This avoids exporting a second customer record from the same store merely because it shares an email address.
