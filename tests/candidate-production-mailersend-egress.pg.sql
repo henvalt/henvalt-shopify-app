@@ -172,7 +172,7 @@ CREATE TABLE henvalt.delivery_attempts (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL,
   delivery_request_id uuid NOT NULL,
-  attempt_number integer NOT NULL,
+  attempt_number integer NOT NULL DEFAULT 1,
   provider text,
   provider_message_id text,
   provider_status_code integer,
