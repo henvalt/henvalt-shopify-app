@@ -7,6 +7,49 @@
 
 BEGIN;
 
+-- billing_accounts remains directly mutable by service_role in the production
+-- schema. A direct status/cap/activation update must not bypass the tenant
+-- eligibility lock while a provider handoff is in flight.
+CREATE OR REPLACE FUNCTION henvalt.guard_billing_account_mailersend_egress()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+BEGIN
+  IF TG_OP='DELETE' THEN
+    PERFORM henvalt.lock_tenant_mailersend_egress(OLD.tenant_id);
+    RETURN OLD;
+  ELSIF TG_OP='UPDATE' THEN
+    IF OLD.tenant_id IS DISTINCT FROM NEW.tenant_id THEN
+      IF OLD.tenant_id < NEW.tenant_id THEN
+        PERFORM henvalt.lock_tenant_mailersend_egress(OLD.tenant_id);
+        PERFORM henvalt.lock_tenant_mailersend_egress(NEW.tenant_id);
+      ELSE
+        PERFORM henvalt.lock_tenant_mailersend_egress(NEW.tenant_id);
+        PERFORM henvalt.lock_tenant_mailersend_egress(OLD.tenant_id);
+      END IF;
+    ELSE
+      PERFORM henvalt.lock_tenant_mailersend_egress(NEW.tenant_id);
+    END IF;
+    RETURN NEW;
+  ELSE
+    PERFORM henvalt.lock_tenant_mailersend_egress(NEW.tenant_id);
+    RETURN NEW;
+  END IF;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION henvalt.guard_billing_account_mailersend_egress()
+  FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS billing_accounts_mailersend_egress_lock
+  ON henvalt.billing_accounts;
+CREATE TRIGGER billing_accounts_mailersend_egress_lock
+BEFORE INSERT OR UPDATE OR DELETE ON henvalt.billing_accounts
+FOR EACH ROW
+EXECUTE FUNCTION henvalt.guard_billing_account_mailersend_egress();
+
 -- Usage measurement writes serialize with reservation decisions on the same
 -- tenant reservation key. Taking the exclusive tenant eligibility key here
 -- would attempt a shared -> exclusive lock upgrade from v2's final-egress
