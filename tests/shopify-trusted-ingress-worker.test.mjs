@@ -7,6 +7,9 @@ if (!globalThis.crypto) globalThis.crypto = webcrypto;
 const source = await readFile(new URL("../cloudflare/worker.js", import.meta.url), "utf8");
 const { default: worker } = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
 
+const webhookId = "a1b2c3d4-e5f6-4789-8123-123456789abc";
+const replayJobId = "b1b2c3d4-e5f6-4789-8123-123456789abc";
+
 async function headers(body, extra = {}) {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode("test-secret"), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body)));
@@ -25,6 +28,13 @@ const env = {
   SHOPIFY_INGRESS_RECEIPT_TOKEN: "test-token",
   N8N_INGEST_URL: "https://legacy-n8n.example"
 };
+const acceptedReceipt = (overrides = {}) => ({
+  status: "accepted",
+  webhook_id: webhookId,
+  replay_job_id: replayJobId,
+  replay_job_state: "QUEUED",
+  ...overrides
+});
 
 test("event ID is never used as a delivery-ID fallback", async () => {
   let calls = 0; globalThis.fetch = async () => { calls++; throw Error("unexpected"); };
@@ -52,7 +62,7 @@ test("only trusted durable receipt endpoint receives the raw body", async () => 
   const body = '{"id":1}', h = await headers(body); let seen;
   globalThis.fetch = async (url, init) => {
     seen = { url, init, body: new TextDecoder().decode(init.body) };
-    return Response.json({ status: "accepted", webhook_id: "a1b2c3d4-e5f6-4789-8123-123456789abc" });
+    return Response.json(acceptedReceipt());
   };
   const r = await worker.fetch(req(h, body), env);
   assert.equal(r.status, 202); assert.equal(seen.url, env.SHOPIFY_INGRESS_RECEIPT_URL);
@@ -61,9 +71,44 @@ test("only trusted durable receipt endpoint receives the raw body", async () => 
   assert.equal(seen.init.headers["x-shopify-event-id"], undefined);
 });
 
+test("accepted receipt without a replay job ID is rejected", async () => {
+  const body = '{"id":1}', h = await headers(body);
+  globalThis.fetch = async () => Response.json(acceptedReceipt({ replay_job_id: undefined }));
+  const r = await worker.fetch(req(h, body), env);
+  assert.equal(r.status, 503);
+});
+
+test("replay_accepted receipt with terminal job state is rejected", async () => {
+  const body = '{"id":1}', h = await headers(body);
+  globalThis.fetch = async () => Response.json(acceptedReceipt({ status: "replay_accepted", replay_job_state: "SUCCEEDED" }));
+  const r = await worker.fetch(req(h, body), env);
+  assert.equal(r.status, 503);
+});
+
+test("duplicate receipt is rejected unless webhook is already PROCESSED", async () => {
+  const body = '{"id":1}', h = await headers(body);
+  globalThis.fetch = async () => Response.json({ status: "duplicate", webhook_id: webhookId, webhook_status: "FAILED" });
+  const r = await worker.fetch(req(h, body), env);
+  assert.equal(r.status, 503);
+});
+
+test("duplicate receipt for PROCESSED webhook is acknowledged with 200", async () => {
+  const body = '{"id":1}', h = await headers(body);
+  globalThis.fetch = async () => Response.json({ status: "duplicate", webhook_id: webhookId, webhook_status: "PROCESSED" });
+  const r = await worker.fetch(req(h, body), env);
+  assert.equal(r.status, 200);
+});
+
+test("malformed replay job UUID is rejected", async () => {
+  const body = '{"id":1}', h = await headers(body);
+  globalThis.fetch = async () => Response.json(acceptedReceipt({ replay_job_id: "not-a-uuid" }));
+  const r = await worker.fetch(req(h, body), env);
+  assert.equal(r.status, 503);
+});
+
 test("receipt must return a valid durable webhook UUID", async () => {
   const body = '{"id":1}', h = await headers(body);
-  globalThis.fetch = async () => Response.json({ status: "accepted", webhook_id: "not-a-uuid" });
+  globalThis.fetch = async () => Response.json(acceptedReceipt({ webhook_id: "not-a-uuid" }));
   const r = await worker.fetch(req(h, body), env);
   assert.equal(r.status, 503); assert.equal((await r.json()).error, "trusted_ingress_did_not_acknowledge");
 });
