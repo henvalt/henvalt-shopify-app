@@ -446,12 +446,12 @@ BEGIN
   v_definition := v_patched;
   v_patched := replace(v_definition,
     E'  IF v_existing IS NOT NULL THEN\n    UPDATE henvalt.orders',
-    E'  SELECT lower(c.email) INTO v_existing_email\n    FROM henvalt.orders o\n    LEFT JOIN henvalt.customers c ON c.id = o.customer_id AND c.tenant_id = o.tenant_id\n   WHERE o.id = v_existing AND o.tenant_id = v_tenant_id;\n  PERFORM henvalt.lock_customer_communication_identity_pair(v_tenant_id, v_email, v_existing_email);\n\n  IF v_existing IS NOT NULL THEN\n    UPDATE henvalt.orders');
+    E'  SELECT lower(c.email) INTO v_existing_email\n    FROM henvalt.orders o\n    LEFT JOIN henvalt.customers c ON c.id = o.customer_id AND c.tenant_id = o.tenant_id\n   WHERE o.id = v_existing AND o.tenant_id = v_tenant_id;\n\n  IF v_existing IS NOT NULL THEN\n    UPDATE henvalt.orders');
   IF v_patched = v_definition THEN RAISE EXCEPTION 'COMMUNICATION_GUARD_ORDER_PROJECTION_LOCK_PATCH_FAILED'; END IF;
   v_definition := v_patched;
   v_patched := replace(v_definition,
     E'  IF v_tenant_id IS NULL THEN\n    RAISE EXCEPTION ''Canonical event not found'';\n  END IF;',
-    E'  IF v_tenant_id IS NULL THEN\n    RAISE EXCEPTION ''Canonical event not found'';\n  END IF;\n\n  PERFORM henvalt.lock_tenant_mailersend_egress(v_tenant_id);');
+    E'  IF v_tenant_id IS NULL THEN\n    RAISE EXCEPTION ''Canonical event not found'';\n  END IF;\n\n  -- Global lock order: tenant eligibility first, then recipient identity.\n  PERFORM henvalt.lock_tenant_mailersend_egress(v_tenant_id);\n  PERFORM henvalt.lock_customer_communication_identity_pair(v_tenant_id, v_email, v_existing_email);');
   IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_ORDER_PROJECTION_PATCH_FAILED'; END IF;
   EXECUTE v_patched;
 
