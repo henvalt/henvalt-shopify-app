@@ -265,6 +265,17 @@ BEGIN
 
   v_lock_pos := position('lock_customer_communication_identity' IN v_definition);
   v_retry_renew_pos := position('renew_delivery_retry_job_lease' IN v_definition);
+  IF position('henvalt:mailer-send-global-eligibility' IN v_definition) = 0
+     OR position('henvalt:mailer-send-tenant:' IN v_definition) = 0
+     OR position('pg_advisory_xact_lock_shared' IN v_definition) = 0
+     OR NOT (
+       position('henvalt:mailer-send-global-eligibility' IN v_definition)
+       < position('henvalt:mailer-send-tenant:' IN v_definition)
+       AND position('henvalt:mailer-send-tenant:' IN v_definition)
+       < v_lock_pos
+     ) THEN
+    RAISE EXCEPTION 'ASSERT_V2_FINAL_EGRESS_GLOBAL_TENANT_RECIPIENT_LOCK_ORDER_MISSING';
+  END IF;
   v_parent_lookup_pos := position('SELECT dr.intervention_id' IN v_definition);
   v_parent_lock_pos := position('FOR UPDATE' IN v_definition);
 
