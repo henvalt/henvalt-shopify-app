@@ -201,3 +201,28 @@ Therefore the privacy launch gate covers all three topics:
 The export function's JSON response currently includes broad tenant-scoped operational records and some tenant-wide records such as email suppressions, processing errors, background jobs, and audit entries. Each must be classified as connection-owned, customer-owned, tenant-wide, or legally retained. The export must include only records that can be authoritatively attributed to the requesting connection/customer; ambiguous rows should not be silently included.
 
 This finding raises the severity of the issue: do not enable production compliance webhooks until export isolation is tested as rigorously as deletion isolation.
+
+
+## Further finding: the customer export worker currently materializes tenant-wide data
+
+Read-only inspection of the live staging SQL definitions confirmed:
+- `export_shopify_customer_data_with_lease` validates the request lease, then invokes `export_shopify_customer_data(tenant_id, customer_id, email)`.
+- The underlying routine queries customers, checkouts, orders, sessions, opportunities, conversations, delivery requests/attempts, messages, provider events, interventions, tracking tokens, webhook events, processing errors, background jobs, audit entries, suppressions, and canonical events using tenant-wide and/or email predicates.
+- It does not consistently filter those records by `shopify_connection_id`.
+- The wrapper stores the resulting JSON in `shopify_privacy_requests.result_payload` for up to 30 days.
+
+This is a potential cross-store disclosure in the export pipeline. The worker currently finishes the request as `REVIEW_REQUIRED`, but that does not make materializing the overly broad export safe.
+
+### Candidate mitigation added (not deployed)
+
+Two new candidate files have been added:
+- `supabase/migrations/candidate/20261212000200_privacy_export_fail_closed.sql`
+  - Replaces the lease-checked export wrapper so it clears any prior result payload and does not call the tenant-wide export routine.
+  - Returns an explicit `connection_scoped_customer_export_not_implemented` review disposition.
+  - Updates the queue processor to preserve that reason instead of incorrectly labeling the customer as not found.
+- `supabase/tests/privacy_export_fail_closed.test.sql`
+  - Disposable-database regression test: synthetic request → lease → export wrapper → assert no result payload → assert durable `REVIEW_REQUIRED`.
+
+This is an interim safety stop, not a functioning customer export. It intentionally withholds the export until connection-scoped collection and two-store tests are implemented. The old low-level tenant export routine still exists and must be reviewed for effective privileges and other callers; this candidate wrapper change alone does not prove all alternate entry points are closed.
+
+No candidate migration or test has been executed. No staging or production changes have been made.
