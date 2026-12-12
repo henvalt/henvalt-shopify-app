@@ -354,7 +354,7 @@ BEGIN
     RAISE EXCEPTION 'ASSERT_V2_EGRESS_WITH_ATTEMPT_USAGE_MEASUREMENT_FAILED';
   END IF;
 
-  SELECT status INTO v_state
+  SELECT state INTO v_state
     FROM henvalt.mailersend_email_usage_reservations
    WHERE tenant_id='00000000-0000-0000-0000-000000000001'
      AND delivery_request_id='00000000-0000-0000-0000-000000000015';
