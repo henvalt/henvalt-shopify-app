@@ -116,16 +116,23 @@ This resolves the source-history question, but not deployment readiness. The rep
 4. **Production OAuth remains on the legacy destination.** The deployed OAuth callback version 28 still registers the shared `henvalt-clean-ingress-v1` Worker URL. PR #48/#50 intentionally gate per-topic capabilities to staging; they do not cut over production OAuth or production Worker routing.
 5. **PR #59's generic trusted-receipt Worker is not the same implementation as PR #48/#50's per-topic capability route.** Keep PR #59 undeployed; do not combine the two by simply changing a URL. The final design should select one receipt boundary and use the matching OAuth route, Worker path parser, Edge Function contract, and database RPC as one tested unit.
 
-### New production-schema compatibility blocker — connection-lineage migration 009
+### Corrected production-schema review and lineage logic finding
 
-A direct read-only production catalog comparison against the recovered PR #50 migration chain found a deterministic apply-time failure:
+A second inspection against the exact PR #50 head corrected the earlier trigger-column finding:
 
-- Production `henvalt.orders` does **not** have a `source_event_id` column.
-- Candidate migration `202611260009_enforce_shopify_connection_parent_lineage.sql` creates a trigger on `henvalt.orders` with `BEFORE INSERT OR UPDATE OF shopify_connection_id,metadata,source_event_id,customer_id,checkout_id`.
-- PostgreSQL requires every column named in an `UPDATE OF` trigger declaration to exist on that relation. The preceding `202611260007` migration adds `shopify_connection_id` to orders, but neither it nor `202611260008` adds `source_event_id` to orders. The inspected migration set has no corresponding `ALTER TABLE henvalt.orders ADD COLUMN source_event_id`.
-- Therefore this candidate chain cannot be applied to the current production schema unchanged. Do not attempt a production migration or infer/backfill an order source event. The correction must be designed from the actual order model and its canonical-event linkage, then tested against a faithful schema clone.
+- Production `henvalt.orders` does not have `source_event_id`.
+- The actual PR #50 migration `202611260009_enforce_shopify_connection_parent_lineage.sql` does **not** include `source_event_id` in the `orders` trigger's `UPDATE OF` list. It uses `shopify_connection_id, metadata, customer_id, checkout_id`, which match the production order model after the preceding additive connection-column migration.
+- The earlier statement that this exact PR #50 migration would fail because of an `orders.source_event_id` trigger reference was incorrect and is superseded by this check.
 
-The same catalog comparison confirms that the nine connection-scope columns added by migrations `202611260005`–`202611260008` are currently absent from production (`webhook_events`, `canonical_events`, `customers`, `checkouts`, `orders`, `sessions`, `opportunities`, `recovery_interventions`, `delivery_requests`, `recovery_sequences`, and `delivery_attempts`; eleven tables total). This is expected before the candidate chain is applied, but it means none of the downstream connection-scoped functions/triggers can be treated as live.
+A genuine lineage-validation defect was found and corrected in the PR #50 candidate branch:
+
+- The trigger function queried multiple parents (canonical event, customer, checkout, opportunity/intervention, delivery request) using the same `v_parent_connection_id` variable.
+- Before the correction, a later parent lookup could overwrite an earlier parent's connection ID before the earlier ID had been reconciled into `v_connection_id`. This could permit inconsistent store lineage across two parent references when no explicit connection ID had already been supplied.
+- Commit `1c3594334cb4c6099433067576c5dfb5a1a6ceea` now compares each parent against the accumulated connection identity immediately and carries that identity forward before looking up the next parent.
+- Commit `afe1a200c633e6407be18bf399b2c4a89d73738c` adds static regression assertions for all parent comparisons and confirms the order trigger references only columns in the production order model.
+- CI for the corrected head is running; do not call this fix verified until the workflow results are green and PostgreSQL acceptance checks pass.
+
+The production catalog still confirms that the eleven connection-scope columns introduced by migrations `202611260005`–`202611260008` are absent from production. This is expected before deployment and means none of the downstream connection-scoped functions/triggers can be treated as live.
 
 Positive prerequisites verified against production:
 - The replay enqueue migration's base columns exist on `background_jobs` and `webhook_events`.
@@ -133,8 +140,6 @@ Positive prerequisites verified against production:
 - The production `henvalt.job_status` enum matches the six values expected by the replay candidate.
 - The underlying `ingest_raw_webhook_v2(uuid,text,text,text,text,jsonb,jsonb)`, `resolve_shopify_tenant(text)`, and `verify_shopify_webhook_hmac(text,text)` functions exist.
 - Replay-specific enqueue/claim/load/fenced-write/capability functions remain absent from production.
-
-This narrows the issue: the generic queue/table foundation is compatible, but the complete connection-scoped replay migration sequence is not production-applicable until the order-trigger mismatch and all later migration dependencies are repaired and tested.
 
 ### Current exact status
 
