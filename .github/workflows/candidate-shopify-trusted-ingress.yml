@@ -1,0 +1,29 @@
+name: Candidate Shopify trusted ingress contract
+
+on:
+  pull_request:
+    paths:
+      - "cloudflare/worker.js"
+      - "tests/shopify-trusted-ingress-worker.test.mjs"
+      - ".github/workflows/candidate-shopify-trusted-ingress.yml"
+  push:
+    branches:
+      - "candidate/shopify-ingress-connection-pin-2026-12-12"
+    paths:
+      - "cloudflare/worker.js"
+      - "tests/shopify-trusted-ingress-worker.test.mjs"
+      - ".github/workflows/candidate-shopify-trusted-ingress.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  trusted-ingress-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run trusted ingress contract tests
+        run: node --test tests/shopify-trusted-ingress-worker.test.mjs
