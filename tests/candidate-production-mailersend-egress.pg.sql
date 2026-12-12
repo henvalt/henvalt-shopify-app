@@ -428,6 +428,9 @@ BEGIN
   IF v_order_id IS NULL THEN
     RETURN false;
   END IF;
+  UPDATE henvalt.recovery_interventions
+     SET status='CANCELLED'
+   WHERE id=p_attribution_id;
   RETURN true;
 END;
 $function$;
@@ -925,7 +928,7 @@ BEGIN
     INTO v_definition;
   IF position('lock_customer_communication_identity' IN v_definition) = 0
      OR position('lock_customer_communication_identity' IN v_definition)
-        > position('UPDATE henvalt.recovery_sequences' IN v_definition) THEN
+        > position('UPDATE henvalt.recovery_interventions' IN v_definition) THEN
     RAISE EXCEPTION 'ASSERT_STOP_RECOVERY_RECIPIENT_LOCK_MISSING_OR_LATE';
   END IF;
 
