@@ -63,6 +63,12 @@ test('consent, suppression, and privacy writers share the recipient identity loc
   }
   assert.ok(migration.includes('lock_customer_communication_identity_set'));
   assert.ok(migration.includes('lock_customer_communication_identity_pair'));
+  const webhookStart = migration.indexOf("to_regprocedure('henvalt.process_mailersend_webhook_event(jsonb,text)')");
+  const webhookEnd = migration.indexOf('-- Public unsubscribe', webhookStart);
+  const webhookBlock = migration.slice(webhookStart, webhookEnd);
+  const tenantLock = webhookBlock.indexOf('lock_tenant_mailersend_egress(v_tenant)');
+  const recipientLock = webhookBlock.indexOf('lock_customer_communication_identity(v_tenant, v_email)');
+  assert.ok(webhookStart >= 0 && tenantLock >= 0 && recipientLock > tenantLock);
 });
 
 test('order projection locks tenant first, then both current and previous order emails', () => {
