@@ -366,5 +366,5 @@ test('fault injection: lost PostgreSQL session drops advisory locks while provid
   const response = await responsePromise;
   assert.equal(response.status, 202);
   assert.equal(providerCalls, 1);
-  assert.equal(heldLocks, 0);
+  assert.equal(getHeldLocks(), 0);
 });
