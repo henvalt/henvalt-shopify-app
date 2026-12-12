@@ -40,6 +40,20 @@ const RECIPIENT_SQL = `
    LIMIT 1
 `;
 
+const ENVELOPE_ASSERTION_SQL = `
+  SELECT henvalt.assert_mailersend_delivery_envelope(
+    $1::uuid,
+    $2::uuid,
+    $3::text,
+    $4::text,
+    $5::text,
+    $6::text,
+    $7::text,
+    $8::text,
+    $9::text
+  ) AS allowed
+`;
+
 const SENDER_SQL = `
   SELECT lower(NULLIF(btrim(si.sender_reference), '')) AS sender_reference
     FROM henvalt.delivery_requests dr
@@ -160,9 +174,12 @@ export function createStrictDeliveryHandler({
         typeof subject !== "string" || subject.trim().length < 1 || subject.length > 200) {
       return json(400, { error: "invalid_message_headers" });
     }
-    if ((typeof html !== "string" || html.length < 1 || html.length > 100000) &&
-        (typeof textBody !== "string" || textBody.length < 1 || textBody.length > 20000)) {
-      return json(400, { error: "message_content_required" });
+    // The database envelope assertion compares both rendered representations
+    // with the persisted message. Require both so neither content path can
+    // bypass the immutable message contract.
+    if (typeof html !== "string" || html.length < 1 || html.length > 100000 ||
+        typeof textBody !== "string" || textBody.length < 1 || textBody.length > 20000) {
+      return json(400, { error: "complete_message_content_required" });
     }
 
     let db;
@@ -226,6 +243,29 @@ export function createStrictDeliveryHandler({
         await db.queryObject("ROLLBACK");
         transactionOpen = false;
         return json(409, { error: "delivery_sender_mismatch", henvalt_delivery_stage: "pre_provider" });
+      }
+
+      // Caller-provided envelope fields are untrusted. Ask the database to
+      // compare every field against the persisted delivery, sender profile,
+      // compliance identity and rendered message before releasing any token.
+      const envelopeResult = await db.queryObject(ENVELOPE_ASSERTION_SQL, [
+        tenantId,
+        deliveryRequestId,
+        recipient,
+        sender,
+        fromName,
+        validEmail(replyTo) ? replyTo : sender,
+        subject,
+        html,
+        textBody,
+      ]);
+      if (envelopeResult.rows?.[0]?.allowed !== true) {
+        await db.queryObject("ROLLBACK");
+        transactionOpen = false;
+        return json(409, {
+          error: "delivery_envelope_not_authorized",
+          henvalt_delivery_stage: "pre_provider",
+        });
       }
 
       // The production RPC atomically claims the request and returns the tenant
