@@ -15,7 +15,31 @@ test('production-lineage candidate targets the legacy MailerSend token RPC', () 
 
 test('global, tenant and recipient locks plus billing recheck precede delivery claim', () => {
   const block = migration.slice(migration.indexOf("v_oid := to_regprocedure('henvalt.get_mailersend_token_for_delivery"));
-  const injected = block.slice(block.indexOf('$anchor
+  const injected = block.slice(block.indexOf('$anchor$'));
+  const globalLock = injected.indexOf('henvalt:mailer-send-global-eligibility');
+  const tenantLock = injected.indexOf('henvalt:mailer-send-tenant:');
+  const lock = injected.indexOf('PERFORM henvalt.lock_customer_communication_identity');
+  const customerShare = injected.indexOf('FOR SHARE OF c');
+  const billingCheck = injected.indexOf('PERFORM henvalt.assert_mailersend_delivery_entitlement(p_tenant_id)');
+  const claim = injected.indexOf('UPDATE henvalt.delivery_requests dr');
+  assert.ok(globalLock >= 0 && tenantLock > globalLock && lock > tenantLock);
+  assert.ok(customerShare > lock && billingCheck > customerShare && claim > billingCheck);
+  assert.ok(injected.includes('pg_advisory_xact_lock_shared'));
+  assert.ok(injected.includes('lower(btrim(dr.recipient_reference)) = v_recipient_email'));
+  assert.ok(injected.includes('dr.opportunity_id = v_opportunity_id'));
+});
+
+test('final billing helper rechecks status, recovered-fee cap and monthly email limit', () => {
+  assert.ok(migration.includes('CREATE OR REPLACE FUNCTION henvalt.assert_mailersend_delivery_entitlement'));
+  assert.ok(migration.includes("v_account.status = 'ACTIVE'"));
+  assert.ok(migration.includes("v_account.status = 'PENDING' AND v_account.test_mode IS TRUE"));
+  assert.ok(migration.includes('v_account.usage_cap_amount'));
+  assert.ok(migration.includes('v_account.monthly_email_limit'));
+  assert.ok(migration.includes('henvalt.billing_measurements'));
+  assert.ok(migration.includes('henvalt.email_usage_measurements'));
+  assert.ok(migration.includes("to_regprocedure('henvalt.measure_billing_entry(uuid,numeric)')"));
+  assert.ok(migration.includes('MAILERSEND_BILLING_MEASUREMENT_TENANT_LOCK_PATCH_FAILED'));
+});
 
 test('consent, suppression, and privacy writers share the same identity lock', () => {
   for (const signature of [
