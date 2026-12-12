@@ -12,6 +12,7 @@ on:
       - 'tests/candidate-production-mailersend-egress-race.sh'
       - 'tests/candidate-production-token-egress-lock.test.mjs'
       - 'tests/candidate-mailersend-session-egress-handler.test.mjs'
+      - 'tests/candidate-mailersend-session-loss.pg.sh'
       - 'supabase/functions/henvalt-mailersend-delivery/index.ts'
       - 'supabase/functions/henvalt-mailersend-delivery/strict-handler.mjs'
       - '.github/workflows/production-mailersend-token-egress-candidate.yml'
@@ -65,6 +66,13 @@ jobs:
         run: |
           bash -n tests/candidate-production-mailersend-egress-race.sh
           bash tests/candidate-production-mailersend-egress-race.sh
+      - name: Prove session-loss advisory-lock failure window
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/henvalt_production_egress_test
+          PGPASSWORD: postgres
+        run: |
+          bash -n tests/candidate-mailersend-session-loss.pg.sh
+          bash tests/candidate-mailersend-session-loss.pg.sh
       - name: Run two-session v2 final-egress suppression race
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/henvalt_production_egress_test
