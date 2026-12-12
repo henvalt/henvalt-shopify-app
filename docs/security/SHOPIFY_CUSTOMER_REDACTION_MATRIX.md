@@ -119,3 +119,23 @@ A follow-up read of the exact constraint definitions confirmed:
 - `revenue_ledger` sets order, opportunity, recovery, and attribution references NULL; tenant deletion cascades.
 
 This means delivery retry/incident and email usage tables must be included in the exact deletion/anonymization transaction plan, not treated as harmless child rows.
+
+
+### Live production event-provenance inspection — 2026-12-12
+
+A second read-only catalog/data-shape inspection was performed against production. It does not authorize a backfill:
+
+- `shopify_connections` contains 4 active connection rows across 3 tenants. No duplicate normalized shop domain was found within a tenant.
+- `webhook_events` contains 132 Shopify rows in the inspected dataset: 130 have a `metadata.shop_domain` value and 2 do not. None of the 132 rows has `metadata.ingress_hmac_verified = true`. Only 3 rows have `metadata.shopify_webhook_id = source_event_id`.
+- `canonical_events` contains 166 rows: 131 reference a `webhook_events` row and 35 have no webhook link. Of the linked rows, 130 resolve through metadata to a shop domain and one resolves to a webhook row with no shop domain. No linked row's webhook metadata has the HMAC attestation flag.
+- The current live `webhook_events` schema has no `shopify_connection_id`; its only direct relationship from `canonical_events` is the nullable `webhook_event_id` FK.
+- Production has 3 customer rows and 2 checkout rows; all 3 customers have a Shopify customer ID and both checkouts have a Shopify checkout ID. These IDs alone do not establish which installed connection owns the records.
+- `shopify_pixel_event_inbox_v2` is absent from the live production catalog, so the connection-bound pixel inbox migration is not evidence of live lineage.
+
+**Backfill decision:** do not populate connection pins from `metadata.shop_domain` alone. The existing event metadata has no durable HMAC-verification attestation, and the delivery-ID equality check is present on only a small subset. A future backfill may use a webhook row only after the exact production ingress writer/RPC is inspected and proves that the metadata domain is written after raw-body HMAC verification and that the stored delivery identity is the Shopify delivery ID. Until then, those rows remain untrusted for connection ownership. Canonical rows without webhook links, webhook rows without domains, and all roots without a verified provenance chain remain unpinned/manual-review.
+
+The candidate lineage design must therefore:
+1. Add nullable connection pins first, with composite tenant/connection foreign keys where the existing schema supports them.
+2. Pin only rows whose source chain can be traced to a verified connection identity; do not infer ownership from email, Shopify entity IDs, or domain metadata lacking verified-ingress provenance.
+3. Propagate pins down parent-child relationships only when all parent references resolve to exactly one connection and agree. Mixed, orphaned, or ambiguous relationships stay NULL and block privacy export/redaction with `REVIEW_REQUIRED`.
+4. Keep new ingress writes connection-aware from the first durable write; legacy unpinned records must not silently inherit the current active connection.
