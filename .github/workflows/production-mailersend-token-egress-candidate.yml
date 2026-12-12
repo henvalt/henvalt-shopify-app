@@ -4,9 +4,11 @@ on:
     paths:
       - 'supabase/migrations/20261207140000_production_mailersend_token_egress_lock.sql'
       - 'supabase/migrations/20261207150000_v2_mailersend_final_egress_identity_lock.sql'
+      - 'supabase/migrations/20261207160000_mailersend_monthly_email_reservations.sql'
       - 'tests/candidate-production-mailersend-egress.pg.sql'
       - 'tests/candidate-v2-final-egress-lock.pg.sql'
       - 'tests/candidate-v2-final-egress-lock-race.sh'
+      - 'tests/candidate-production-mailersend-egress-race.sh'
       - 'tests/candidate-production-mailersend-egress-race.sh'
       - 'tests/candidate-production-token-egress-lock.test.mjs'
       - 'tests/candidate-mailersend-session-egress-handler.test.mjs'
