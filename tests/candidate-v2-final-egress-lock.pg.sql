@@ -183,6 +183,41 @@ $function$;
 \ir ../supabase/migrations/20261207150000_v2_mailersend_final_egress_identity_lock.sql
 \ir ../supabase/migrations/20261207160000_mailersend_monthly_email_reservations.sql
 
+-- A stable created_at fallback must keep the same 30-day cycle across a
+-- calendar-month boundary when activated_at is NULL.
+DO $stable_cycle_anchor$
+DECLARE
+  v_definition text;
+  v_anchor timestamptz := '2026-01-01 00:00:00+00';
+  v_reservation timestamptz := '2026-01-31 12:00:00+00';
+  v_before timestamptz := '2026-01-31 12:00:00+00';
+  v_after timestamptz := '2026-02-01 00:01:00+00';
+  v_before_start timestamptz;
+  v_after_start timestamptz;
+BEGIN
+  SELECT pg_get_functiondef(
+    'henvalt.assert_mailersend_delivery_entitlement(uuid)'::regprocedure
+  ) INTO v_definition;
+
+  IF position('COALESCE(v_account.activated_at, v_account.created_at)' IN v_definition)=0
+     OR position('COALESCE(v_account.activated_at, date_trunc' IN v_definition)>0 THEN
+    RAISE EXCEPTION 'ASSERT_NULL_ACTIVATION_USES_STABLE_ACCOUNT_CREATION_ANCHOR';
+  END IF;
+
+  v_before_start := v_anchor
+    + floor(greatest(0,extract(epoch FROM (v_before-v_anchor))/2592000))*interval '30 days';
+  v_after_start := v_anchor
+    + floor(greatest(0,extract(epoch FROM (v_after-v_anchor))/2592000))*interval '30 days';
+
+  IF v_before_start IS DISTINCT FROM v_after_start
+     OR v_reservation < v_after_start
+     OR v_reservation >= v_after_start + interval '30 days' THEN
+    RAISE EXCEPTION 'ASSERT_MONTH_BOUNDARY_DROPPED_RECENT_RESERVATION: before %, after %',
+      v_before_start,v_after_start;
+  END IF;
+END;
+$stable_cycle_anchor$;
+
 
 -- Seed a deterministic v2 delivery request and attempt for the two-session race.
 INSERT INTO henvalt.recovery_interventions (id, tenant_id, status, delivery_frozen_at)
