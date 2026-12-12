@@ -1239,9 +1239,22 @@ BEGIN
   DELETE FROM henvalt.billing_measurements;
   DELETE FROM henvalt.email_usage_measurements;
   DELETE FROM henvalt.mailersend_email_usage_reservations;
-  UPDATE henvalt.delivery_requests
-     SET status='UNKNOWN', provider_claimed_at=NULL
-   WHERE id='00000000-0000-0000-0000-000000000005';
+  INSERT INTO henvalt.delivery_requests(
+    id,tenant_id,opportunity_id,recipient_reference,status,
+    provider_claimed_at,channel,provider
+  ) VALUES (
+    '00000000-0000-0000-0000-000000000005',
+    '00000000-0000-0000-0000-000000000001',
+    NULL,'usage-reservation@example.test','UNKNOWN',NULL,'EMAIL','mailersend'
+  )
+  ON CONFLICT(id) DO UPDATE SET
+    tenant_id=EXCLUDED.tenant_id,
+    opportunity_id=EXCLUDED.opportunity_id,
+    recipient_reference=EXCLUDED.recipient_reference,
+    status='UNKNOWN',
+    provider_claimed_at=NULL,
+    channel='EMAIL',
+    provider='mailersend';
 
   v_ok := henvalt.reserve_mailersend_email_usage_slot(
     '00000000-0000-0000-0000-000000000001',
