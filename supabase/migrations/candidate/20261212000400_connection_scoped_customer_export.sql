@@ -24,6 +24,7 @@ declare
   v_session_ids uuid[];
   v_opportunity_ids uuid[];
   v_intervention_ids uuid[];
+  v_recovery_ids uuid[];
   v_delivery_request_ids uuid[];
   v_conversation_ids uuid[];
   v_provider_event_ids uuid[];
@@ -98,6 +99,13 @@ begin
       x.customer_id = any(v_customer_ids)
       or x.checkout_id = any(v_checkout_ids)
     );
+
+  select coalesce(array_agg(x.id), array[]::uuid[])
+    into v_recovery_ids
+  from henvalt.recovery_sequences x
+  where x.tenant_id = p_tenant_id
+    and x.shopify_connection_id = p_shopify_connection_id
+    and x.opportunity_id = any(v_opportunity_ids);
 
   select coalesce(array_agg(x.id), array[]::uuid[])
     into v_intervention_ids
@@ -185,6 +193,42 @@ begin
     )
     into v_ambiguous;
 
+  v_ambiguous := v_ambiguous
+    or exists (
+      select 1 from henvalt.customer_conversations cc
+      where cc.tenant_id=p_tenant_id
+        and (
+          cc.customer_id = any(v_customer_ids)
+          or cc.opportunity_id = any(v_opportunity_ids)
+          or cc.intervention_id = any(v_intervention_ids)
+          or cc.delivery_request_id = any(v_delivery_request_ids)
+          or cc.recovery_id = any(v_recovery_ids)
+        )
+        and (
+          not (cc.customer_id = any(v_customer_ids))
+          or not (cc.opportunity_id = any(v_opportunity_ids))
+          or not (cc.intervention_id = any(v_intervention_ids))
+          or not (cc.delivery_request_id = any(v_delivery_request_ids))
+          or not (cc.recovery_id = any(v_recovery_ids))
+        )
+    )
+    or exists (
+      select 1 from henvalt.conversation_messages cm
+      where cm.tenant_id=p_tenant_id
+        and cm.conversation_id in (
+          select cc.id from henvalt.customer_conversations cc
+          where cc.tenant_id=p_tenant_id
+            and (
+              cc.customer_id = any(v_customer_ids)
+              or cc.opportunity_id = any(v_opportunity_ids)
+              or cc.intervention_id = any(v_intervention_ids)
+              or cc.delivery_request_id = any(v_delivery_request_ids)
+              or cc.recovery_id = any(v_recovery_ids)
+            )
+        )
+        and not (cm.provider_event_id = any(v_provider_event_ids))
+    );
+
   if v_ambiguous then
     return jsonb_build_object(
       'found', false,
@@ -250,6 +294,11 @@ begin
       select jsonb_agg(to_jsonb(x) - 'tenant_id' - 'shopify_connection_id' - 'metadata')
       from henvalt.sessions x
       where x.id = any(v_session_ids)
+    ), '[]'::jsonb),
+    'recovery_sequences', coalesce((
+      select jsonb_agg(to_jsonb(x) - 'tenant_id' - 'shopify_connection_id')
+      from henvalt.recovery_sequences x
+      where x.id = any(v_recovery_ids)
     ), '[]'::jsonb),
     'opportunities', coalesce((
       select jsonb_agg(to_jsonb(x) - 'tenant_id' - 'shopify_connection_id' - 'metadata' - 'idempotency_key' - 'correlation_id')
