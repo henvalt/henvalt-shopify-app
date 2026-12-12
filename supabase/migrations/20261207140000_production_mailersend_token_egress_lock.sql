@@ -971,6 +971,20 @@ BEGIN
   );
   IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_USAGE_RESERVATION_RESULT_PATCH_FAILED'; END IF;
   EXECUTE v_patched;
+
+  -- A provider delivery/bounce webhook can call record_delivery_result after
+  -- the initial accepted response. It is a status update for the same send,
+  -- not another billable email. Count at most one billable unit per request.
+  v_oid := to_regprocedure('henvalt.measure_email_usage_after_attempt()');
+  IF v_oid IS NULL THEN RAISE EXCEPTION 'MAILERSEND_EMAIL_USAGE_TRIGGER_FUNCTION_MISSING'; END IF;
+  v_definition := pg_get_functiondef(v_oid);
+  v_patched := replace(
+    v_definition,
+    E'  IF NEW.state NOT IN (''ACCEPTED'',''DELIVERED'',''UNKNOWN'') THEN\\n    RETURN NEW;\\n  END IF;',
+    E'  IF NEW.state NOT IN (''ACCEPTED'',''DELIVERED'',''UNKNOWN'') THEN\\n    RETURN NEW;\\n  END IF;\\n\\n  IF EXISTS (\\n    SELECT 1\\n      FROM henvalt.email_usage_measurements eum\\n      JOIN henvalt.delivery_attempts da\\n        ON da.id = eum.delivery_attempt_id\\n       AND da.tenant_id = eum.tenant_id\\n     WHERE da.tenant_id = NEW.tenant_id\\n       AND da.delivery_request_id = NEW.delivery_request_id\\n  ) THEN\\n    RETURN NEW;\\n  END IF;'
+  );
+  IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_EMAIL_USAGE_PER_REQUEST_DEDUPE_PATCH_FAILED'; END IF;
+  EXECUTE v_patched;
 END;
 $patch$;
 
