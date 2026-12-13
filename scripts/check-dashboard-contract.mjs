@@ -73,7 +73,7 @@ check(
   "Dashboard API must preserve the summary RPC response contract",
 );
 check(
-  /cache-control: "no-store"/.test(api),
+  /"cache-control"\s*:\s*"no-store"/.test(api),
   "Dashboard responses must not be cached",
 );
 
