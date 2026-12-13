@@ -6,6 +6,10 @@ const api = await readFile(
   new URL("../supabase/functions/henvalt-merchant-dashboard/index.ts", import.meta.url),
   "utf8",
 );
+const oauth = await readFile(
+  new URL("../supabase/functions/henvalt-shopify-oauth/index.ts", import.meta.url),
+  "utf8",
+);
 
 const check = (condition, message) => assert.ok(condition, message);
 
@@ -71,6 +75,13 @@ check(
 check(
   /cache-control: "no-store"/.test(api),
   "Dashboard responses must not be cached",
+);
+
+check(
+  /const DASHBOARD_COMPLETION_URL = "https:\/\/henvalt-dashboard\\.pages\\.dev\/"\.test(oauth) &&
+    /new URL\(DASHBOARD_COMPLETION_URL\)/.test(oauth) &&
+    !/henvalt-dashboard\.lovable\.app/.test(oauth),
+  "Shopify OAuth must return merchants to the active Cloudflare dashboard, not the retired Lovable URL",
 );
 
 console.log("Dashboard integration contract: PASS");
