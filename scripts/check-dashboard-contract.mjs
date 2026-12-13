@@ -19,6 +19,10 @@ check(
   "Dashboard must pass its selected date range to the merchant dashboard API",
 );
 check(
+  /id="headerlogin"/.test(html) && /headerlogin.*owneremail/.test(html),
+  "A global sign-in action must be available outside the Delivery tab",
+);
+check(
   /Authorization:"Bearer "\+token/.test(html),
   "Dashboard requests must carry the signed-in Supabase access token",
 );
