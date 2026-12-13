@@ -1385,8 +1385,8 @@ $reservation_consumed$;
 INSERT INTO henvalt.delivery_requests(
   id,tenant_id,recipient_reference,status,channel,provider,provider_claimed_at
 ) VALUES
-  ('00000000-0000-0000-0000-000000000008','00000000-0000-0000-0000-000000000001','hard-bounce@example.test','UNKNOWN','EMAIL','mailersend',now()),
-  ('00000000-0000-0000-0000-000000000009','00000000-0000-0000-0000-000000000001','soft-bounce@example.test','UNKNOWN','EMAIL','mailersend',now());
+  ('00000000-0000-0000-0000-000000000008','00000000-0000-0000-0000-000000000001','hard-bounce@example.test','UNKNOWN','EMAIL','mailersend',NULL),
+  ('00000000-0000-0000-0000-000000000009','00000000-0000-0000-0000-000000000001','soft-bounce@example.test','UNKNOWN','EMAIL','mailersend',NULL);
 
 DO $bounce_reservations$
 DECLARE
@@ -1398,6 +1398,8 @@ BEGIN
   ) IS NOT TRUE THEN
     RAISE EXCEPTION 'ASSERT_HARD_BOUNCE_INITIAL_RESERVATION_FAILED';
   END IF;
+  UPDATE henvalt.delivery_requests SET provider_claimed_at=now()
+   WHERE id='00000000-0000-0000-0000-000000000008';
   PERFORM henvalt.record_delivery_result(
     '00000000-0000-0000-0000-000000000008',
     'mailersend','hard-bounce-provider-message',550,'FAILED',
@@ -1422,6 +1424,8 @@ BEGIN
   ) IS NOT TRUE THEN
     RAISE EXCEPTION 'ASSERT_SOFT_BOUNCE_INITIAL_RESERVATION_FAILED';
   END IF;
+  UPDATE henvalt.delivery_requests SET provider_claimed_at=now()
+   WHERE id='00000000-0000-0000-0000-000000000009';
   PERFORM henvalt.record_delivery_result(
     '00000000-0000-0000-0000-000000000009',
     'mailersend','soft-bounce-provider-message',450,'FAILED',
