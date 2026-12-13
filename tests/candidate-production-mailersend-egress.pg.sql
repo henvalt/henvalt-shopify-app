@@ -1328,7 +1328,7 @@ $reserve_initial$;
 
 SELECT henvalt.record_delivery_result(
   '00000000-0000-0000-0000-000000000005',
-  'mailersend','fixture-failed-1',400,'FAILED','provider_rejected',false,'{}'::jsonb
+  'mailersend',NULL,400,'FAILED','provider_rejected',false,'{}'::jsonb
 );
 
 DO $reserve_retry$
