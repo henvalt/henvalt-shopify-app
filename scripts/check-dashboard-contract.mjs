@@ -10,12 +10,27 @@ const oauth = await readFile(
   new URL("../supabase/functions/henvalt-shopify-oauth/index.ts", import.meta.url),
   "utf8",
 );
+const shopifyConfig = await readFile(new URL("../shopify.app.toml", import.meta.url), "utf8");
 
 const check = (condition, message) => assert.ok(condition, message);
 
+// The Shopify app itself and its OAuth completion must use the same active dashboard origin.
+check(
+  /^application_url\s*=\s*"https:\/\/henvalt-dashboard\.pages\.dev\/?"/m.test(shopifyConfig),
+  "Shopify application_url must target the active Cloudflare Pages dashboard",
+);
+check(
+  /^embedded\s*=\s*false\s*$/m.test(shopifyConfig),
+  "The Shopify app must remain configured as non-embedded",
+);
+check(
+  !shopifyConfig.includes("henvalt-dashboard.lovable.app"),
+  "The retired Lovable dashboard origin must not remain in Shopify app configuration",
+);
+
 // The deployed dashboard must call the merchant-scoped endpoint that exists in this repo.
 check(
-  /const API="https:\/\/[^"]+\/functions\/v1\/henvalt-merchant-dashboard"/.test(html),
+  /const API="https:\/\/[^"]+\/functions\/v1\/henvalt-merchant-dashboard/.test(html),
   "Dashboard must call the henvalt-merchant-dashboard Edge Function",
 );
 check(
