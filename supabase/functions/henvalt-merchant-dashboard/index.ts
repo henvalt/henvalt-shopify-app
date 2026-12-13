@@ -62,12 +62,21 @@ Deno.serve(async (req: Request) => {
     }
 
     const u = new URL(req.url);
-    const validDate = (v: string | null) =>
-      v && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) ? v : null;
+    const validDate = (v: string) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || v.startsWith("0000-")) return false;
+      const parsed = new Date(v + "T00:00:00.000Z");
+      return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === v;
+    };
+    const requestedFrom = u.searchParams.get("from");
+    const requestedTo = u.searchParams.get("to");
+    if ((requestedFrom !== null && !validDate(requestedFrom)) ||
+        (requestedTo !== null && !validDate(requestedTo))) {
+      return reply(400, { error: "invalid_date_range" });
+    }
     const today = new Date().toISOString().slice(0, 10);
-    const from = validDate(u.searchParams.get("from")) ??
+    const from = requestedFrom ??
       new Date(Date.now() - 29 * 86400000).toISOString().slice(0, 10);
-    const to = validDate(u.searchParams.get("to")) ?? today;
+    const to = requestedTo ?? today;
     if (to < from || Date.parse(to) - Date.parse(from) > 366 * 86400000) {
       return reply(400, { error: "invalid_date_range" });
     }
@@ -90,6 +99,11 @@ Deno.serve(async (req: Request) => {
     if (!summaryResponse.ok) throw new Error("SUMMARY_QUERY_FAILED");
     const summary = await summaryResponse.json();
     if (!summary || summary.linked !== true) return reply(409, { error: "shop_not_connected" });
+    // A linked response must identify the same shop resolved for this session.
+    // This is a response guard, not a replacement for connection-scoped SQL.
+    if (summary.shopName !== connections[0].shop_domain) {
+      throw new Error("SUMMARY_SHOP_MISMATCH");
+    }
     return reply(200, { ...summary, range: { from, to }, generatedAt: new Date().toISOString() });
   } catch {
     return reply(500, { error: "dashboard_unavailable" });
