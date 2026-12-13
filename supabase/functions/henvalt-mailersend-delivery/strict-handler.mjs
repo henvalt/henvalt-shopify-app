@@ -1,3 +1,14 @@
+export function isSecureSessionPoolerUrl(value) {
+  try {
+    const parsed = new URL(value);
+    return parsed.hostname.endsWith(".pooler.supabase.com") &&
+      parsed.port === "5432" &&
+      parsed.searchParams.get("sslmode") === "require";
+  } catch {
+    return false;
+  }
+}
+
 const json = (status, body, extra = {}) => new Response(JSON.stringify(body), {
   status,
   headers: {
