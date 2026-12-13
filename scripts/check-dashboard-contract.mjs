@@ -78,9 +78,9 @@ check(
 );
 
 check(
-  /const DASHBOARD_COMPLETION_URL = "https:\/\/henvalt-dashboard\\.pages\\.dev\/"\.test(oauth) &&
-    /new URL\(DASHBOARD_COMPLETION_URL\)/.test(oauth) &&
-    !/henvalt-dashboard\.lovable\.app/.test(oauth),
+  oauth.includes('const DASHBOARD_COMPLETION_URL = "https://henvalt-dashboard.pages.dev/";') &&
+    oauth.includes("new URL(DASHBOARD_COMPLETION_URL)") &&
+    !oauth.includes("henvalt-dashboard.lovable.app"),
   "Shopify OAuth must return merchants to the active Cloudflare dashboard, not the retired Lovable URL",
 );
 
