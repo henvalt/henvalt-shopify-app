@@ -23,6 +23,14 @@ check(
   "A global sign-in action must be available outside the Delivery tab",
 );
 check(
+  /id="headerconnect"/.test(html) && /headerconnect.*shopdomain/.test(html),
+  "Signed-in merchants must have a global Connect Shopify action that opens the Shopify connection form",
+);
+check(
+  /Connect Shopify store/.test(html) && /connect securely with Shopify/i.test(html),
+  "The Shopify connection panel must clearly describe the merchant onboarding action",
+);
+check(
   /Authorization:"Bearer "\+token/.test(html),
   "Dashboard requests must carry the signed-in Supabase access token",
 );
