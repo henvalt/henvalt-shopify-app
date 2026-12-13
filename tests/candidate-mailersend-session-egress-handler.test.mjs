@@ -1,7 +1,17 @@
+test('Session Pooler URL requires port 5432 and explicit TLS enforcement', () => {
+  const valid = 'postgresql://postgres.project:secret@aws-0-ap-southeast-2.pooler.supabase.com:5432/postgres?sslmode=require';
+  assert.equal(isSecureSessionPoolerUrl(valid), true);
+  assert.equal(isSecureSessionPoolerUrl(valid.replace('sslmode=require','sslmode=prefer')), false);
+  assert.equal(isSecureSessionPoolerUrl(valid.replace('?sslmode=require','')), false);
+  assert.equal(isSecureSessionPoolerUrl(valid.replace(':5432/',':6543/')), false);
+  assert.equal(isSecureSessionPoolerUrl(valid.replace('aws-0-ap-southeast-2.pooler.supabase.com','db.project.supabase.co')), false);
+  assert.equal(isSecureSessionPoolerUrl('not-a-url'), false);
+});
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createStrictDeliveryHandler } from '../supabase/functions/henvalt-mailersend-delivery/strict-handler.mjs';
+import { createStrictDeliveryHandler, isSecureSessionPoolerUrl } from '../supabase/functions/henvalt-mailersend-delivery/strict-handler.mjs';
 
 const tenantId = '00000000-0000-4000-8000-000000000001';
 const requestId = '00000000-0000-4000-8000-000000000002';
