@@ -166,6 +166,18 @@ Interpretation:
 4. Release only when there is authoritative evidence that the provider did not accept the request and no earlier billable attempt exists. The release must be performed by a future audited reconciliation RPC using the same tenant reservation lock; do not update the table directly.
 5. If provider evidence cannot resolve the outcome, leave the reservation held and escalate for review. This sacrifices temporary capacity rather than risking duplicate customer emails or exceeding the merchant's cap.
 
+## Candidate validation evidence
+
+The report classifications are covered by the disposable PostgreSQL 17 test at `tests/candidate-mailersend-reservation-reconciliation-report.pg.sql`. The test runs after the candidate egress migration fixture and verifies three stale-reservation cases:
+
+- Positive provider/attempt evidence is classified as `CONSUMED_EVIDENCE_REVIEW`.
+- A claimed request without conclusive provider evidence is classified as `AMBIGUOUS_HANDOFF_HOLD`.
+- A reservation with no acceptance evidence is classified as `NO_ACCEPTANCE_EVIDENCE_HOLD`.
+
+For every case, the test asserts `HOLD_NO_AUTOMATIC_RELEASE` and `automatic_release_permitted = false`. The test relies on the fixture's normal accepted-attempt trigger to create its usage measurement; it does not duplicate that measurement.
+
+This is a disposable-database query/contract test only. It does not establish production migration readiness, create a reconciliation RPC or worker, inspect the live n8n caller graph, test the real Supabase Session Pooler, or authorize any reservation mutation.
+
 ## Launch blockers
 
 - Retrieve the published active `HENVALT_DELIVERY` graph and verify that every provider response branch calls `record_delivery_result` exactly once with the correct state.
