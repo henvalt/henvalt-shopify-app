@@ -890,15 +890,15 @@ BEGIN
   IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_SESSION_ALIAS_PATCH_FAILED'; END IF;
   EXECUTE v_patched;
 
-  -- Product views are direct inputs to get_browse_abandonment_candidates;
-  -- cart additions and checkout starts also advance browse eligibility.
-  -- Serialize all three event types at tenant scope, including anonymous events.
+  -- Product views feed get_browse_abandonment_candidates; page views also
+  -- refresh session activity through resolve_identity. Cart additions and
+  -- checkout starts advance recovery eligibility. Serialize all four inputs.
   v_oid := to_regprocedure('henvalt.upsert_canonical_event(uuid,uuid,text,henvalt.event_class,text,text,text,text,text,text,timestamp with time zone,numeric,character,jsonb,jsonb,text,uuid)');
   IF v_oid IS NULL THEN RAISE EXCEPTION 'MAILERSEND_TENANT_LOCK_CANONICAL_EVENT_MISSING'; END IF;
   v_definition := pg_get_functiondef(v_oid);
   v_patched := replace(v_definition,
     'v_correlation := COALESCE(',
-    E'IF p_source = ''SHOPIFY_WEB_PIXEL'' AND upper(p_event_type) IN (''PRODUCT_VIEWED'',''PRODUCT_ADDED_TO_CART'',''CHECKOUT_STARTED'') THEN\n' ||
+    E'IF p_source = ''SHOPIFY_WEB_PIXEL'' AND upper(p_event_type) IN (''PAGE_VIEWED'',''PRODUCT_VIEWED'',''PRODUCT_ADDED_TO_CART'',''CHECKOUT_STARTED'') THEN\n' ||
     '  PERFORM henvalt.lock_tenant_mailersend_egress(p_tenant_id);' || E'\n' ||
     'END IF;' || E'\n\n' ||
     'v_correlation := COALESCE(');
