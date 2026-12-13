@@ -132,7 +132,7 @@ test('identified order, suppression, eligibility and tenant-control writers join
   }
   assert.ok(migration.includes('henvalt:mailer-send-tenant:'));
   assert.ok(migration.includes('lock_tenant_mailersend_egress'));
-  assert.ok(migration.includes("upper(p_event_type) IN (''PRODUCT_VIEWED'',''PRODUCT_ADDED_TO_CART'',''CHECKOUT_STARTED'')"));
+  assert.ok(migration.includes("upper(p_event_type) IN (''PAGE_VIEWED'',''PRODUCT_VIEWED'',''PRODUCT_ADDED_TO_CART'',''CHECKOUT_STARTED'')"));
 });
 
 const reservationMigration = readFileSync(
