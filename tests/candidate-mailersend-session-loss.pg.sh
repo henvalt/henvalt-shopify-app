@@ -41,7 +41,7 @@ fi
 # Keep the backend actively executing a query while we terminate it. If the
 # client were merely idle waiting for stdin, it would not notice backend death
 # and the later wait could hang even though PostgreSQL had released the lock.
-printf '%s\\n' "SELECT pg_sleep(30);" >&"$egress_in"
+printf '%s\n' "SELECT pg_sleep(30);" >&"$egress_in"
 
 # Independent provider stub remains pending regardless of DB session death.
 (sleep 4; printf '%s\n' "PROVIDER_STUB_RESOLVED" >"$tmpdir/provider-resolved.log") &
