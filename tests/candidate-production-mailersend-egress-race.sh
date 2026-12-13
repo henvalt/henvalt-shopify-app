@@ -394,7 +394,7 @@ grep -q "PRODUCT_VIEW_EVENT_UPSERT_ACQUIRED" "$tmpdir/product-view-upsert.log"
 echo "PASS: PRODUCT_VIEWED canonical-event upsert waits for the in-flight tenant egress lock."
 
 
-# 9. PAGE_VIEWED is a browse-recovery eligibility input. Its canonical-event
+# 10. PAGE_VIEWED is a browse-recovery eligibility input. Its canonical-event
 # upsert must wait for the same tenant lock held during the provider handoff.
 # The test uses two independent PostgreSQL sessions and never calls a provider.
 {
