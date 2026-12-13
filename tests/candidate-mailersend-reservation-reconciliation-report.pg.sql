@@ -3,6 +3,26 @@
 -- Runs after candidate-production-mailersend-egress.pg.sql has applied the
 -- candidate migration in a disposable PostgreSQL 17 database. Mirrors the
 -- diagnostic report in docs/MAILERSEND_RESERVATION_RECONCILIATION_RUNBOOK.md.
+-- Add the production-lineage evidence objects not needed by the core migration
+-- fixture but required by the report query.
+ALTER TABLE henvalt.delivery_requests
+  ADD COLUMN IF NOT EXISTS provider_message_id text;
+
+CREATE TABLE IF NOT EXISTS henvalt.provider_events (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  provider text NOT NULL,
+  event_hash text NOT NULL,
+  event_type text NOT NULL,
+  provider_message_id text,
+  recipient_email text,
+  tenant_id uuid,
+  delivery_request_id uuid,
+  occurred_at timestamptz,
+  payload jsonb,
+  processed_at timestamptz,
+  processing_result jsonb,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
 
 INSERT INTO henvalt.delivery_requests(
   id, tenant_id, recipient_reference, status, channel, provider, provider_claimed_at
@@ -29,11 +49,11 @@ INSERT INTO henvalt.delivery_attempts(
 );
 
 INSERT INTO henvalt.email_usage_measurements(
-  tenant_id, delivery_attempt_id, provider, attempt_state, billable_units
+  tenant_id, delivery_attempt_id, billable_units
 ) VALUES (
   '00000000-0000-0000-0000-000000000001',
   '20000000-0000-0000-0000-000000000001',
-  'mailersend','ACCEPTED',1
+  1
 );
 
 INSERT INTO henvalt.provider_events(
