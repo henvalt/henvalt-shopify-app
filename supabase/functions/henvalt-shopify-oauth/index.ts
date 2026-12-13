@@ -6,6 +6,7 @@ const SHOPIFY_API_SECRET = Deno.env.get("SHOPIFY_API_SECRET") ?? "";
 const SHOPIFY_REDIRECT_URI = Deno.env.get("SHOPIFY_REDIRECT_URI") ?? "";
 const SCOPES = [...new Set((Deno.env.get("SHOPIFY_SCOPES") ?? "read_orders,read_customers,write_pixels,read_pixels,read_customer_events").split(",").map((s) => s.trim()).filter(Boolean).concat(["read_orders", "read_customers", "write_pixels", "read_pixels", "read_customer_events"]))].join(",");
 const STATE_TTL_SECONDS = 600;
+const DASHBOARD_COMPLETION_URL = "https://henvalt-dashboard.pages.dev/";
 
 const json = (status: number, body: Record<string, unknown>) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store", "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, apikey, content-type", "access-control-allow-methods": "GET, POST, OPTIONS" } });
@@ -372,7 +373,7 @@ Deno.serve(async (req: Request) => {
     const webhookAuditPersisted = webhookAudit.ok;
     if (!webhookAuditPersisted) console.error("Webhook registration audit persistence failed", webhookAudit.status);
     const pixelActivated = pixelActivation.activated === true;
-    const completionUrl = new URL("https://henvalt-dashboard.lovable.app/settings");
+    const completionUrl = new URL(DASHBOARD_COMPLETION_URL);
     completionUrl.searchParams.set("shopify_status", "connected");
     completionUrl.searchParams.set("shop", shop);
     completionUrl.searchParams.set("pixel_status", pixelActivated ? "active" : "attention");
