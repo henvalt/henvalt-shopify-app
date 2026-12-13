@@ -352,3 +352,43 @@ if [[ "$reserved_true_count" -ne 1 ]]; then
   exit 1
 fi
 echo "PASS: concurrent monthly usage reservations admit exactly one send at a one-email limit."
+
+
+# 9. PRODUCT_VIEWED is a browse-recovery eligibility input. Its canonical-event
+# upsert must wait for the same tenant lock held during the provider handoff.
+# The test uses two independent PostgreSQL sessions and never calls a provider.
+{
+  printf '%s\\n' "SELECT pg_advisory_lock_shared(hashtextextended('henvalt:mailer-send-tenant:$tenant', 0));"
+  printf '%s\\n' "SELECT 'PRODUCT_VIEW_TENANT_LOCK_HELD';"
+  printf '%s\\n' "SELECT pg_sleep(1.5);"
+  printf '%s\\n' "SELECT pg_advisory_unlock_shared(hashtextextended('henvalt:mailer-send-tenant:$tenant', 0));"
+} | "${psql_cmd[@]}" >"$tmpdir/product-view-lock-holder.log" 2>&1 &
+egress_pid=$!
+wait_for_marker "$tmpdir/product-view-lock-holder.log" "PRODUCT_VIEW_TENANT_LOCK_HELD"
+
+{
+  printf '%s\\n' "BEGIN;"
+  printf '%s\\n' "SELECT * FROM henvalt.upsert_canonical_event(
+    '$tenant'::uuid, NULL::uuid, 'PRODUCT_VIEWED',
+    'BROWSE'::henvalt.event_class, 'SHOPIFY_WEB_PIXEL',
+    'product-view-race-1', 'shopify-customer-1', '$email',
+    NULL::text, 'session-product-view-race', now(),
+    NULL::numeric, NULL::character, '{}'::jsonb, '{}'::jsonb,
+    'product-view-race-idempotency', NULL::uuid
+  );"
+  printf '%s\\n' "SELECT 'PRODUCT_VIEW_EVENT_UPSERT_ACQUIRED';"
+  printf '%s\\n' "COMMIT;"
+} | "${psql_cmd[@]}" >"$tmpdir/product-view-upsert.log" 2>&1 &
+writer_pid=$!
+sleep 0.25
+if grep -q "PRODUCT_VIEW_EVENT_UPSERT_ACQUIRED" "$tmpdir/product-view-upsert.log" 2>/dev/null; then
+  echo "PRODUCT_VIEWED upsert bypassed the tenant egress lock" >&2
+  cat "$tmpdir/product-view-upsert.log" >&2
+  exit 1
+fi
+wait "$egress_pid"
+egress_pid=""
+wait "$writer_pid"
+writer_pid=""
+grep -q "PRODUCT_VIEW_EVENT_UPSERT_ACQUIRED" "$tmpdir/product-view-upsert.log"
+echo "PASS: PRODUCT_VIEWED canonical-event upsert waits for the in-flight tenant egress lock."
