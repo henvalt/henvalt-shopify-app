@@ -16,7 +16,7 @@ The candidate reservation table uses `RESERVED`, `CONSUMED`, and `RELEASED`.
 - `CONSUMED`: the send was accepted, delivered, or has an ambiguous provider outcome. It counts against the limit.
 - `RELEASED`: only a definitive non-send outcome may release the slot, and only when no earlier billable attempt exists for that delivery request.
 
-The candidate `record_delivery_result` patch consumes a reservation for `ACCEPTED`, `DELIVERED`, or `UNKNOWN`. It releases on `FAILED` or `REJECTED` only when no prior email-usage measurement exists for the same request.
+The candidate `record_delivery_result` patch consumes a reservation for `ACCEPTED`, `DELIVERED`, or `UNKNOWN`. For `FAILED` or `REJECTED`, it also consumes when a provider message ID is present or the error class identifies a hard/soft bounce, because those are evidence of provider handoff or processing. It releases only when no prior email-usage measurement exists, no provider message ID is present, and the outcome is not classified as a hard/soft bounce. A provider message ID on a rejection is treated conservatively as handoff evidence.
 
 ### Required result mapping
 
