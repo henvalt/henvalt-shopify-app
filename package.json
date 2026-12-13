@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "description": "HENVALT Shopify OAuth and webhook integration",
   "scripts": {
-    "check": "deno check supabase/functions/henvalt-shopify-oauth/index.ts"
+    "check": "node scripts/check-dashboard-contract.mjs && deno check supabase/functions/henvalt-shopify-oauth/index.ts",
+    "check:dashboard": "node scripts/check-dashboard-contract.mjs"
   }
 }
