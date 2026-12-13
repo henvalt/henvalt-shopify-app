@@ -33,63 +33,133 @@ A transport error returned as `provider_transport_ambiguous` with `henvalt_deliv
 
 ## Read-only investigation query
 
-After the candidate migration is applied to a disposable staging database, this query reports old reservations alongside request, attempt, usage-measurement, and provider-event evidence. It is diagnostic only; it does not modify state.
+After the candidate migration is applied to a disposable staging database, this query reports old reservations alongside request, attempt, usage-measurement, and provider-event evidence. It is diagnostic only; it does not modify state, call a provider, or expose message bodies/recipient addresses.
+
+The five-minute threshold below is only an **alerting threshold**. It is not evidence of non-acceptance and never authorizes release.
 
 ```sql
+WITH reservation_evidence AS (
+  SELECT
+    r.tenant_id,
+    r.delivery_request_id,
+    r.reserved_at,
+    r.updated_at AS reservation_updated_at,
+    r.state AS reservation_state,
+    dr.status AS delivery_status,
+    dr.provider_claimed_at,
+    dr.provider_egress_started_at,
+    dr.provider_message_id,
+    COALESCE(a.attempt_count, 0) AS attempt_count,
+    COALESCE(a.post_handoff_attempt_count, 0) AS post_handoff_attempt_count,
+    a.attempt_states,
+    a.latest_attempt_state,
+    a.latest_error_class,
+    a.latest_provider_message_id,
+    COALESCE(m.measurement_count, 0) AS measurement_count,
+    COALESCE(m.measured_units, 0) AS measured_units,
+    COALESCE(p.provider_event_count, 0) AS provider_event_count,
+    COALESCE(p.post_handoff_event_count, 0) AS post_handoff_event_count,
+    p.provider_event_types,
+    p.latest_provider_event_at
+  FROM henvalt.mailersend_email_usage_reservations r
+  LEFT JOIN henvalt.delivery_requests dr
+    ON dr.id = r.delivery_request_id
+   AND dr.tenant_id = r.tenant_id
+  LEFT JOIN LATERAL (
+    SELECT
+      count(*)::integer AS attempt_count,
+      count(*) FILTER (
+        WHERE da.state IN ('ACCEPTED','DELIVERED','UNKNOWN')
+           OR da.provider_message_id IS NOT NULL
+      )::integer AS post_handoff_attempt_count,
+      array_agg(da.state::text ORDER BY da.attempt_number) AS attempt_states,
+      (array_agg(da.state::text ORDER BY da.attempt_number DESC))[1] AS latest_attempt_state,
+      (array_agg(da.error_class ORDER BY da.attempt_number DESC))[1] AS latest_error_class,
+      (array_agg(da.provider_message_id ORDER BY da.attempt_number DESC))[1] AS latest_provider_message_id
+    FROM henvalt.delivery_attempts da
+    WHERE da.tenant_id = r.tenant_id
+      AND da.delivery_request_id = r.delivery_request_id
+  ) a ON true
+  LEFT JOIN LATERAL (
+    SELECT
+      count(*)::integer AS measurement_count,
+      coalesce(sum(eum.billable_units), 0) AS measured_units
+    FROM henvalt.email_usage_measurements eum
+    JOIN henvalt.delivery_attempts da
+      ON da.id = eum.delivery_attempt_id
+     AND da.tenant_id = eum.tenant_id
+    WHERE da.tenant_id = r.tenant_id
+      AND da.delivery_request_id = r.delivery_request_id
+  ) m ON true
+  LEFT JOIN LATERAL (
+    SELECT
+      count(*)::integer AS provider_event_count,
+      count(*) FILTER (
+        WHERE pe.event_type IN (
+          'activity.sent',
+          'activity.delivered',
+          'activity.hard_bounced',
+          'activity.soft_bounced',
+          'activity.opened',
+          'activity.clicked'
+        )
+      )::integer AS post_handoff_event_count,
+      array_agg(pe.event_type ORDER BY pe.occurred_at) AS provider_event_types,
+      max(pe.occurred_at) AS latest_provider_event_at
+    FROM henvalt.provider_events pe
+    WHERE pe.tenant_id = r.tenant_id
+      AND pe.delivery_request_id = r.delivery_request_id
+      AND pe.provider = 'mailersend'
+      AND pe.processed_at IS NOT NULL
+  ) p ON true
+)
 SELECT
-  r.tenant_id,
-  r.delivery_request_id,
-  r.reserved_at,
-  r.updated_at AS reservation_updated_at,
-  r.state AS reservation_state,
-  dr.status AS delivery_status,
-  dr.provider_claimed_at,
-  dr.provider_message_id,
-  a.attempt_count,
-  a.attempt_states,
-  a.latest_attempt_at,
-  m.measurement_count,
-  m.measured_units,
-  p.provider_event_count,
-  p.provider_event_types,
-  p.latest_provider_event_at
-FROM henvalt.mailersend_email_usage_reservations r
-LEFT JOIN henvalt.delivery_requests dr
-  ON dr.id = r.delivery_request_id
- AND dr.tenant_id = r.tenant_id
-LEFT JOIN LATERAL (
-  SELECT
-    count(*)::integer AS attempt_count,
-    array_agg(da.state::text ORDER BY da.attempt_number) AS attempt_states,
-    max(da.attempted_at) AS latest_attempt_at
-  FROM henvalt.delivery_attempts da
-  WHERE da.tenant_id = r.tenant_id
-    AND da.delivery_request_id = r.delivery_request_id
-) a ON true
-LEFT JOIN LATERAL (
-  SELECT
-    count(*)::integer AS measurement_count,
-    coalesce(sum(eum.billable_units), 0) AS measured_units
-  FROM henvalt.email_usage_measurements eum
-  JOIN henvalt.delivery_attempts da
-    ON da.id = eum.delivery_attempt_id
-   AND da.tenant_id = eum.tenant_id
-  WHERE da.tenant_id = r.tenant_id
-    AND da.delivery_request_id = r.delivery_request_id
-) m ON true
-LEFT JOIN LATERAL (
-  SELECT
-    count(*)::integer AS provider_event_count,
-    array_agg(pe.event_type ORDER BY pe.occurred_at) AS provider_event_types,
-    max(pe.occurred_at) AS latest_provider_event_at
-  FROM henvalt.provider_events pe
-  WHERE pe.tenant_id = r.tenant_id
-    AND pe.delivery_request_id = r.delivery_request_id
-) p ON true
-WHERE r.state = 'RESERVED'
-  AND r.reserved_at < now() - interval '5 minutes'
-ORDER BY r.reserved_at ASC;
+  tenant_id,
+  delivery_request_id,
+  reserved_at,
+  now() - reserved_at AS reservation_age,
+  reservation_updated_at,
+  reservation_state,
+  delivery_status,
+  provider_claimed_at,
+  provider_egress_started_at,
+  provider_message_id,
+  attempt_count,
+  post_handoff_attempt_count,
+  attempt_states,
+  latest_attempt_state,
+  latest_error_class,
+  latest_provider_message_id,
+  measurement_count,
+  measured_units,
+  provider_event_count,
+  post_handoff_event_count,
+  provider_event_types,
+  latest_provider_event_at,
+  CASE
+    WHEN measurement_count > 0
+      OR post_handoff_attempt_count > 0
+      OR post_handoff_event_count > 0
+      THEN 'CONSUMED_EVIDENCE_REVIEW'
+    WHEN provider_claimed_at IS NOT NULL
+      OR provider_egress_started_at IS NOT NULL
+      OR attempt_count > 0
+      THEN 'AMBIGUOUS_HANDOFF_HOLD'
+    ELSE 'NO_ACCEPTANCE_EVIDENCE_HOLD'
+  END AS reconciliation_class,
+  'HOLD_NO_AUTOMATIC_RELEASE' AS required_action,
+  false AS automatic_release_permitted
+FROM reservation_evidence
+WHERE reservation_state = 'RESERVED'
+  AND reserved_at < now() - interval '5 minutes'
+ORDER BY reserved_at ASC;
 ```
+
+Interpretation:
+- `CONSUMED_EVIDENCE_REVIEW`: usage measurement, post-handoff attempt state/message ID, or processed MailerSend event exists. Preserve the slot; reconcile state only through a separately reviewed, idempotent server-side path.
+- `AMBIGUOUS_HANDOFF_HOLD`: a claim, egress marker, or attempt exists but positive provider evidence is incomplete. Keep counting the slot.
+- `NO_ACCEPTANCE_EVIDENCE_HOLD`: no acceptance evidence was found. This is **not** proof of non-acceptance; keep counting the slot.
+- The report intentionally has no `RELEASE` classification. A release decision must not be inferred from age, absent events, absent message IDs, or missing measurements.
 
 ## Reconciliation rules
 
