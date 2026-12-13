@@ -48,13 +48,8 @@ INSERT INTO henvalt.delivery_attempts(
   1,'mailersend','report-provider-message','ACCEPTED',now()-interval '9 minutes'
 );
 
-INSERT INTO henvalt.email_usage_measurements(
-  tenant_id, delivery_attempt_id, billable_units
-) VALUES (
-  '00000000-0000-0000-0000-000000000001',
-  '20000000-0000-0000-0000-000000000001',
-  1
-);
+-- record_delivery_result's production-shaped AFTER INSERT trigger creates
+-- the usage measurement for this ACCEPTED attempt; do not duplicate it.
 
 INSERT INTO henvalt.provider_events(
   provider,event_hash,event_type,provider_message_id,tenant_id,
