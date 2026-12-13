@@ -47,7 +47,6 @@ WITH reservation_evidence AS (
     r.state AS reservation_state,
     dr.status AS delivery_status,
     dr.provider_claimed_at,
-    dr.provider_egress_started_at,
     dr.provider_message_id,
     COALESCE(a.attempt_count, 0) AS attempt_count,
     COALESCE(a.post_handoff_attempt_count, 0) AS post_handoff_attempt_count,
@@ -122,7 +121,6 @@ SELECT
   reservation_state,
   delivery_status,
   provider_claimed_at,
-  provider_egress_started_at,
   provider_message_id,
   attempt_count,
   post_handoff_attempt_count,
@@ -142,7 +140,6 @@ SELECT
       OR post_handoff_event_count > 0
       THEN 'CONSUMED_EVIDENCE_REVIEW'
     WHEN provider_claimed_at IS NOT NULL
-      OR provider_egress_started_at IS NOT NULL
       OR attempt_count > 0
       THEN 'AMBIGUOUS_HANDOFF_HOLD'
     ELSE 'NO_ACCEPTANCE_EVIDENCE_HOLD'
