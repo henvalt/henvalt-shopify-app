@@ -61,7 +61,7 @@ The candidate migration now:
 - Makes the result RPC acquire tenant eligibility and the usage-reservation lock before request-row mutation, so the usage measurement and reservation outcome are serialized against later sends.
 - Makes `measure_billing_entry(uuid,numeric)` acquire the tenant eligibility lock before taking the revenue-ledger row lock and writing a billing measurement.
 
-The PostgreSQL fixture now covers cancelled billing, recovered-fee cap and monthly email limit denials, reservation release/retry/consumption behavior, and a two-session race where two different recipients compete for a one-email monthly limit. These tests remain candidate-only until the latest workflow completes.
+The PostgreSQL fixture now covers cancelled billing, recovered-fee cap and monthly email limit denials, reservation release/retry/consumption behavior, and a two-session race where two different recipients compete for a one-email monthly limit. These tests passed in candidate CI run #616 and remain candidate-only; no production migration has been applied.
 
 **Fail-closed behavior:** if the provider handoff begins but no result is recorded, the reservation remains RESERVED and continues to consume a slot. This can require manual reconciliation after an ambiguous provider outcome, but it prevents the same remaining slot from being reused for a possible duplicate send.
 
@@ -73,7 +73,7 @@ A static lock-order review found that the candidate order-projection writer orig
 
 The same review found that the v2 final-egress RPC acquired only the recipient key. That omitted serialization against tenant-wide controls (for example uninstall and sender-profile changes) and global jurisdiction policy changes. Its candidate patch now takes shared global eligibility, shared tenant, and recipient transaction locks in the same global → tenant → recipient order as the strict session-locked sender. The PostgreSQL fixture and Node contract now assert this order.
 
-These are source-level corrections only. The PostgreSQL fixture and race tests have not been executed; do not treat the lock-order design as proven until they pass against the disposable production-shaped schema.
+These candidate corrections were executed against the disposable PostgreSQL 17 production-shaped fixture on PR head cdd57c2883ae873194c9b8faa9b53f2089140d9a. CI run #616 passed, including the lock-order assertions and both PRODUCT_VIEWED/PAGE_VIEWED two-session races. This proves the disposable fixture behavior only; it does not prove Supabase Session Pooler capacity or the live n8n caller graph.
 
 ## Strict session-lock handoff candidate (2026-12-07)
 
@@ -173,7 +173,7 @@ reservation.
   uses a stable calendar-month anchor when activation time is absent; activated
   accounts continue to use their activation-based 30-day window.
 
-These tests are source only until the candidate PostgreSQL 17 workflow completes.
+These tests passed in candidate CI run #616 on the disposable PostgreSQL 17 fixture. They remain candidate-only and do not constitute a production migration or live Session Pooler test.
 Ambiguous provider handoffs remain conservatively reserved until a definitive
 provider result or manual reconciliation. No provider request is made by the
 tests.
