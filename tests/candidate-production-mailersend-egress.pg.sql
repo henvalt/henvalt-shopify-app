@@ -1379,6 +1379,69 @@ BEGIN
 END;
 $reservation_consumed$;
 
+-- A MailerSend bounce is a post-handoff event, not proof that no email was
+-- accepted. Even when the initial ACCEPTED result/usage measurement was lost,
+-- the provider message ID and event classification must keep the slot consumed.
+INSERT INTO henvalt.delivery_requests(
+  id,tenant_id,recipient_reference,status,channel,provider,provider_claimed_at
+) VALUES
+  ('00000000-0000-0000-0000-000000000008','00000000-0000-0000-0000-000000000001','hard-bounce@example.test','UNKNOWN','EMAIL','mailersend',now()),
+  ('00000000-0000-0000-0000-000000000009','00000000-0000-0000-0000-000000000001','soft-bounce@example.test','UNKNOWN','EMAIL','mailersend',now());
+
+DO $bounce_reservations$
+DECLARE
+  v_state text;
+BEGIN
+  IF henvalt.reserve_mailersend_email_usage_slot(
+    '00000000-0000-0000-0000-000000000001',
+    '00000000-0000-0000-0000-000000000008'
+  ) IS NOT TRUE THEN
+    RAISE EXCEPTION 'ASSERT_HARD_BOUNCE_INITIAL_RESERVATION_FAILED';
+  END IF;
+  PERFORM henvalt.record_delivery_result(
+    '00000000-0000-0000-0000-000000000008',
+    'mailersend','hard-bounce-provider-message',550,'FAILED',
+    'ACTIVITY_HARD_BOUNCED',false,'{}'::jsonb
+  );
+  SELECT state INTO v_state FROM henvalt.mailersend_email_usage_reservations
+   WHERE tenant_id='00000000-0000-0000-0000-000000000001'
+     AND delivery_request_id='00000000-0000-0000-0000-000000000008';
+  IF v_state <> 'CONSUMED' THEN
+    RAISE EXCEPTION 'ASSERT_HARD_BOUNCE_RELEASED_RESERVED_SLOT';
+  END IF;
+  IF henvalt.reserve_mailersend_email_usage_slot(
+    '00000000-0000-0000-0000-000000000001',
+    '00000000-0000-0000-0000-000000000008'
+  ) IS NOT FALSE THEN
+    RAISE EXCEPTION 'ASSERT_HARD_BOUNCE_SLOT_REUSED';
+  END IF;
+
+  IF henvalt.reserve_mailersend_email_usage_slot(
+    '00000000-0000-0000-0000-000000000001',
+    '00000000-0000-0000-0000-000000000009'
+  ) IS NOT TRUE THEN
+    RAISE EXCEPTION 'ASSERT_SOFT_BOUNCE_INITIAL_RESERVATION_FAILED';
+  END IF;
+  PERFORM henvalt.record_delivery_result(
+    '00000000-0000-0000-0000-000000000009',
+    'mailersend','soft-bounce-provider-message',450,'FAILED',
+    'ACTIVITY_SOFT_BOUNCED',false,'{}'::jsonb
+  );
+  SELECT state INTO v_state FROM henvalt.mailersend_email_usage_reservations
+   WHERE tenant_id='00000000-0000-0000-0000-000000000001'
+     AND delivery_request_id='00000000-0000-0000-0000-000000000009';
+  IF v_state <> 'CONSUMED' THEN
+    RAISE EXCEPTION 'ASSERT_SOFT_BOUNCE_RELEASED_RESERVED_SLOT';
+  END IF;
+  IF henvalt.reserve_mailersend_email_usage_slot(
+    '00000000-0000-0000-0000-000000000001',
+    '00000000-0000-0000-0000-000000000009'
+  ) IS NOT FALSE THEN
+    RAISE EXCEPTION 'ASSERT_SOFT_BOUNCE_SLOT_REUSED';
+  END IF;
+END;
+$bounce_reservations$;
+
 -- A provider delivery status is not a second outbound send for the same request.
 INSERT INTO henvalt.delivery_requests(
   id,tenant_id,recipient_reference,status,channel,provider,provider_claimed_at
