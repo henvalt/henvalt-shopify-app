@@ -1,3 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createStrictDeliveryHandler, isSecureSessionPoolerUrl } from '../supabase/functions/henvalt-mailersend-delivery/strict-handler.mjs';
+
+const tenantId = '00000000-0000-4000-8000-000000000001';
+const requestId = '00000000-0000-4000-8000-000000000002';
+const recipient = 'race@example.test';
 test('Session Pooler URL requires port 5432 and explicit TLS enforcement', () => {
   const valid = 'postgresql://postgres.project:secret@aws-0-ap-southeast-2.pooler.supabase.com:5432/postgres?sslmode=require';
   assert.equal(isSecureSessionPoolerUrl(valid), true);
@@ -8,14 +16,6 @@ test('Session Pooler URL requires port 5432 and explicit TLS enforcement', () =>
   assert.equal(isSecureSessionPoolerUrl('not-a-url'), false);
 });
 
-import test from 'node:test';
-import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { createStrictDeliveryHandler, isSecureSessionPoolerUrl } from '../supabase/functions/henvalt-mailersend-delivery/strict-handler.mjs';
-
-const tenantId = '00000000-0000-4000-8000-000000000001';
-const requestId = '00000000-0000-4000-8000-000000000002';
-const recipient = 'race@example.test';
 const payload = {
   tenant_id: tenantId,
   delivery_request_id: requestId,
@@ -269,8 +269,9 @@ test('implementation uses global, tenant and recipient locks plus a session-pool
   assert.ok(handler.includes('henvalt.sending_identities'));
   assert.ok(handler.includes('si.sender_reference'));
   assert.ok(entry.includes('HENVALT_EGRESS_DB_URL'));
-  assert.ok(entry.includes('.pooler.supabase.com'));
-  assert.ok(entry.includes('parsed.port === "5432"'));
+  assert.ok(handler.includes('.pooler.supabase.com'));
+  assert.ok(handler.includes('parsed.port === "5432"'));
+  assert.ok(handler.includes('parsed.searchParams.get("sslmode") === "require"'));
   assert.equal(entry.includes('Deno.env.get("SUPABASE_DB_URL")'), false);
   assert.ok(entry.includes('new Client(DATABASE_URL)'));
   assert.ok(entry.includes('client.end()'));
