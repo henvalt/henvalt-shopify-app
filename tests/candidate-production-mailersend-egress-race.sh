@@ -392,3 +392,43 @@ wait "$writer_pid"
 writer_pid=""
 grep -q "PRODUCT_VIEW_EVENT_UPSERT_ACQUIRED" "$tmpdir/product-view-upsert.log"
 echo "PASS: PRODUCT_VIEWED canonical-event upsert waits for the in-flight tenant egress lock."
+
+
+# 9. PAGE_VIEWED is a browse-recovery eligibility input. Its canonical-event
+# upsert must wait for the same tenant lock held during the provider handoff.
+# The test uses two independent PostgreSQL sessions and never calls a provider.
+{
+  printf '%s\n' "SELECT pg_advisory_lock_shared(hashtextextended('henvalt:mailer-send-tenant:$tenant', 0));"
+  printf '%s\n' "SELECT 'PAGE_VIEW_TENANT_LOCK_HELD';"
+  printf '%s\n' "SELECT pg_sleep(1.5);"
+  printf '%s\n' "SELECT pg_advisory_unlock_shared(hashtextextended('henvalt:mailer-send-tenant:$tenant', 0));"
+} | "${psql_cmd[@]}" >"$tmpdir/page-view-lock-holder.log" 2>&1 &
+egress_pid=$!
+wait_for_marker "$tmpdir/page-view-lock-holder.log" "PAGE_VIEW_TENANT_LOCK_HELD"
+
+{
+  printf '%s\n' "BEGIN;"
+  printf '%s\n' "SELECT * FROM henvalt.upsert_canonical_event(
+    '$tenant'::uuid, NULL::uuid, 'PAGE_VIEWED',
+    'BROWSE'::henvalt.event_class, 'SHOPIFY_WEB_PIXEL',
+    'page-view-race-1', 'shopify-customer-1', '$email',
+    NULL::text, 'session-page-view-race', now(),
+    NULL::numeric, NULL::character, '{}'::jsonb, '{}'::jsonb,
+    'page-view-race-idempotency', NULL::uuid
+  );"
+  printf '%s\n' "SELECT 'PAGE_VIEW_EVENT_UPSERT_ACQUIRED';"
+  printf '%s\n' "COMMIT;"
+} | "${psql_cmd[@]}" >"$tmpdir/page-view-upsert.log" 2>&1 &
+writer_pid=$!
+sleep 0.25
+if grep -q "PAGE_VIEW_EVENT_UPSERT_ACQUIRED" "$tmpdir/page-view-upsert.log" 2>/dev/null; then
+  echo "PAGE_VIEWED upsert bypassed the tenant egress lock" >&2
+  cat "$tmpdir/page-view-upsert.log" >&2
+  exit 1
+fi
+wait "$egress_pid"
+egress_pid=""
+wait "$writer_pid"
+writer_pid=""
+grep -q "PAGE_VIEW_EVENT_UPSERT_ACQUIRED" "$tmpdir/page-view-upsert.log"
+echo "PASS: PAGE_VIEWED canonical-event upsert waits for the in-flight tenant egress lock."
