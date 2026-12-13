@@ -974,7 +974,26 @@ BEGIN
   v_patched := replace(
     v_definition,
     'RETURNING id INTO v_attempt_id;',
-    E'RETURNING id INTO v_attempt_id;\n\n  UPDATE henvalt.mailersend_email_usage_reservations r\n     SET state = CASE\n       WHEN p_state IN (''ACCEPTED'',''DELIVERED'',''UNKNOWN'') THEN ''CONSUMED''\n       WHEN p_state IN (''FAILED'',''REJECTED'')\n         AND NOT EXISTS (\n           SELECT 1\n             FROM henvalt.email_usage_measurements eum\n             JOIN henvalt.delivery_attempts da ON da.id = eum.delivery_attempt_id\n            WHERE da.tenant_id = v_tenant_id\n              AND da.delivery_request_id = p_delivery_request_id\n         ) THEN ''RELEASED''\n       ELSE r.state\n     END,\n         updated_at = now()\n   WHERE r.tenant_id = v_tenant_id\n     AND r.delivery_request_id = p_delivery_request_id\n     AND r.state IN (''RESERVED'',''CONSUMED'');'
+    E'RETURNING id INTO v_attempt_id;\n\n  UPDATE henvalt.mailersend_email_usage_reservations r\n     SET state = CASE\n       WHEN p_state IN (''ACCEPTED'',''DELIVERED'',''UNKNOWN'')
+         OR (
+           p_state IN (''FAILED'',''REJECTED'')
+           AND (
+             p_provider_message_id IS NOT NULL
+             OR upper(COALESCE(p_error_class,'''')) IN (
+               ''ACTIVITY_HARD_BOUNCED'',
+               ''ACTIVITY_SOFT_BOUNCED''
+             )
+           )
+         ) THEN ''CONSUMED''
+       WHEN p_state IN (''FAILED'',''REJECTED'')
+         AND NOT EXISTS (
+           SELECT 1
+             FROM henvalt.email_usage_measurements eum
+             JOIN henvalt.delivery_attempts da ON da.id = eum.delivery_attempt_id
+            WHERE da.tenant_id = v_tenant_id
+              AND da.delivery_request_id = p_delivery_request_id
+         ) THEN ''RELEASED''
+       ELSE r.state\n     END,\n         updated_at = now()\n   WHERE r.tenant_id = v_tenant_id\n     AND r.delivery_request_id = p_delivery_request_id\n     AND r.state IN (''RESERVED'',''CONSUMED'');'
   );
   IF v_patched = v_definition THEN RAISE EXCEPTION 'MAILERSEND_USAGE_RESERVATION_RESULT_PATCH_FAILED'; END IF;
   EXECUTE v_patched;
