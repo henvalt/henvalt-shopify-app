@@ -23,6 +23,8 @@ async function mark(){
   });
 }
 const input={tenantId:id(1),deliveryRequestId:id(83),recipient:"a@example.invalid",sender:"recovery@example.invalid",fromName:"Fixture sender",replyTo:"recovery@example.invalid",subject:"Fixture recovery",html:"<p>Fixture recovery</p>",text:"Fixture recovery",retryJobId:null,retryWorkerId:null,generationNumber:1,claimedToken:token};
+const rendered=await writer`SELECT henvalt.render_sender_identity_footer(${id(1)}::uuid,body) AS html,henvalt.render_email_plain_text(henvalt.render_sender_identity_footer(${id(1)}::uuid,body)) AS plain FROM henvalt.messages WHERE id=${id(82)}`;
+input.html=rendered[0].html;input.text=rendered[0].plain;
 const send=async (secret,signal)=>{assert(secret===token&&!!signal,"guard must supply current token and deadline");sends++;return {status:202}};
 const cases=[
  ["connection revocation",sql=>sql`UPDATE henvalt.shopify_connections SET active=false WHERE id=${id(11)}`,sql=>sql`UPDATE henvalt.shopify_connections SET active=true WHERE id=${id(11)}`],
@@ -36,22 +38,33 @@ const cases=[
 ];
 try {
   assert(await mark(),"fence should mark");
-  assert((await egress(input,send))?.status===202,"valid locked egress denied");
+  const diagnostic=await writer`SELECT henvalt.evaluate_eligibility(${id(51)}::uuid)::text AS eligibility, henvalt.provider_sending_is_enabled() AS enabled,henvalt.assert_mailersend_delivery_envelope(${id(1)}::uuid,${id(83)}::uuid,${input.recipient},${input.sender},${input.fromName},${input.replyTo},${input.subject},${input.html},${input.text}) AS envelope,
+  (SELECT count(*)::int FROM henvalt.shopify_connections WHERE tenant_id=${id(1)} AND active) AS active_connections,
+  (SELECT status FROM henvalt.delivery_requests WHERE id=${id(83)}) AS request_status,
+  (SELECT count(*)::int FROM henvalt.email_usage_reservations WHERE tenant_id=${id(1)} AND status='RESERVED') AS reserved,
+  (SELECT count(*)::int FROM vault.secrets WHERE id=${id(84)}) AS synthetic_secret_present`;
+  console.log("Fixture authorization preconditions",JSON.stringify(diagnostic[0]));
+  const started=performance.now();
+  const valid=await egress(input,send);
+  console.log("Uncontended transaction ms",Math.round(performance.now()-started));
+  assert(valid?.status===202,"valid locked egress denied");
   assert(sends===1,"valid delivery count");
   for(const [label,change,reset] of cases){
     // Hold the real SQL authorization transaction through a mocked dispatch.
     assert(await mark(),"fixture fence");
     const before=sends;
+    const started=performance.now();let contentionMs=0;
     const result=await egress(input,async(secret,signal)=>{
       // A competing writer must not be able to commit while provider IO is
       // inside the authorization transaction. Use short lock timeout, not sleep.
-      let blocked=false;
+      let blocked=false;const contentionStart=performance.now();
       try{
         await writer.begin(async tx=>{
           await tx`SET LOCAL lock_timeout='120ms'`;
           await change(tx);
         });
       }catch(e){blocked=e.code==="55P03";}
+      contentionMs=performance.now()-contentionStart;
       assert(blocked,label+" was not blocked by the guard transaction");
       return await send(secret,signal);
     });
@@ -63,7 +76,7 @@ try {
     const denied=await egress(input,send);
     assert(denied===null&&sends===count,label+" denial reached provider");
     await reset(writer);
-    console.log("PASS",label,"serialized with dispatch; committed revocation produced zero provider requests");
+    console.log("PASS",label,"serialized with dispatch; committed revocation produced zero provider requests",JSON.stringify({contentionMs:Math.round(contentionMs),guardedAndDenialTotalMs:Math.round(performance.now()-started)}));
   }
   assert(await mark(),"fixture fence");
   const previous=sends;
