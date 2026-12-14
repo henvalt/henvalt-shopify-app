@@ -33,3 +33,11 @@ jobs:
       - name: Dashboard regressions
         if: always()
         run: node --experimental-strip-types --test tests/connection-scoped-dashboard-api.test.mjs tests/dashboard-report-scope.test.mjs tests/dashboard-inline-integration.test.mjs
+      - name: Locked egress and existing delivery handler mock regressions
+        if: always()
+        run: node --test tests/locked-mailersend-egress.test.mjs tests/henvalt-mailersend-delivery-handler.test.mjs
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check direct database delivery function
+        run: deno check --node-modules-dir=auto supabase/functions/henvalt-mailersend-delivery/index.ts

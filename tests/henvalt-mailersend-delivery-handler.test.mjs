@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createDeliveryHandler } from "../supabase/functions/henvalt-mailersend-delivery/handler.mjs";
+import { createDeliveryHandler as createRawDeliveryHandler } from "../supabase/functions/henvalt-mailersend-delivery/handler.mjs";
+import { createLockedEgress } from "../supabase/functions/henvalt-mailersend-delivery/locked-egress.mjs";
+const createDeliveryHandler = options => createRawDeliveryHandler({ withAuthorizedEgress: createLockedEgress({transaction: async work => work(async input => input.claimedToken)}), ...options });
 
 const SUPABASE_URL = "https://supabase.invalid";
 const SERVICE_KEY = "synthetic-service-role-key";
@@ -479,4 +481,50 @@ test("retry lease lost between preflight and final egress never calls the provid
   });
   assert.equal(calls.length, 4);
   assert.ok(!calls.includes("https://api.mailersend.com/v1/email"));
+});
+
+test("missing direct transaction guard fails closed before any RPC", async () => {
+  let calls = 0;
+  const handler = createRawDeliveryHandler({supabaseUrl: SUPABASE_URL, serviceRoleKey: SERVICE_KEY,
+    fetchImpl: async () => { calls++; throw Error("must not fetch"); }});
+  const r = await handler(request(validBody()));
+  assert.equal(r.status,503); assert.equal(calls,0);
+});
+
+test("revoked final authorization, changed token or transaction failure never reaches provider", async t => {
+  for (const [name, authorize] of [
+    ["connection revoked", async () => null],
+    ["consent revoked", async () => null],
+    ["emergency stop", async () => null],
+    ["sender or provider changed", async () => "different-synthetic-token-123456"],
+    ["SQL lock unavailable", async () => { throw Error("lock not available"); }],
+  ]) await t.test(name, async () => {
+    let providerCalls = 0;
+    const handler = createRawDeliveryHandler({supabaseUrl:SUPABASE_URL, serviceRoleKey:SERVICE_KEY,
+      withAuthorizedEgress:createLockedEgress({transaction:async work=>work(authorize)}),
+      fetchImpl:async url=>{
+        if(url.endsWith("/get_mailersend_token_for_delivery")) return new Response(JSON.stringify(PROVIDER_TOKEN));
+        if(url.endsWith("/assert_mailersend_delivery_envelope")||url.endsWith("/mark_mailersend_provider_egress_started")) return new Response("true");
+        providerCalls++; throw Error("must not dispatch");
+      }});
+    const r = await handler(request(validBody()));
+    assert.equal(r.status,409); assert.equal(providerCalls,0);
+    assert.equal((await r.json()).henvalt_delivery_stage,"pre_provider");
+  });
+});
+
+test("provider stub runs inside the direct transaction, not after commit", async () => {
+  let open=false,providerCalls=0;
+  const handler=createRawDeliveryHandler({supabaseUrl:SUPABASE_URL,serviceRoleKey:SERVICE_KEY,
+    withAuthorizedEgress:createLockedEgress({transaction:async work=>{
+      open=true; try{return await work(async()=>PROVIDER_TOKEN);}finally{open=false;}
+    }}),
+    fetchImpl:async (url,options)=>{
+      if(url.endsWith("/get_mailersend_token_for_delivery")) return new Response(JSON.stringify(PROVIDER_TOKEN));
+      if(url.endsWith("/assert_mailersend_delivery_envelope")||url.endsWith("/mark_mailersend_provider_egress_started")) return new Response("true");
+      assert.equal(open,true); assert.ok(options.signal); providerCalls++;
+      return new Response("{}",{status:202});
+    }});
+  assert.equal((await handler(request(validBody()))).status,202);
+  assert.equal(open,false); assert.equal(providerCalls,1);
 });
