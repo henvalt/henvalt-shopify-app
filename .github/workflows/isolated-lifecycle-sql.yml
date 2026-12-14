@@ -1,0 +1,35 @@
+name: HENVALT isolated recovery and reporting SQL
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/2026121400*.sql'
+      - 'tests/recovery-lifecycle-*'
+      - 'tests/run-connection-reporting-postgres.sh'
+      - 'tests/run-canonical-event-concurrency-postgres.sh'
+      - '.github/workflows/isolated-lifecycle-sql.yml'
+permissions:
+  contents: read
+jobs:
+  targeted-sql:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Locate PostgreSQL 17 (disposable socket-only clusters)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-17
+          echo /usr/lib/postgresql/17/bin >> "$GITHUB_PATH"
+      - name: Recovery eligibility and sequence acceptance
+        run: bash tests/run-recovery-lifecycle-postgres.sh
+      - name: Reporting migration replay (targeted fixture)
+        if: always()
+        run: bash tests/run-connection-reporting-postgres.sh
+      - name: Canonical concurrency (targeted fixture)
+        if: always()
+        run: bash tests/run-canonical-event-concurrency-postgres.sh
+      - name: Dashboard regressions
+        if: always()
+        run: node --experimental-strip-types --test tests/connection-scoped-dashboard-api.test.mjs tests/dashboard-report-scope.test.mjs tests/dashboard-inline-integration.test.mjs
