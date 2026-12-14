@@ -1,0 +1,29 @@
+name: HENVALT isolated verified order and billing
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/20261214000[456]*.sql'
+      - 'tests/verified-order-*'
+      - 'tests/performance-agreement-*'
+      - 'tests/run-verified-order-postgres.sh'
+      - '.github/workflows/isolated-attribution-billing.yml'
+permissions:
+  contents: read
+jobs:
+  isolated-attribution:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install disposable PostgreSQL runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql
+          pg_config --bindir >> "$GITHUB_PATH"
+      - name: Execute signed receipt, canonical, attribution, ledger and reporting fixture
+        run: bash tests/run-verified-order-postgres.sh
+      - name: Existing Shopify ingress application regressions
+        if: always()
+        run: node --test tests/shopify-webhook-ingress-edge-handler.test.mjs tests/shopify-webhook-ingress-handler.test.mjs tests/shopify-ingest-full-export-candidate.test.mjs
