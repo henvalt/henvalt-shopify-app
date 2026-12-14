@@ -297,7 +297,7 @@ CREATE SCHEMA fixture;
 CREATE FUNCTION fixture.id(n int) RETURNS uuid LANGUAGE sql IMMUTABLE AS $$ SELECT ('00000000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid $$;
 INSERT INTO henvalt.provider_send_control VALUES('global',true);
 INSERT INTO henvalt.country_code_registry VALUES('NZ',true);
-INSERT INTO henvalt.tenants VALUES(fixture.id(1),'ACTIVE','{}'),(fixture.id(2),'ACTIVE','{}');
+INSERT INTO henvalt.tenants VALUES(fixture.id(1),'ACTIVE','{"henvalt_app":{"recoveryEnabled":true,"recovery":{"flows":[{"enabled":true,"eventType":"abandoned_checkout"}]}}}'),(fixture.id(2),'ACTIVE','{"henvalt_app":{"recoveryEnabled":true,"recovery":{"flows":[{"enabled":true,"eventType":"abandoned_checkout"}]}}}');
 INSERT INTO henvalt.shopify_connections VALUES(fixture.id(11),fixture.id(1),true,NULL),(fixture.id(12),fixture.id(2),true,NULL);
 INSERT INTO henvalt.customers VALUES
  (fixture.id(21),fixture.id(1),fixture.id(11),'a@example.invalid',true,jsonb_build_object('country_code','NZ','email_marketing_consent_state','subscribed','email_consent_source','shopify_customer_marketing_consent','consent_updated_at',now()::text)),

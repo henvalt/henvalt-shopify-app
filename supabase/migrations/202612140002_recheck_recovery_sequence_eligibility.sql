@@ -30,6 +30,19 @@ BEGIN
          AND sc.tenant_id=v_opportunity.tenant_id
          AND sc.active IS TRUE AND sc.reauth_required_at IS NULL
          AND t.status='ACTIVE'
+         AND t.settings #>> '{henvalt_app,recoveryEnabled}'='true'
+         AND EXISTS (
+           SELECT 1 FROM jsonb_array_elements(CASE
+             WHEN jsonb_typeof(t.settings #> '{henvalt_app,recovery,flows}')='array'
+             THEN t.settings #> '{henvalt_app,recovery,flows}' ELSE '[]'::jsonb END) flow
+           WHERE flow->>'enabled'='true' AND flow->>'eventType'=CASE v_opportunity.opportunity_type::text
+             WHEN 'ABANDONED_CHECKOUT' THEN 'abandoned_checkout'
+             WHEN 'ABANDONED_CART' THEN 'abandoned_cart'
+             WHEN 'BROWSE_ABANDONMENT' THEN 'browse_abandonment'
+             WHEN 'PAYMENT_FAILURE' THEN 'payment_failure'
+             WHEN 'PAYMENT_DECLINED' THEN 'payment_failure'
+             ELSE NULL END
+         )
      )
      OR henvalt.provider_sending_is_enabled() IS NOT TRUE THEN
     RETURN 'INELIGIBLE';

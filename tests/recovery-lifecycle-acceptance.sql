@@ -49,6 +49,9 @@ BEGIN
   UPDATE henvalt.shopify_connections SET active=false WHERE id=fixture.id(11);
   PERFORM fixture.expect_denied(fixture.id(51));
   UPDATE henvalt.shopify_connections SET active=true WHERE id=fixture.id(11);
+  UPDATE henvalt.tenants SET settings=jsonb_set(settings,'{henvalt_app,recoveryEnabled}','false') WHERE id=fixture.id(1);
+  PERFORM fixture.expect_denied(fixture.id(51));
+  UPDATE henvalt.tenants SET settings=jsonb_set(settings,'{henvalt_app,recoveryEnabled}','true') WHERE id=fixture.id(1);
   UPDATE henvalt.provider_send_control SET provider_sending_enabled=false;
   PERFORM fixture.expect_denied(fixture.id(51));
   UPDATE henvalt.provider_send_control SET provider_sending_enabled=true;
