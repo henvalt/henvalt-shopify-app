@@ -47,6 +47,9 @@ psql_local -f supabase/migrations/202612140013_bind_canonical_replay_to_signed_r
 psql_local -f tests/shopify-replay-signed-canonical-acceptance.sql
 psql_local -f supabase/migrations/202612140014_scope_legacy_ingest_writes.sql
 psql_local -f tests/shopify-replay-legacy-write-scope-acceptance.sql
+if [[ "${HENVALT_TEST_N8N_DATABASE:-0}" == 1 ]]; then
+  bash tests/run-n8n-database-replay.sh "$tmp/socket" "$port"
+fi
 
 psql_local -f tests/performance-agreement-bootstrap.sql
 psql_local -f supabase/migrations/202611220011_billing_refund_credit_offsets.sql

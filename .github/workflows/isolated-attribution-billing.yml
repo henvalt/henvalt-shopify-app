@@ -11,13 +11,16 @@ on:
       - 'tests/shopify-replay-legacy-write-scope-acceptance.sql'
       - 'tests/performance-agreement-*'
       - 'tests/run-verified-order-postgres.sh'
+      - 'tests/build-n8n-database-replay-fixtures.mjs'
+      - 'tests/run-n8n-database-replay.sh'
+      - 'tests/assert-n8n-runtime-result.mjs'
       - '.github/workflows/isolated-attribution-billing.yml'
 permissions:
   contents: read
 jobs:
   isolated-attribution:
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@v4
         with:
@@ -32,7 +35,9 @@ jobs:
           deno-version: v2.x
       - name: Cache pinned local PostgreSQL test client
         run: deno cache --node-modules-dir=auto tests/verified-order-lifecycle-integration.mjs
-      - name: Execute signed receipt, canonical, attribution, ledger and reporting fixture
+      - name: Execute signed receipt, canonical, attribution, ledger, reporting and n8n database bridge
+        env:
+          HENVALT_TEST_N8N_DATABASE: '1'
         run: bash tests/run-verified-order-postgres.sh
       - name: Existing Shopify ingress application regressions
         if: always()
