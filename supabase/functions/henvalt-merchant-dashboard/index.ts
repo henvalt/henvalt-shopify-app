@@ -6,7 +6,7 @@ const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
 const cors = {
   "access-control-allow-origin": "*",
   "access-control-allow-headers": "authorization, apikey, content-type, x-client-info",
-  "access-control-allow-methods": "GET, OPTIONS",
+  "access-control-allow-methods": "GET, POST, OPTIONS",
   "content-type": "application/json; charset=utf-8",
   "cache-control": "no-store",
 };
@@ -33,7 +33,8 @@ async function rest(path: string, method = "GET", body?: unknown) {
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
-  if (req.method !== "GET") return reply(405, { error: "method_not_allowed" });
+  const agreementView = new URL(req.url).searchParams.get("view") === "performance-agreement";
+  if (req.method !== "GET" && !(req.method === "POST" && agreementView)) return reply(405, { error: "method_not_allowed" });
   try {
     if (!SUPABASE_URL || !SERVICE_ROLE_KEY || !ANON_KEY) {
       return reply(503, { error: "dashboard_not_configured" });
@@ -67,6 +68,38 @@ Deno.serve(async (req: Request) => {
 
     const connectionId = connections[0].id;
     const u = new URL(req.url);
+    if (agreementView) {
+      if (u.searchParams.get("connectionId") !== connectionId) return reply(409, { error: "active_shop_connection_required" });
+      const args: Record<string, unknown> = { p_connection_id: connectionId };
+      let rpc = "merchant_performance_agreement";
+      if (req.method === "POST") {
+        if (Deno.env.get("HENVALT_STAGE_NO_SEND") === "true") return reply(403, { error: "agreement_acceptance_disabled" });
+        let body;
+        try { body = await req.json(); } catch { return reply(400, { error: "invalid_agreement_acceptance" }); }
+        if (!body || body.confirmed !== true || typeof body.agreementId !== "string" ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.agreementId) ||
+          typeof body.version !== "string" || body.version.length < 1 || body.version.length > 100 ||
+          typeof body.termsSha256 !== "string" || !/^[a-f0-9]{64}$/.test(body.termsSha256)) {
+          return reply(400, { error: "invalid_agreement_acceptance" });
+        }
+        rpc = "accept_performance_agreement";
+        Object.assign(args, { p_agreement_id: body.agreementId, p_version: body.version, p_terms_sha256: body.termsSha256 });
+      }
+      // Use the authenticated actor's JWT, not the service role, for commercial acceptance.
+      const response = await fetch(SUPABASE_URL + "/rest/v1/rpc/" + rpc, {
+        method: "POST", redirect: "error",
+        headers: { apikey: ANON_KEY, authorization: "Bearer " + token, "content-type": "application/json", "accept-profile": "henvalt", "content-profile": "henvalt" },
+        body: JSON.stringify(args),
+      });
+      if (!response.ok) return reply(response.status === 401 || response.status === 403 ? 403 : 409, { error: "agreement_unavailable_or_changed" });
+      const agreement = await response.json();
+      if (agreement?.connectionId !== connectionId) return reply(409, { error: "agreement_scope_changed" });
+      const currentMembership = await readMembership();
+      if (!Array.isArray(currentMembership) || currentMembership.length !== 1 || currentMembership[0].tenant_id !== tenantId) return reply(403, { error: "one_active_tenant_membership_required" });
+      const currentConnections = await readConnections();
+      if (!Array.isArray(currentConnections) || currentConnections.length !== 1 || currentConnections[0].id !== connectionId || currentConnections[0].shop_domain !== connections[0].shop_domain) return reply(409, { error: "active_shop_connection_required" });
+      return reply(200, agreement);
+    }
     const validDate = (v: string) => {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || v.startsWith("0000-")) return false;
       const parsed = new Date(v + "T00:00:00.000Z");

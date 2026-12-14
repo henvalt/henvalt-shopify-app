@@ -29,13 +29,20 @@ async function request(options = {}) {
       if (path === '/auth/v1/user') return Response.json({ id: 'fixture-user' }, { status: options.authStatus ?? 200 });
       if (path === '/rest/v1/tenant_memberships') return Response.json(membershipReads++ ? (options.finalMembership ?? membership) : (options.initialMembership ?? membership));
       if (path === '/rest/v1/shopify_connections') return Response.json(connectionReads++ ? (options.finalConnections ?? [conn]) : (options.initialConnections ?? [conn]));
+      if (path === '/rest/v1/rpc/merchant_performance_agreement' || path === '/rest/v1/rpc/accept_performance_agreement') {
+        assert.equal(init.headers.authorization, 'Bearer fixture-user');
+        assert.equal(init.headers.apikey, 'fixture-anon');
+        return Response.json(options.agreement ?? {connectionId:conn.id, accountStatus:'ACTIVE',canAccept:true,offer:null,accepted:null}, {status:options.agreementStatus??200});
+      }
       if (path === '/rest/v1/rpc/control_plane_dashboard_summary') return Response.json(options.summary ?? summaryFor(conn));
       if (path === '/rest/v1/rpc/control_plane_revenue_series') return Response.json(options.series ?? seriesFor(conn));
       assert.fail('Unexpected outbound request: ' + path);
     },
   });
   const res = await handler(new Request('https://edge.invalid/report' + (options.query ?? '?from=2026-12-01&to=2026-12-13'), {
+    method: options.method ?? 'GET',
     headers: options.signedOut ? {} : { authorization: 'Bearer fixture-user' },
+    ...(options.body ? {body:JSON.stringify(options.body)} : {}),
   }));
   return { status: res.status, body: await res.json(), cache: res.headers.get('cache-control'), calls };
 }
@@ -77,4 +84,27 @@ for (const [label, options, status] of [
   assert.equal(r.status, status);
   assert.equal(r.cache, 'no-store');
   assert.deepEqual(Object.keys(r.body), ['error']);
+});
+
+const agreementQuery = '?view=performance-agreement&connectionId='+A.id;
+const acceptBody = {agreementId:'cccccccc-cccc-4ccc-8ccc-cccccccccccc',version:'fixture-v1',termsSha256:'a'.repeat(64),confirmed:true,percentage:99};
+test('agreement read uses actor JWT and exact verified connection',async()=>{
+ const r=await request({query:agreementQuery});
+ assert.equal(r.status,200);assert.equal(r.body.connectionId,A.id);
+ assert.equal(rpcCalls(r).length,1);assert.deepEqual(JSON.parse(rpcCalls(r)[0].init.body),{p_connection_id:A.id});
+});
+test('agreement acceptance passes only explicit version and digest, not client rate',async()=>{
+ const r=await request({query:agreementQuery,method:'POST',body:acceptBody});
+ assert.equal(r.status,200);assert.equal(rpcCalls(r)[0].path,'/rest/v1/rpc/accept_performance_agreement');
+ assert.deepEqual(JSON.parse(rpcCalls(r)[0].init.body),{p_connection_id:A.id,p_agreement_id:acceptBody.agreementId,p_version:acceptBody.version,p_terms_sha256:acceptBody.termsSha256});
+});
+for(const [label,options,status] of [
+ ['wrong connection',{query:'?view=performance-agreement&connectionId='+B.id},409],
+ ['unconfirmed acceptance',{method:'POST',body:{...acceptBody,confirmed:false}},400],
+ ['owner denied',{method:'POST',body:acceptBody,agreementStatus:403},403],
+ ['response scope mismatch',{agreement:{connectionId:B.id}},409],
+ ['connection switched',{finalConnections:[B]},409],
+ ['membership revoked',{finalMembership:[]},403]
+])test('agreement '+label+' fails closed',async()=>{
+ const r=await request({query:agreementQuery,...options});assert.equal(r.status,status);assert.deepEqual(Object.keys(r.body),['error']);
 });

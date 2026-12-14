@@ -16,7 +16,7 @@ test("dashboard inline integration: verified scope, refresh, switch, malformed r
   const fetch=(url,options)=>{called.push({url,options});return new Promise(resolve=>requestQueue.push(resolve))};
   const root={};
   new Function("globalThis","AbortController",helper)(root,AbortController);
-  const api=new Function("window","location","document","supabase","sessionStorage","createHenvaltReportScope","fetch","URL","history",script+"\nreturn {load,applyOwnerSession,panelCurrent,panelStamp,loadPrivacyRequests,loadBillingCases,ownerState};")(window,location,document,supabase,{},root.createHenvaltReportScope,fetch,URL,{replaceState(){}});
+  const api=new Function("window","location","document","supabase","sessionStorage","createHenvaltReportScope","fetch","URL","history",script+"\nreturn {load,applyOwnerSession,panelCurrent,panelStamp,loadPrivacyRequests,loadBillingCases,loadPerformanceAgreement,acceptPerformanceAgreement,ownerState};")(window,location,document,supabase,{},root.createHenvaltReportScope,fetch,URL,{replaceState(){}});
   for(let i=0;i<5;i++)await Promise.resolve();
   const a={user:{id:"a"},access_token:"a-token"},b={user:{id:"b"},access_token:"b-token"};
   const report=(id,n)=>({linked:true,connectionId:id,shopName:id+".myshopify.com",currency:"USD",metrics:{revenueRecovered:n,recoveredOrders:1,messagesSent:1,opportunities:1},activity:[],ledger:[],byEvent:[],revenueSeries:[]});
@@ -24,7 +24,13 @@ test("dashboard inline integration: verified scope, refresh, switch, malformed r
   const p1=api.applyOwnerSession(a);complete(report("a",123));await p1;
   assert.match(node("revenue").textContent,/123/);
   assert.ok(api.panelCurrent(api.panelStamp()));
+  const agreement=api.loadPerformanceAgreement();
+  complete({connectionId:"a",accountStatus:"ACTIVE",canAccept:true,offer:{id:"offer",version:"v1",termsSha256:"a".repeat(64),termsUrl:"https://terms.invalid/v1",percentage:10,currency:"USD"},accepted:null});await agreement;
+  assert.match(node("agreementdetails").textContent,/v1/);
+  const oldAgreement=api.loadPerformanceAgreement();
   const refresh=api.load();
+  complete({connectionId:"a",accountStatus:"ACTIVE",accepted:{version:"stale",percentage:99,currency:"USD"}});await oldAgreement;
+  assert.equal(node("agreementdetails").textContent,"");
   assert.equal(node("revenue").textContent,"—");
   assert.equal(api.panelCurrent(api.panelStamp()),false);
   const count=called.length;
