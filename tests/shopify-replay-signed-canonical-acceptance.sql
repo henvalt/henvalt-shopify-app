@@ -4,7 +4,7 @@ BEGIN;
 -- This isolated case requires an ISO three-character currency. Roll the
 -- fixture shape back afterwards; this is not a production schema change.
 ALTER TABLE henvalt.canonical_events ALTER COLUMN currency TYPE character(3);
-DO $
+DO $$
 DECLARE r record; w henvalt.webhook_events%ROWTYPE; j henvalt.background_jobs%ROWTYPE;
  lease uuid:=gen_random_uuid(); e record; dup record; raw jsonb; envelope jsonb; sig text; bad record;
 BEGIN
