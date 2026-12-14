@@ -7,6 +7,7 @@ on:
       - "tests/shopify-three-workflow-candidate-package.test.mjs"
       - "tests/build-n8n-runtime-fixtures.mjs"
       - "tests/run-n8n-offline-runtime.sh"
+      - "tests/assert-n8n-runtime-result.mjs"
       - ".github/workflows/three-workflow-candidate-package.yml"
   push:
     branches:
@@ -16,6 +17,7 @@ on:
       - "tests/shopify-three-workflow-candidate-package.test.mjs"
       - "tests/build-n8n-runtime-fixtures.mjs"
       - "tests/run-n8n-offline-runtime.sh"
+      - "tests/assert-n8n-runtime-result.mjs"
       - ".github/workflows/three-workflow-candidate-package.yml"
 
 permissions:

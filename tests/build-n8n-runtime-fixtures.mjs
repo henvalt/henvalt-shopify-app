@@ -29,7 +29,7 @@ const check=(name,source)=>({id:randomUUID(),name,type:'n8n-nodes-base.code',typ
 const start={id:randomUUID(),name:'Manual Fixture Trigger',type:'n8n-nodes-base.manualTrigger',typeVersion:1,position:[0,0],parameters:{}};
 const edge=name=>({node:name,type:'main',index:0});
 function build(id,nodes,links){
- const workflow={id,name:'HENVALT isolated runtime '+id,active:false,nodes:[structuredClone(start),...nodes],connections:{},settings:{executionOrder:'v1',availableInMCP:false,saveDataSuccessExecution:'none',saveDataErrorExecution:'none',saveManualExecutions:false}};
+ const workflow={id,name:'HENVALT isolated runtime '+id,active:false,nodes:[structuredClone(start),...nodes],connections:{},settings:{executionOrder:'v1',availableInMCP:false,saveDataSuccessExecution:'all',saveDataErrorExecution:'all',saveManualExecutions:true}};
  for(const [from,outputs] of Object.entries(links))workflow.connections[from]={main:outputs.map(group=>group.map(edge))};
  const names=new Set(workflow.nodes.map(n=>n.name));
  for(const [from,outputs] of Object.entries(workflow.connections)){assert.ok(names.has(from));for(const g of outputs.main)for(const e of g)assert.ok(names.has(e.node));}
