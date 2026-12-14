@@ -1,6 +1,10 @@
 -- Exercise signed ingress and the actual fenced canonical writer.
 BEGIN;
-DO $$
+-- The old fixture declares currency as bare character (one character).
+-- This isolated case requires an ISO three-character currency. Roll the
+-- fixture shape back afterwards; this is not a production schema change.
+ALTER TABLE henvalt.canonical_events ALTER COLUMN currency TYPE character(3);
+DO $
 DECLARE r record; w henvalt.webhook_events%ROWTYPE; j henvalt.background_jobs%ROWTYPE;
  lease uuid:=gen_random_uuid(); e record; dup record; raw jsonb; envelope jsonb; sig text; bad record;
 BEGIN
@@ -29,7 +33,7 @@ BEGIN
  END LOOP;
  IF EXISTS(SELECT 1 FROM henvalt.canonical_events WHERE webhook_event_id=w.id) THEN RAISE EXCEPTION 'denial persisted event'; END IF;
  SELECT * INTO e FROM henvalt.upsert_canonical_event_fenced(j.id,j.locked_by,lease,w.tenant_id,w.id,w.topic,'RECOVERABLE','shopify',w.source_event_id,'a-customer',NULL,NULL,NULL,now(),42,'USD',envelope,jsonb_build_object('shopify_connection_id',fixture.id(13),'shop_domain','fake.myshopify.com','ingress_hmac_verified',false),w.idempotency_key,j.correlation_id);
- IF e.event_id IS NULL OR e.is_duplicate OR NOT EXISTS(SELECT 1 FROM henvalt.canonical_events ce WHERE ce.id=e.event_id AND ce.payload=raw AND ce.shopify_connection_id=fixture.id(11) AND ce.metadata->>'shop_domain'='fixture-a.myshopify.com' AND ce.metadata->>'ingress_hmac_verified'='true') THEN RAISE EXCEPTION 'canonical evidence not authoritative'; END IF;
+ IF e.event_id IS NULL OR e.is_duplicate OR NOT EXISTS(SELECT 1 FROM henvalt.canonical_events ce WHERE ce.id=e.event_id AND ce.payload=raw AND ce.currency='USD' AND ce.shopify_connection_id=fixture.id(11) AND ce.metadata->>'shop_domain'='fixture-a.myshopify.com' AND ce.metadata->>'ingress_hmac_verified'='true') THEN RAISE EXCEPTION 'canonical evidence not authoritative'; END IF;
  SELECT * INTO dup FROM henvalt.upsert_canonical_event_fenced(j.id,j.locked_by,lease,w.tenant_id,w.id,w.topic,'RECOVERABLE','shopify',w.source_event_id,'a-customer',NULL,NULL,NULL,now(),42,'USD',raw,'{}',w.idempotency_key,j.correlation_id);
  IF dup.event_id IS DISTINCT FROM e.event_id OR dup.is_duplicate IS NOT TRUE THEN RAISE EXCEPTION 'duplicate receipt not idempotent'; END IF;
  UPDATE henvalt.shopify_connections SET active=false WHERE id=fixture.id(11);
