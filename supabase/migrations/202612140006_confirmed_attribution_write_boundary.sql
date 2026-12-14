@@ -76,7 +76,7 @@ BEGIN
    SELECT * INTO a FROM henvalt.order_attributions WHERE id=NEW.attribution_id FOR SHARE;
    IF NOT FOUND OR NEW.tenant_id IS DISTINCT FROM a.tenant_id OR NEW.shopify_connection_id IS DISTINCT FROM a.shopify_connection_id
      OR NEW.order_id IS DISTINCT FROM a.order_id OR NEW.opportunity_id IS DISTINCT FROM a.opportunity_id OR NEW.recovery_id IS DISTINCT FROM a.recovery_id
-     OR NEW.attribution_confidence IS DISTINCT FROM a.attribution_confidence OR NEW.amount IS DISTINCT FROM a.attributed_value
+     OR NEW.attribution_confidence::text IS DISTINCT FROM a.attribution_confidence::text OR NEW.amount IS DISTINCT FROM a.attributed_value
      OR NOT EXISTS(SELECT 1 FROM henvalt.orders WHERE id=a.order_id AND tenant_id=a.tenant_id AND currency=NEW.currency)
      OR NOT henvalt.confirmed_attribution_evidence(a)
    THEN RAISE EXCEPTION 'CONFIRMED_LEDGER_EVIDENCE_REQUIRED' USING ERRCODE='23514'; END IF;
@@ -118,6 +118,7 @@ declare
   v_click_at timestamptz;
   v_order henvalt.orders%ROWTYPE;
   v_verified boolean;
+  v_candidate henvalt.order_attributions%ROWTYPE;
 begin
   SELECT * INTO v_order FROM henvalt.orders WHERE id=p_order_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'Order not found'; END IF;
@@ -217,6 +218,23 @@ begin
       )
     order by coalesce(ri.delivered_at,ri.sent_at) desc,ri.step_number desc
     limit 1;
+    IF v_intervention_id IS NOT NULL THEN
+      SELECT id INTO v_candidate.id FROM henvalt.order_attributions WHERE tenant_id=v_tenant_id AND order_id=p_order_id;
+      v_candidate.tenant_id:=v_tenant_id;
+      v_candidate.shopify_connection_id:=v_connection_id;
+      v_candidate.order_id:=p_order_id;
+      v_candidate.recovery_id:=v_recovery_id;
+      v_candidate.opportunity_id:=v_opportunity_id;
+      v_candidate.matched_intervention_id:=v_intervention_id;
+      v_candidate.attribution_confidence:='CONFIRMED';
+      v_candidate.tracking_token_matched:=true;
+      v_candidate.attributed_value:=v_total;
+      v_candidate.metadata:=jsonb_build_object('tracking_token_id',v_tracking_token_id);
+      IF NOT henvalt.confirmed_attribution_evidence(v_candidate) THEN
+        v_recovery_id:=NULL; v_opportunity_id:=NULL; v_intervention_id:=NULL;
+        v_sent_at:=NULL; v_delivered_at:=NULL; v_click_at:=NULL;
+      END IF;
+    END IF;
     if v_intervention_id is not null then
       v_tracking_match := true;
       v_confidence := 'CONFIRMED';
