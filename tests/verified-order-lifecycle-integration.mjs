@@ -38,7 +38,7 @@ async function delivery(s){
 }
 async function order(s,token){
  const [r]=await writer`SELECT fixture.order_payload(${s.store+'-paid'},${s.store},${s.amount}::numeric,${token})||jsonb_build_object('created_at',clock_timestamp(),'updated_at',clock_timestamp()) AS p`;
- const body=JSON.stringify(r.p);
+ const body=writer.json(r.p);
  const [event]=await writer`SELECT fixture.ingest(${s.shop},${s.store+'-paid-receipt'},${body}::jsonb) AS id`;
  const [dup]=await writer`SELECT fixture.ingest(${s.shop},${s.store+'-paid-receipt'},${body}::jsonb) AS id`;
  assert(event.id===dup.id,"duplicate order event");
