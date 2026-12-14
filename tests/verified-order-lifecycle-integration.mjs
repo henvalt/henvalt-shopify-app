@@ -66,6 +66,8 @@ async function order(s,token){
 }
 try{
  const a=await fixture(2000,"lifecycle-a",120,10),b=await fixture(3000,"lifecycle-b",240,12.5);
+ assert(a.tenantId!==b.tenantId&&a.connectionId!==b.connectionId&&a.actor!==b.actor,"OAuth store isolation failed");
+ console.log("PASS real OAuth finalizer: distinct tenants and connections, actor binding, consumed/expired states and ambiguous second workspace rejected; fixture Vault only");
  const ta=await delivery(a),tb=await delivery(b);
  await order(a,ta);await order(b,tb);
  for(const s of [a,b]){

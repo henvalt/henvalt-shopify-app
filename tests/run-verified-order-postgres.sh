@@ -67,6 +67,8 @@ test "$(psql_local -qAt -c "SELECT count(*) FROM henvalt.billing_usage_charges")
 echo "PASS concurrent fee reservation rejected contention, retry returned exact existing measurement; zero charges"
 
 psql_local -f tests/verified-order-lifecycle-bootstrap.sql
+psql_local -f supabase/migrations/20261126170000_serialize_shopify_oauth_owner_claim.sql
+psql_local -f supabase/migrations/202612140008_serialize_oauth_actor_workspace.sql
 # Reuse the exact catalog-snapshot functions already exercised by PR #65.
 sed -n '/^CREATE OR REPLACE FUNCTION henvalt.evaluate_communication_eligibility(/,/^CREATE SCHEMA fixture;/{ /^CREATE SCHEMA fixture;/d; p; }' tests/recovery-lifecycle-bootstrap.sql > "$tmp/recovery-functions.sql"
 sed -n '/^CREATE OR REPLACE FUNCTION henvalt.render_email_plain_text(/,/^-- The sequence is created/{ /^-- The sequence is created/d; p; }' tests/locked-mailersend-postgres-bootstrap.sql > "$tmp/delivery-functions.sql"
