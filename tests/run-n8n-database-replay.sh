@@ -51,6 +51,7 @@ docker pull "$image"
 docker volume create "$volume" >/dev/null
 run(){ docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
  -e N8N_DIAGNOSTICS_ENABLED=false -e N8N_VERSION_NOTIFICATIONS_ENABLED=false -e N8N_TEMPLATES_ENABLED=false \
+ -e N8N_USE_WORKFLOW_PUBLICATION_SERVICE=false \
  -e N8N_RUNNERS_ENABLED=true -e N8N_RUNNERS_MODE=internal -e N8N_LOG_LEVEL=info \
  -e EXECUTIONS_DATA_SAVE_ON_SUCCESS=all -e EXECUTIONS_DATA_SAVE_ON_ERROR=all -e EXECUTIONS_DATA_SAVE_MANUAL_EXECUTIONS=true \
  -v "$volume:/home/node/.n8n" -v "$dir:/fixture:ro" -v "$socket:/pgsocket:ro" "$image" "$@"; }
