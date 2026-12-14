@@ -56,6 +56,9 @@ run(){ docker run --rm --network none --cap-drop ALL --security-opt no-new-privi
  -v "$volume:/home/node/.n8n" -v "$dir:/fixture:ro" -v "$socket:/pgsocket:ro" "$image" "$@"; }
 run import:credentials --input=/fixture/credential.json
 run import:workflow --separate --input=/fixture/workflows
+# n8n 2.x only invokes published subworkflows. This is the synthetic child
+# inside a fresh, network-disabled volume; no exported candidate is published.
+run publish:workflow --id=runtime-db-ingest
 for attempt in 1 2; do
  result="$(run execute --id=runtime-db-parent --rawOutput 2>&1)" || { printf '%s\n' "$result"; exit 1; }
  if ! printf '%s\n' "$result" | node tests/assert-n8n-runtime-result.mjs runtime-db-parent; then printf '%s\n' "$result"; exit 1; fi
