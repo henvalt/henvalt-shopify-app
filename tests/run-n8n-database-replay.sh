@@ -22,11 +22,8 @@ mv "$dir/workflows/credential.json" "$dir/credential.json"
 chmod -R a+rX "$dir"
 # This is a synthetic local login on a loopback-only disposable database.
 # No user-owned or production credentials are accessed.
-psql_local -f supabase/migrations/202611210008_shopify_replay_lease_fencing.sql
-psql_local -f supabase/migrations/202611210011_shopify_replay_write_lease_heartbeat.sql
-sed -n '/^CREATE OR REPLACE FUNCTION henvalt.mark_webhook_processed_fenced(/,/^\$function\$;/p' supabase/migrations/202611220007_shopify_replay_tenant_binding.sql > "$dir/marker.sql"
-test -s "$dir/marker.sql"
-psql_local -f "$dir/marker.sql"
+# Replay RPCs have already been installed by the parent runner. Do not
+# overwrite the latest guarded completion functions with historical versions.
 psql_local <<'SQL'
 ALTER ROLE service_role LOGIN;
 GRANT USAGE ON SCHEMA henvalt TO service_role;
