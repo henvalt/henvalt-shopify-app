@@ -26,6 +26,21 @@ BEGIN
  PERFORM henvalt.assert_shopify_replay_object_tenant(job,'fixture-scope-worker',lease,fixture.id(1),'recovery_interventions',fixture.id(61));
  PERFORM henvalt.assert_shopify_replay_object_tenant(job,'fixture-scope-worker',lease,fixture.id(1),'orders',order_a);
  PERFORM henvalt.assert_shopify_replay_object_tenant(job,'fixture-scope-worker',lease,fixture.id(1),'order_attributions',attribution_a);
+ -- Keep the root connection correct while corrupting a parent, then prove
+ -- the actual replay guard rejects both direct and transitive ownership.
+ UPDATE henvalt.checkouts SET customer_id=foreign_customer WHERE id=fixture.id(31);
+ BEGIN PERFORM henvalt.assert_shopify_replay_object_tenant(job,'fixture-scope-worker',lease,fixture.id(1),'checkouts',fixture.id(31)); RAISE EXCEPTION 'foreign checkout parent accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN PERFORM henvalt.assert_shopify_replay_object_tenant(job,'fixture-scope-worker',lease,fixture.id(1),'recovery_sequences',fixture.id(51)); RAISE EXCEPTION 'transitive foreign checkout parent accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ UPDATE henvalt.checkouts SET customer_id=fixture.id(22) WHERE id=fixture.id(31);
+ BEGIN PERFORM henvalt.assert_shopify_replay_object_tenant(job,'fixture-scope-worker',lease,fixture.id(1),'opportunities',fixture.id(41)); RAISE EXCEPTION 'cross-tenant parent accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ UPDATE henvalt.checkouts SET customer_id=unscoped_customer WHERE id=fixture.id(31);
+ BEGIN PERFORM henvalt.assert_shopify_replay_object_tenant(job,'fixture-scope-worker',lease,fixture.id(1),'order_attributions',attribution_a); RAISE EXCEPTION 'unscoped transitive parent accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ UPDATE henvalt.checkouts SET customer_id=fixture.id(21) WHERE id=fixture.id(31);
+ UPDATE henvalt.recovery_sequences SET opportunity_id=fixture.id(42) WHERE id=fixture.id(51);
+ BEGIN PERFORM henvalt.assert_shopify_replay_object_tenant(job,'fixture-scope-worker',lease,fixture.id(1),'recovery_interventions',fixture.id(61)); RAISE EXCEPTION 'foreign sequence opportunity accepted'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ UPDATE henvalt.recovery_sequences SET opportunity_id=fixture.id(41) WHERE id=fixture.id(51);
+ PERFORM henvalt.assert_shopify_replay_object_tenant(job,'fixture-scope-worker',lease,fixture.id(1),'order_attributions',attribution_a);
+ RAISE NOTICE 'PASS root and recursive parent graph: foreign store, foreign tenant, unscoped parent, mismatched sequence rejected; restored graph accepted';
  -- Actual production wrapper, not a business-write stub.
  IF henvalt.project_order_from_event_fenced(job,'fixture-scope-worker',lease,event) IS DISTINCT FROM order_a THEN RAISE EXCEPTION 'authorized replay projection failed'; END IF;
  FOR item IN SELECT * FROM (VALUES ('customers',foreign_customer),('customers',unscoped_customer),('orders',foreign_order),('canonical_events',other_event)) v(tab,obj) LOOP

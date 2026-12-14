@@ -40,6 +40,7 @@ test -s "$tmp/replay-tenant.sql"
 test -s "$tmp/replay-projection.sql"
 psql_local -f "$tmp/replay-tenant.sql"
 psql_local -f supabase/migrations/202612140011_scope_shopify_replay_object_writes.sql
+psql_local -f supabase/migrations/202612140012_restore_replay_graph_lineage.sql
 psql_local -f "$tmp/replay-projection.sql"
 psql_local -f tests/shopify-replay-connection-scope-acceptance.sql
 
