@@ -44,7 +44,7 @@ CREATE OR REPLACE FUNCTION henvalt.upsert_customer_fenced(
   p_email_consent boolean,p_whatsapp_consent boolean,p_sms_consent boolean,p_metadata jsonb
 ) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $function$
-DECLARE w henvalt.webhook_events%ROWTYPE; v_id uuid; v_meta jsonb; v_customer text; v_email text; v_phone text;
+DECLARE w henvalt.webhook_events%ROWTYPE; v_id uuid; v_meta jsonb; v_customer text; v_email text; v_phone text; v_signed_consent boolean; v_state text; v_block_grant boolean;
 BEGIN
  w:=henvalt.shopify_replay_write_receipt(p_job_id,p_worker_id,p_lease_id,p_tenant_id);
  v_customer:=coalesce(w.payload#>>'{customer,id}',w.payload->>'customer_id');
@@ -55,9 +55,21 @@ BEGIN
  OR nullif(btrim(p_phone),'') IS DISTINCT FROM nullif(btrim(v_phone),'')
  THEN RAISE EXCEPTION 'SHOPIFY_CUSTOMER_RECEIPT_MISMATCH' USING ERRCODE='42501'; END IF;
  PERFORM henvalt.assert_shopify_legacy_customer_scope(p_tenant_id,w.shopify_connection_id,p_shopify_customer_id,p_email,p_phone,nullif(p_metadata->>'resolved_customer_id','')::uuid);
+ -- Checkout-level buyer_accepts_marketing is not global customer consent.
+ v_state:=lower(coalesce(w.payload#>>'{customer,email_marketing_consent,state}',w.payload#>>'{email_marketing_consent,state}'));
+ IF v_state IS NOT NULL THEN v_signed_consent:=(v_state='subscribed');
+ ELSIF jsonb_typeof(w.payload#>'{customer,accepts_marketing}')='boolean' THEN v_signed_consent:=(w.payload#>>'{customer,accepts_marketing}')::boolean;
+ END IF;
+ IF p_email_consent IS NOT NULL AND p_email_consent IS DISTINCT FROM v_signed_consent THEN
+  RAISE EXCEPTION 'SHOPIFY_CUSTOMER_CONSENT_RECEIPT_MISMATCH' USING ERRCODE='42501'; END IF;
+ -- A checkout snapshot cannot resurrect a previously withdrawn consent.
+ SELECT EXISTS(SELECT 1 FROM henvalt.customers c WHERE c.tenant_id=p_tenant_id AND c.shopify_connection_id=w.shopify_connection_id AND c.email_consent IS FALSE
+   AND (c.shopify_customer_id=p_shopify_customer_id OR (p_email IS NOT NULL AND lower(c.email)=lower(p_email)))) INTO v_block_grant;
+ IF v_block_grant AND p_email_consent IS TRUE THEN p_email_consent:=NULL; END IF;
  v_meta:=coalesce(p_metadata,'{}'::jsonb)||jsonb_build_object('shopify_connection_id',w.shopify_connection_id,'shop_domain',w.metadata->>'shop_domain');
  v_id:=henvalt.upsert_customer(p_tenant_id,p_shopify_customer_id,p_email,p_phone,p_first_name,p_last_name,p_email_consent,p_whatsapp_consent,p_sms_consent,v_meta);
  IF v_id IS NULL THEN RAISE EXCEPTION 'SHOPIFY_CUSTOMER_WRITE_RESULT_MISSING' USING ERRCODE='23514'; END IF;
+ IF v_block_grant AND EXISTS(SELECT 1 FROM henvalt.customers WHERE id=v_id AND email_consent IS TRUE) THEN RAISE EXCEPTION 'SHOPIFY_CUSTOMER_CONSENT_REGRANT_BLOCKED' USING ERRCODE='42501'; END IF;
  PERFORM henvalt.assert_shopify_replay_object_tenant(p_job_id,p_worker_id,p_lease_id,p_tenant_id,'customers',v_id);
  RETURN v_id;
 END;
@@ -69,7 +81,7 @@ CREATE OR REPLACE FUNCTION henvalt.upsert_checkout_fenced(
  p_total_value numeric,p_currency character,p_status text,p_metadata jsonb
 ) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $function$
-DECLARE w henvalt.webhook_events%ROWTYPE; v_id uuid; v_meta jsonb; v_ref text; v_token text; v_resolved uuid;
+DECLARE w henvalt.webhook_events%ROWTYPE; v_id uuid; v_meta jsonb; v_ref text; v_token text; v_resolved uuid; v_customer text; v_email text;
 BEGIN
  w:=henvalt.shopify_replay_write_receipt(p_job_id,p_worker_id,p_lease_id,p_tenant_id);
  PERFORM henvalt.assert_shopify_replay_object_tenant(p_job_id,p_worker_id,p_lease_id,p_tenant_id,'customers',p_customer_id);
@@ -80,6 +92,11 @@ BEGIN
  OR nullif(btrim(p_checkout_token),'') IS DISTINCT FROM nullif(btrim(v_token),'')
  OR nullif(btrim(p_session_reference),'') IS DISTINCT FROM nullif(btrim(v_token),'')
  THEN RAISE EXCEPTION 'SHOPIFY_CHECKOUT_RECEIPT_MISMATCH' USING ERRCODE='42501'; END IF;
+ v_customer:=coalesce(w.payload#>>'{customer,id}',w.payload->>'customer_id');
+ v_email:=coalesce(w.payload#>>'{customer,email}',w.payload->>'email',w.payload->>'email_address');
+ IF p_customer_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM henvalt.customers c WHERE c.id=p_customer_id AND c.tenant_id=p_tenant_id AND c.shopify_connection_id=w.shopify_connection_id
+   AND ((v_customer IS NOT NULL AND c.shopify_customer_id=v_customer) OR (v_customer IS NULL AND v_email IS NOT NULL AND lower(c.email)=lower(v_email))))
+ THEN RAISE EXCEPTION 'SHOPIFY_CHECKOUT_CUSTOMER_RECEIPT_MISMATCH' USING ERRCODE='42501'; END IF;
  v_resolved:=nullif(p_metadata->>'resolved_checkout_id','')::uuid;
  LOCK TABLE henvalt.checkouts IN SHARE ROW EXCLUSIVE MODE NOWAIT;
  IF EXISTS(SELECT 1 FROM henvalt.checkouts c WHERE c.tenant_id=p_tenant_id AND c.shopify_connection_id IS DISTINCT FROM w.shopify_connection_id AND

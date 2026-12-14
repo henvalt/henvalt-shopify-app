@@ -51,6 +51,10 @@ BEGIN
   PERFORM henvalt.upsert_customer_fenced(j,'legacy-scope-worker',lease,fixture.id(1),'foreign-customer','foreign@example.invalid',NULL,NULL,NULL,false,NULL,NULL,'{}');
   RAISE EXCEPTION 'customer substitution accepted';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN
+  PERFORM henvalt.upsert_customer_fenced(j,'legacy-scope-worker',lease,fixture.id(1),'a-customer','a@example.invalid',NULL,NULL,NULL,true,NULL,NULL,'{}');
+  RAISE EXCEPTION 'unsigned consent granted';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  c:=henvalt.upsert_customer_fenced(j,'legacy-scope-worker',lease,fixture.id(1),'a-customer','a@example.invalid',NULL,NULL,NULL,NULL,NULL,NULL,jsonb_build_object('shopify_connection_id',fixture.id(13)));
  IF c IS DISTINCT FROM fixture.id(21) OR NOT EXISTS(SELECT 1 FROM henvalt.customers WHERE id=c AND metadata->>'shopify_connection_id'=fixture.id(11)::text) THEN RAISE EXCEPTION 'authorized customer failed'; END IF;
  INSERT INTO henvalt.checkouts(tenant_id,shopify_connection_id,shopify_checkout_id,customer_id,created_at,updated_at) VALUES(fixture.id(1),fixture.id(13),'scope-checkout',foreign_c,now(),now());
@@ -74,9 +78,12 @@ BEGIN
   PERFORM henvalt.apply_shopify_email_consent_update_fenced(j,'legacy-scope-worker',lease,fixture.id(1),'a-customer','a@example.invalid',true,'{}');
   RAISE EXCEPTION 'signed unsubscribe converted to consent';
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ UPDATE henvalt.delivery_requests SET status='PENDING' WHERE id=fixture.id(71);
  result:=henvalt.apply_shopify_email_consent_update_fenced(j,'legacy-scope-worker',lease,fixture.id(1),'a-customer','a@example.invalid',false,'{}');
  IF result->>'customer_id' IS DISTINCT FROM c::text OR NOT EXISTS(SELECT 1 FROM henvalt.customers WHERE id=c AND email_consent=false)
  OR NOT EXISTS(SELECT 1 FROM henvalt.opportunities WHERE id=fixture.id(41) AND status='SUPPRESSED')
+ OR NOT EXISTS(SELECT 1 FROM henvalt.delivery_requests WHERE id=fixture.id(71) AND status='REJECTED')
+ OR NOT EXISTS(SELECT 1 FROM henvalt.recovery_sequences WHERE id=fixture.id(51) AND status='CANCELLED')
  OR NOT EXISTS(SELECT 1 FROM henvalt.customers WHERE id=foreign_c AND email_consent)
  OR NOT EXISTS(SELECT 1 FROM henvalt.customers WHERE id=fixture.id(22) AND email_consent)
  THEN RAISE EXCEPTION 'consent cascade/isolation failed'; END IF;
