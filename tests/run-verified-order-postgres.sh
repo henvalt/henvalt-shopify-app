@@ -28,6 +28,7 @@ psql_local -f "$tmp/attribution.sql"
 psql_local -f supabase/migrations/202612130002_canonical_event_idempotency_race.sql
 psql_local -f supabase/migrations/202612140001_connection_scoped_dashboard_reporting.sql
 psql_local -f supabase/migrations/202612140004_verified_order_projection_attribution.sql
+psql_local -f supabase/migrations/202612140006_confirmed_attribution_write_boundary.sql
 psql_local -f tests/verified-order-attribution-acceptance.sql
 echo "PASS targeted verified-order attribution and ledger acceptance"
 psql_local -f tests/performance-agreement-bootstrap.sql

@@ -21,6 +21,44 @@ BEGIN
  RETURN event;
 END;
 $fn$;
+-- Roll back extra cases so the original acceptance totals stay unchanged.
+BEGIN;
+DO $$
+DECLARE o uuid; a uuid; p jsonb; row_a henvalt.order_attributions%ROWTYPE;
+BEGIN
+ -- A click outside the causal interval must not confirm.
+ UPDATE henvalt.audit_log SET created_at=now()-interval '4 hours' WHERE entity_id=fixture.id(81);
+ p:=fixture.order_payload('causal-order','a',100,repeat('a',48));
+ o:=henvalt.project_order_from_event(fixture.ingest('fixture-a.myshopify.com','causal-receipt',p));
+ a:=henvalt.evaluate_order_attribution(o);
+ IF EXISTS(SELECT 1 FROM henvalt.order_attributions WHERE id=a AND (attribution_confidence='CONFIRMED' OR attributed_value<>0)) THEN RAISE EXCEPTION 'pre-send click confirmed'; END IF;
+ BEGIN
+  UPDATE henvalt.order_attributions SET attribution_confidence='CONFIRMED',attributed_value=100,tracking_token_matched=true,metadata=jsonb_build_object('tracking_token_id',fixture.id(81)),recovery_id=fixture.id(51),opportunity_id=fixture.id(41),matched_intervention_id=fixture.id(61) WHERE id=a;
+  RAISE EXCEPTION 'direct attribution write bypassed proof';
+ EXCEPTION WHEN check_violation THEN NULL; END;
+ BEGIN
+  INSERT INTO henvalt.revenue_ledger(tenant_id,shopify_connection_id,order_id,opportunity_id,recovery_id,attribution_id,entry_type,amount,currency,attribution_confidence,billable)
+   VALUES(fixture.id(1),fixture.id(11),o,fixture.id(41),fixture.id(51),a,'RECOVERY',100,'USD','CONFIRMED',true);
+  RAISE EXCEPTION 'direct ledger write bypassed proof';
+ EXCEPTION WHEN check_violation THEN NULL; END;
+ UPDATE henvalt.audit_log SET created_at=now() WHERE entity_id=fixture.id(81);
+ PERFORM henvalt.evaluate_order_attribution(o);
+ IF EXISTS(SELECT 1 FROM henvalt.order_attributions WHERE id=a AND attribution_confidence='CONFIRMED') THEN RAISE EXCEPTION 'post-order click confirmed'; END IF;
+ INSERT INTO henvalt.audit_log(tenant_id,event_name,entity_type,entity_id,created_at) VALUES
+ (fixture.id(1),'recovery_link_clicked','tracking_token',fixture.id(81),now()-interval '3 hours'),
+ (fixture.id(1),'recovery_link_clicked','tracking_token',fixture.id(81),now()-interval '90 minutes');
+ UPDATE henvalt.delivery_requests SET recovery_id=fixture.id(52) WHERE id=fixture.id(71);
+ PERFORM henvalt.evaluate_order_attribution(o);
+ IF EXISTS(SELECT 1 FROM henvalt.order_attributions WHERE id=a AND attribution_confidence='CONFIRMED') THEN RAISE EXCEPTION 'wrong delivery parent confirmed'; END IF;
+ UPDATE henvalt.delivery_requests SET recovery_id=fixture.id(51) WHERE id=fixture.id(71);
+ PERFORM henvalt.evaluate_order_attribution(o);
+ IF NOT EXISTS(SELECT 1 FROM henvalt.order_attributions WHERE id=a AND attribution_confidence='CONFIRMED' AND attributed_value=100) THEN RAISE EXCEPTION 'valid click hidden behind earlier invalid click'; END IF;
+ BEGIN UPDATE henvalt.order_attributions SET attributed_value=999 WHERE id=a; RAISE EXCEPTION 'forged amount accepted'; EXCEPTION WHEN check_violation THEN NULL; END;
+ IF henvalt.post_recovery_to_ledger(a) IS NULL THEN RAISE EXCEPTION 'valid ledger denied'; END IF;
+ BEGIN UPDATE henvalt.revenue_ledger SET amount=999 WHERE attribution_id=a; RAISE EXCEPTION 'forged ledger amount accepted'; EXCEPTION WHEN check_violation THEN NULL; END;
+ RAISE NOTICE 'PASS strict click interval, exact delivery parents, direct attribution and ledger write denial, valid later click';
+END $$;
+ROLLBACK;
 DO $$
 DECLARE e uuid; a uuid; b uuid; org uuid; at_a uuid; at_b uuid; l_a uuid; l_b uuid; l uuid; p jsonb; old jsonb; q jsonb;
 BEGIN
