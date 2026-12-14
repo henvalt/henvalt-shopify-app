@@ -106,3 +106,40 @@ BEGIN
  OR has_table_privilege('authenticated','henvalt.performance_agreements','INSERT') THEN RAISE EXCEPTION 'commercial grants unsafe'; END IF;
  RAISE NOTICE 'PASS agreement identity, version/digest, owner-only acceptance, immutable evidence, no retroactive/foreign/synthetic fees, agreement rate, currency, disconnect, separate store reservation and no charge';
 END $$;
+
+-- Existing adjustment writer is an explicit fixture seam: exercise the real
+-- measurement/credit boundary, not a live Shopify refund or a charge request.
+BEGIN;
+DO $$
+DECLARE original henvalt.revenue_ledger%ROWTYPE; fee henvalt.billing_measurements%ROWTYPE; adj uuid; excessive uuid; credit uuid; final_credit uuid;
+BEGIN
+ SELECT rl.* INTO original FROM henvalt.revenue_ledger rl JOIN henvalt.orders o ON o.id=rl.order_id WHERE o.shopify_order_id='new-fee-a';
+ SELECT * INTO fee FROM henvalt.billing_measurements WHERE ledger_entry_id=original.id;
+ IF NOT FOUND OR fee.henvalt_fee<>15 THEN RAISE EXCEPTION 'missing original fee'; END IF;
+ INSERT INTO henvalt.revenue_ledger(tenant_id,shopify_connection_id,order_id,opportunity_id,recovery_id,attribution_id,entry_type,amount,currency,attribution_confidence,billable,metadata)
+ VALUES(original.tenant_id,original.shopify_connection_id,original.order_id,original.opportunity_id,original.recovery_id,original.attribution_id,'ADJUSTMENT',-30,original.currency,'CONFIRMED',true,'{"source_event_id":"fixture-refund-1"}') RETURNING id INTO adj;
+ credit:=henvalt.measure_billing_entry(adj,NULL);
+ IF credit IS NULL OR henvalt.measure_billing_entry(adj,NULL) IS DISTINCT FROM credit THEN RAISE EXCEPTION 'refund credit duplicate or missing'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM henvalt.billing_measurements WHERE id=credit AND performance_agreement_id=fee.performance_agreement_id AND henvalt_percentage=10 AND henvalt_fee=-3 AND shopify_connection_id=original.shopify_connection_id) THEN RAISE EXCEPTION 'refund did not preserve original agreement/rate'; END IF;
+ BEGIN
+  INSERT INTO henvalt.revenue_ledger(tenant_id,shopify_connection_id,order_id,opportunity_id,recovery_id,attribution_id,entry_type,amount,currency,attribution_confidence,billable,metadata)
+  VALUES(original.tenant_id,original.shopify_connection_id,original.order_id,original.opportunity_id,original.recovery_id,original.attribution_id,'ADJUSTMENT',-30,original.currency,'CONFIRMED',true,'{"source_event_id":"fixture-refund-1"}');
+  RAISE EXCEPTION 'duplicate adjustment source accepted';
+ EXCEPTION WHEN unique_violation THEN NULL; END;
+ INSERT INTO henvalt.revenue_ledger(tenant_id,shopify_connection_id,order_id,opportunity_id,recovery_id,attribution_id,entry_type,amount,currency,attribution_confidence,billable,metadata)
+ VALUES(original.tenant_id,original.shopify_connection_id,original.order_id,original.opportunity_id,original.recovery_id,original.attribution_id,'ADJUSTMENT',-130,original.currency,'CONFIRMED',true,'{"source_event_id":"fixture-overcredit"}') RETURNING id INTO excessive;
+ IF henvalt.measure_billing_entry(excessive,NULL) IS NOT NULL THEN RAISE EXCEPTION 'credit exceeded original fee'; END IF;
+ BEGIN
+  INSERT INTO henvalt.billing_measurements(tenant_id,shopify_connection_id,performance_agreement_id,billing_period_id,ledger_entry_id,recovered_revenue,henvalt_percentage,henvalt_fee,currency,status)
+  VALUES(original.tenant_id,original.shopify_connection_id,fee.performance_agreement_id,fee.billing_period_id,excessive,-130,10,-13,original.currency,'MEASURED');
+  RAISE EXCEPTION 'direct overcredit accepted';
+ EXCEPTION WHEN check_violation THEN NULL; END;
+ INSERT INTO henvalt.revenue_ledger(tenant_id,shopify_connection_id,order_id,opportunity_id,recovery_id,attribution_id,entry_type,amount,currency,attribution_confidence,billable,metadata)
+ VALUES(original.tenant_id,original.shopify_connection_id,original.order_id,original.opportunity_id,original.recovery_id,original.attribution_id,'ADJUSTMENT',-120,original.currency,'CONFIRMED',true,'{"source_event_id":"fixture-final-refund"}') RETURNING id INTO final_credit;
+ IF henvalt.measure_billing_entry(final_credit,NULL) IS NULL THEN RAISE EXCEPTION 'remaining valid refund denied'; END IF;
+ BEGIN UPDATE henvalt.revenue_ledger SET amount=-31 WHERE id=adj; RAISE EXCEPTION 'reserved adjustment was mutable'; EXCEPTION WHEN check_violation THEN NULL; END;
+ IF (SELECT sum(bm.henvalt_fee) FROM henvalt.billing_measurements bm WHERE bm.ledger_entry_id IN (adj,final_credit))<>-15 THEN RAISE EXCEPTION 'refund total wrong'; END IF;
+ IF EXISTS(SELECT 1 FROM henvalt.billing_usage_charges) THEN RAISE EXCEPTION 'charge created'; END IF;
+ RAISE NOTICE 'PASS refund uses original agreement after termination, duplicate source and measurement denied, direct and RPC overcredit denied, full credit capped to original fee, reserved ledger immutable';
+END $$;
+ROLLBACK;

@@ -40,6 +40,7 @@ psql_local -f supabase/migrations/202611250001_billing_egress_final_authorizatio
 psql_local -f supabase/migrations/202612140005_explicit_performance_agreement_fee_reservation.sql
 psql_local -f supabase/migrations/202612140003_lock_mailersend_final_egress.sql
 psql_local -f supabase/migrations/202612140007_agreement_withdrawal_egress_interlock.sql
+psql_local -f supabase/migrations/202612140009_bound_refund_reservations.sql
 psql_local -f tests/performance-agreement-acceptance.sql
 # One connection holds the first reservation open while the second attempts
 # the exact same ledger. NOWAIT rejection is retried after commit.
