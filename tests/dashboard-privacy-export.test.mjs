@@ -8,7 +8,11 @@ test("dashboard exposes privacy requests only inside the signed-in workspace", (
   assert.match(dashboard, /data-page="privacy"/);
   assert.match(dashboard, /id="page-privacy"/);
   assert.match(dashboard, /async function loadPrivacyRequests\(\)/);
-  assert.match(dashboard, /Authorization:"Bearer "\+token/);
+  const privacy = dashboard.slice(dashboard.indexOf("async function loadPrivacyRequests()"), dashboard.indexOf("async function downloadPrivacyExport"));
+  assert.match(privacy, /session=ownerSession/);
+  assert.match(privacy, /Authorization:"Bearer "\+session\.access_token/);
+  assert.match(privacy, /panelCurrent\(stamp\)/);
+  assert.match(privacy, /if\(!live\(\)\)return/);
   assert.match(dashboard, /PRIVACY_EXPORT/);
 });
 
