@@ -1,0 +1,45 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import test from "node:test";
+
+test("dashboard inline integration: verified scope, refresh, switch, malformed report and sign-out", async ()=>{
+  const html=readFileSync(new URL("../dashboard/index.html",import.meta.url),"utf8");
+  const helper=readFileSync(new URL("../dashboard/report-scope.js",import.meta.url),"utf8");
+  const script=[...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].map(x=>x[1]).filter(x=>x.trim()).at(-1);
+  const nodes=new Map();
+  function node(id){if(!nodes.has(id))nodes.set(id,{id,value:id==="range"?"30":"",textContent:"",innerHTML:"",dataset:{},style:{},disabled:false,classList:{add(){},remove(){},toggle(){}},addEventListener(){},click(){}});return nodes.get(id)}
+  const document={getElementById:node,querySelectorAll:()=>[],querySelector:()=>node("nav"),body:{}};
+  const location={hostname:"test.invalid",href:"https://test.invalid/"};
+  const window={location,HENVALT_CONFIG:{enabled:true,noSend:false,api:"fixture-report",privacyExport:"fixture-privacy",billingReconciliation:"fixture-billing",setup:"fixture-setup",supabaseUrl:"fixture",supabaseKey:"fixture"}};
+  const requestQueue=[],called=[];
+  const supabase={createClient:()=>({auth:{getSession:async()=>({data:{session:null}}),onAuthStateChange(){}}})};
+  const fetch=(url,options)=>{called.push({url,options});return new Promise(resolve=>requestQueue.push(resolve))};
+  const root={};
+  new Function("globalThis","AbortController",helper)(root,AbortController);
+  const api=new Function("window","location","document","supabase","sessionStorage","createHenvaltReportScope","fetch","URL","history",script+"\nreturn {load,applyOwnerSession,panelCurrent,panelStamp,loadPrivacyRequests,loadBillingCases,ownerState};")(window,location,document,supabase,{},root.createHenvaltReportScope,fetch,URL,{replaceState(){}});
+  for(let i=0;i<5;i++)await Promise.resolve();
+  const a={user:{id:"a"},access_token:"a-token"},b={user:{id:"b"},access_token:"b-token"};
+  const report=(id,n)=>({linked:true,connectionId:id,shopName:id+".myshopify.com",currency:"USD",metrics:{revenueRecovered:n,recoveredOrders:1,messagesSent:1,opportunities:1},activity:[],ledger:[],byEvent:[],revenueSeries:[]});
+  const complete=(d)=>requestQueue.shift()({ok:true,json:async()=>d});
+  const p1=api.applyOwnerSession(a);complete(report("a",123));await p1;
+  assert.match(node("revenue").textContent,/123/);
+  assert.ok(api.panelCurrent(api.panelStamp()));
+  const refresh=api.load();
+  assert.equal(node("revenue").textContent,"—");
+  assert.equal(api.panelCurrent(api.panelStamp()),false);
+  const count=called.length;
+  await api.loadPrivacyRequests();await api.loadBillingCases();
+  assert.equal(called.length,count);
+  const switchPromise=api.applyOwnerSession(b);
+  assert.equal(called.at(-2).options.signal.aborted,true);
+  complete(report("a",999));await refresh;
+  assert.equal(node("revenue").textContent,"—");
+  complete(report("b",22));await switchPromise;
+  assert.match(node("revenue").textContent,/22/);
+  const malformed=api.load();complete({...report("b",5),metrics:{revenueRecovered:null}});await malformed;
+  assert.equal(node("revenue").textContent,"—");
+  assert.equal(api.panelCurrent(api.panelStamp()),false);
+  await api.applyOwnerSession(null);
+  assert.equal(node("revenue").textContent,"—");
+  assert.equal(api.panelCurrent(api.panelStamp()),false);
+});
