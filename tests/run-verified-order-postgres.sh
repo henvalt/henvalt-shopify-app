@@ -43,6 +43,8 @@ psql_local -f supabase/migrations/202612140011_scope_shopify_replay_object_write
 psql_local -f supabase/migrations/202612140012_restore_replay_graph_lineage.sql
 psql_local -f "$tmp/replay-projection.sql"
 psql_local -f tests/shopify-replay-connection-scope-acceptance.sql
+psql_local -f supabase/migrations/202612140013_bind_canonical_replay_to_signed_receipt.sql
+psql_local -f tests/shopify-replay-signed-canonical-acceptance.sql
 
 psql_local -f tests/performance-agreement-bootstrap.sql
 psql_local -f supabase/migrations/202611220011_billing_refund_credit_offsets.sql

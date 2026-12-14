@@ -84,6 +84,11 @@ function preserveReplayContext(normalizer) {
   if (code.includes(eventIdLine)) code = code.replace(eventIdLine, "const eventId = source === 'shopify' ? (shopifyWebhookId || null) : (body.event_id || shopifyEventId || shopifyWebhookId || body.id || null);");
   if (!code.includes("const eventId = source === 'shopify' ? (shopifyWebhookId || null)")) throw new Error("Could not enforce Shopify delivery ID as event identity");
   if (!code.includes('const eventType = source === "shopify" ? shopifyTopic : (body.event_type || body.type || null);')) throw new Error("Could not enforce Shopify topic header as event identity");
+  // Shopify delivery identity comes from the signed receipt, not its body.
+  const legacyKey = 'const idempotencyKey = body.idempotency_key || [source, tenantReference, eventType, eventId].join(":");';
+  const trustedKey = 'const idempotencyKey = source === "shopify" ? ["shopify", String(shopDomain || "").trim().toLowerCase(), shopifyWebhookId].join(":") : (body.idempotency_key || [source, tenantReference, eventType, eventId].join(":"));';
+  if (code.includes(legacyKey)) code = code.replace(legacyKey, trustedKey);
+  if (code.includes("const idempotencyKey") && !code.includes(trustedKey)) throw new Error("Could not enforce authoritative Shopify receipt idempotency key");
   if (!code.includes("replay_context: replayContext")) throw new Error("Could not preserve replay context in normalizer");
   normalizer.parameters.jsCode = code;
   if (!code.includes("replay_context: replayContext")) throw new Error("Could not preserve replay context in normalizer");

@@ -204,3 +204,12 @@ test("actual generated ingest metadata arguments bind to the trusted receipt",()
     assert.match(expression,/p_metadata: \{ \.\.\.\(p\.p_metadata \|\| \{\}\), shopify_connection_id: r\.shopify_connection_id, shop_domain: r\.shop_domain \}/);
   }
 });
+
+test("generated pinned normalizer ignores body-controlled Shopify idempotency keys",()=>{
+ const w=buildCandidate(source,map,pinned).workflow;
+ const run=new Function("$json","$input","$execution",findNode(w,"Validate & Normalize").parameters.jsCode);
+ const result=run({headers:{"x-shopify-shop-domain":"Demo-Shop.myshopify.com","x-shopify-topic":"checkouts/update","x-shopify-webhook-id":"signed-delivery"},body:{id:"checkout",event_id:"forged-event",event_type:"orders/paid",idempotency_key:"forged-key"},query:{}},{item:{binary:{}}},{id:"fixture"});
+ assert.equal(result.ingest.source_event_id,"signed-delivery");
+ assert.equal(result.ingest.topic,"checkouts/update");
+ assert.equal(result.ingest.idempotency_key,"shopify:demo-shop.myshopify.com:signed-delivery");
+});

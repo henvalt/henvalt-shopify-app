@@ -7,6 +7,7 @@ on:
       - 'n8n/shopify-ingest-*.mjs'
       - 'tests/shopify-ingest-*.test.mjs'
       - 'tests/shopify-replay-connection-scope-acceptance.sql'
+      - 'tests/shopify-replay-signed-canonical-acceptance.sql'
       - 'tests/performance-agreement-*'
       - 'tests/run-verified-order-postgres.sh'
       - '.github/workflows/isolated-attribution-billing.yml'
