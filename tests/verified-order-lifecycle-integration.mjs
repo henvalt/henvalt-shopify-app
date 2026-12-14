@@ -65,4 +65,4 @@ try{
  const [charges]=await writer`SELECT count(*)::int AS n FROM henvalt.billing_usage_charges`;
  assert(charges.n===0,"charge unexpectedly created");
  console.log("PASS combined lifecycle: signed checkout/canonical dedup, actual eligibility/sequence, consent revocation zero dispatch, two guarded provider mocks, signed order/attribution/ledger, explicit agreement/fee dedup, separate dashboard totals 120 and 240, zero charges");
-}finally{await db.end({timeout:1});await writer.end({timeout:1})}
+}catch(error){console.error("Combined fixture failure",error.code??"",error.where??"",error.detail??"");throw error}finally{await db.end({timeout:1});await writer.end({timeout:1})}

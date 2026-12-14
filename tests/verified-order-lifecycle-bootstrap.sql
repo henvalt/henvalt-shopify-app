@@ -2,6 +2,7 @@
 -- the actual recovery evaluator and guarded provider envelope catalog snapshots.
 -- Customer identity, checkout projection and queued message creation are fixture
 -- seams, not substitutes for untracked production RPC definitions.
+ALTER TABLE henvalt.canonical_events ALTER COLUMN currency TYPE character(3);
 ALTER TABLE henvalt.customers ADD COLUMN IF NOT EXISTS metadata jsonb NOT NULL DEFAULT '{}';
 ALTER TABLE henvalt.opportunities ALTER COLUMN status TYPE henvalt.opportunity_status USING status::henvalt.opportunity_status;
 ALTER TABLE henvalt.recovery_sequences ALTER COLUMN id SET DEFAULT gen_random_uuid(),ADD COLUMN IF NOT EXISTS started_at timestamptz;
