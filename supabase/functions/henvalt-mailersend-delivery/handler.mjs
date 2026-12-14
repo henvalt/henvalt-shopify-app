@@ -31,7 +31,7 @@ function isUuid(value) {
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 }
 
-export function createDeliveryHandler({ supabaseUrl, serviceRoleKey, fetchImpl = fetch }) {
+export function createDeliveryHandler({ supabaseUrl, serviceRoleKey, fetchImpl = fetch, withAuthorizedEgress }) {
   return async (req) => {
     if (req.method === "OPTIONS") {
       return new Response(null, {
@@ -50,6 +50,7 @@ export function createDeliveryHandler({ supabaseUrl, serviceRoleKey, fetchImpl =
     const authorization = req.headers.get("authorization") ?? "";
     const bearer = authorization.match(/^Bearer\s+(.+)$/i)?.[1] ?? "";
     if (!constantTimeEqual(bearer, serviceRoleKey)) return preProviderJson(401, "service_role_required");
+    if (typeof withAuthorizedEgress !== "function") return preProviderJson(503, "locked_egress_not_configured");
 
     let apiToken = "";
     let providerEgressStarted = false;
@@ -246,24 +247,41 @@ export function createDeliveryHandler({ supabaseUrl, serviceRoleKey, fetchImpl =
         return preProviderJson(409, "delivery_provider_egress_fence_rejected");
       }
 
-      let providerResponse;
+      let dispatched;
       try {
-        providerEgressStarted = true;
-        providerResponse = await fetchImpl("https://api.mailersend.com/v1/email", {
-          method: "POST",
-          redirect: "error",
-          headers: {
-            authorization: "Bearer " + apiToken,
-            "content-type": "application/json",
-            "x-requested-with": "XMLHttpRequest",
-          },
-          body: JSON.stringify(message),
+        dispatched = await withAuthorizedEgress({
+          tenantId, deliveryRequestId, recipient, sender, fromName,
+          replyTo: validEmail(replyTo) ? replyTo : sender, subject,
+          html: typeof html === "string" ? html : null,
+          text: typeof textBody === "string" ? textBody : null,
+          retryJobId: retryDelivery ? retryJobId : null,
+          retryWorkerId: retryDelivery ? retryWorkerId : null,
+          generationNumber: retryDelivery ? retryGenerationNumber : 1,
+          claimedToken: apiToken,
+        }, async (currentToken, signal) => {
+          // This callback must run inside the still-open authorization transaction.
+          providerEgressStarted = true;
+          const response = await fetchImpl("https://api.mailersend.com/v1/email", {
+            method: "POST",
+            redirect: "error",
+            signal,
+            headers: {
+              authorization: "Bearer " + currentToken,
+              "content-type": "application/json",
+              "x-requested-with": "XMLHttpRequest",
+            },
+            body: JSON.stringify(message),
+          });
+          const raw = await response.text().catch(() => "");
+          return { response, raw };
         });
       } catch {
-        return json(502, { error: "provider_transport_ambiguous" });
+        return providerEgressStarted
+          ? json(502, { error: "provider_transport_ambiguous" })
+          : preProviderJson(409, "locked_egress_authorization_denied");
       }
-
-      const raw = await providerResponse.text().catch(() => "");
+      if (!dispatched) return preProviderJson(409, "locked_egress_authorization_denied");
+      const { response: providerResponse, raw } = dispatched;
       let providerBody = {};
       if (raw) {
         try { providerBody = JSON.parse(raw); }
