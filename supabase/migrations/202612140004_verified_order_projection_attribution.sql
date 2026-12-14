@@ -9,7 +9,7 @@ DECLARE
  e henvalt.canonical_events%ROWTYPE; p jsonb; existing henvalt.orders%ROWTYPE;
  order_ref text; result_id uuid; email_ref text; customer_ref text; checkout_ref text; checkout_token text;
  customer_uuid uuid; checkout_uuid uuid; currency_code char(3); total numeric(18,2);
- order_time timestamptz; event_time timestamptz; cancelled timestamptz; landing text; token text; financial text;
+ order_time timestamptz; event_time timestamptz; cancelled timestamptz; landing text; token text; financial text; identity_conflict boolean;
 BEGIN
  SELECT * INTO e FROM henvalt.canonical_events WHERE id=p_event_id;
  IF NOT FOUND OR e.source IS DISTINCT FROM 'shopify' OR e.shopify_connection_id IS NULL THEN
@@ -58,13 +58,19 @@ BEGIN
  SELECT ck.id INTO checkout_uuid FROM henvalt.checkouts ck WHERE ck.tenant_id=e.tenant_id AND ck.shopify_connection_id=e.shopify_connection_id AND ck.shopify_checkout_id=checkout_ref LIMIT 1;
  landing:=coalesce(p->>'landing_site',p->>'landing_site_ref',p#>>'{client_details,landing_page}');
  token:=coalesce(nullif(p->>'henvalt_tracking_token',''),nullif(p->>'tracking_token',''),(regexp_match(coalesce(landing,''),'[?&]henvalt_token=([0-9a-f]{48})(?:&|$)'))[1]);
+ identity_conflict:= (customer_ref IS NOT NULL AND customer_uuid IS NULL)
+    OR (checkout_ref IS NOT NULL AND checkout_uuid IS NULL)
+    OR (existing.customer_id IS NOT NULL AND customer_uuid IS NOT NULL AND existing.customer_id<>customer_uuid)
+    OR (existing.checkout_id IS NOT NULL AND checkout_uuid IS NOT NULL AND existing.checkout_id<>checkout_uuid)
+    OR (existing.tracking_token IS NOT NULL AND token IS NOT NULL AND existing.tracking_token<>token);
  IF existing.id IS NOT NULL THEN
    UPDATE henvalt.orders o SET customer_id=coalesce(customer_uuid,o.customer_id),checkout_id=coalesce(checkout_uuid,o.checkout_id),
     order_number=coalesce(p->>'order_number',o.order_number),total_value=coalesce(total,o.total_value),currency=coalesce(currency_code,o.currency),
     financial_status=coalesce(financial,o.financial_status),fulfillment_status=coalesce(p->>'fulfillment_status',o.fulfillment_status),
-    cancelled_at=coalesce(cancelled,o.cancelled_at),tracking_token=coalesce(token,o.tracking_token),
+    cancelled_at=coalesce(cancelled,o.cancelled_at),tracking_token=coalesce(o.tracking_token,token),
     metadata=coalesce(o.metadata,'{}')||jsonb_build_object('checkout_token',checkout_token,'henvalt_tracking_token',token,
       'landing_site',landing,'last_event_id',p_event_id,'shopify_updated_at',event_time,
+      'identity_conflict',identity_conflict OR coalesce(o.metadata->>'identity_conflict','false')='true',
       'synthetic_order',coalesce(o.metadata->>'synthetic_order','false')='true' OR coalesce(p->>'test','false')='true'),
     updated_at=now() WHERE o.id=existing.id;
    RETURN existing.id;
@@ -74,7 +80,7 @@ BEGIN
  VALUES(e.tenant_id,e.shopify_connection_id,customer_uuid,checkout_uuid,order_ref,p->>'order_number',coalesce(total,0),currency_code,
   financial,p->>'fulfillment_status',order_time,cancelled,token,
   jsonb_build_object('checkout_token',checkout_token,'henvalt_tracking_token',token,'landing_site',landing,
-   'source_event_id',p_event_id,'shopify_updated_at',event_time,'synthetic_order',coalesce(p->>'test','false')='true'))
+   'source_event_id',p_event_id,'shopify_updated_at',event_time,'identity_conflict',identity_conflict,'synthetic_order',coalesce(p->>'test','false')='true'))
  RETURNING id INTO result_id;
  RETURN result_id;
 END;
@@ -91,6 +97,7 @@ declare
   v_customer_id uuid;
   v_checkout_id uuid;
   v_tracking_token text;
+  v_tracking_token_id uuid;
   v_total numeric(18,2);
   v_currency char(3);
   v_ordered_at timestamptz;
@@ -138,9 +145,10 @@ begin
       AND lower(w.topic) IN ('orders/create','orders/paid','orders/updated','orders/cancelled')
       AND lower(w.metadata->>'shop_domain')=lower(sc.shop_domain)
       AND coalesce(w.payload->>'id',w.payload->>'order_id')=v_order.shopify_order_id
-      AND sc.active IS TRUE AND t.status='ACTIVE'
+      AND sc.active IS TRUE AND sc.reauth_required_at IS NULL AND t.status='ACTIVE'
       AND coalesce(w.payload->>'test','false')<>'true'
       AND coalesce(v_order.metadata->>'synthetic_order','false')<>'true'
+      AND coalesce(v_order.metadata->>'identity_conflict','false')<>'true'
       AND coalesce(w.metadata->>'test_only','false')<>'true'
   ) INTO v_verified;
   IF NOT v_verified OR lower(coalesce(v_order.financial_status,''))<>'paid'
@@ -150,10 +158,16 @@ begin
   END IF;
   -- Serialize token consumption; the same token cannot confirm two orders.
   IF v_connection_id IS NOT NULL AND nullif(btrim(v_tracking_token),'') IS NOT NULL THEN
-    PERFORM 1 FROM henvalt.tracking_tokens tt WHERE tt.tenant_id=v_tenant_id AND tt.token=v_tracking_token FOR UPDATE;
-    IF EXISTS(SELECT 1 FROM henvalt.order_attributions oa JOIN henvalt.orders ord ON ord.id=oa.order_id AND ord.tenant_id=oa.tenant_id
+    SELECT tt.id INTO v_tracking_token_id FROM henvalt.tracking_tokens tt WHERE tt.tenant_id=v_tenant_id AND tt.token=v_tracking_token FOR UPDATE;
+    IF v_tracking_token_id IS NULL OR EXISTS(SELECT 1 FROM henvalt.order_attributions oa
+      JOIN henvalt.orders ord ON ord.id=oa.order_id AND ord.tenant_id=oa.tenant_id
+      JOIN henvalt.tracking_tokens tt ON tt.id=v_tracking_token_id AND tt.tenant_id=oa.tenant_id
       WHERE oa.tenant_id=v_tenant_id AND oa.order_id<>p_order_id AND oa.shopify_connection_id=v_connection_id
-      AND oa.attribution_confidence='CONFIRMED' AND ord.tracking_token=v_tracking_token) THEN v_tracking_token:=NULL; END IF;
+      AND oa.attribution_confidence='CONFIRMED'
+      AND (oa.metadata->>'tracking_token_id'=v_tracking_token_id::text OR
+        (oa.metadata->>'tracking_token_id' IS NULL AND (ord.tracking_token=v_tracking_token OR oa.matched_intervention_id=tt.intervention_id)))) THEN
+      v_tracking_token:=NULL; v_tracking_token_id:=NULL;
+    END IF;
   END IF;
 
   if v_connection_id is not null
@@ -280,6 +294,7 @@ begin
         evaluated_at=now(),
         metadata=jsonb_build_object(
           'engine_version','17.1','method',v_method,
+          'tracking_token_id',case when v_tracking_match then v_tracking_token_id else null end,
           'shopify_connection_id',v_connection_id,'connection_scope_enforced',true,
           'order_ordered_at',v_ordered_at,'intervention_sent_at',v_sent_at,
           'intervention_delivered_at',v_delivered_at,'tracking_click_at',v_click_at,
@@ -304,6 +319,7 @@ begin
     now(),
     jsonb_build_object(
       'engine_version','17.1','method',v_method,
+          'tracking_token_id',case when v_tracking_match then v_tracking_token_id else null end,
       'shopify_connection_id',v_connection_id,'connection_scope_enforced',true,
       'order_ordered_at',v_ordered_at,'intervention_sent_at',v_sent_at,
       'intervention_delivered_at',v_delivered_at,'tracking_click_at',v_click_at,

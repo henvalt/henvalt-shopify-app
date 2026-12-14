@@ -220,6 +220,7 @@ RETURNS uuid LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog,hen
    JOIN henvalt.opportunities op ON op.id=oa.opportunity_id AND op.tenant_id=oa.tenant_id
    WHERE tt.tenant_id=rl.tenant_id AND tt.token=o.tracking_token AND ri.id=oa.matched_intervention_id
      AND ri.shopify_connection_id=sc.id AND ri.opportunity_id=op.id AND op.shopify_connection_id=sc.id
+     AND oa.metadata->>'tracking_token_id'=tt.id::text
      AND ((o.checkout_id IS NOT NULL AND op.checkout_id=o.checkout_id) OR (o.customer_id IS NOT NULL AND op.customer_id=o.customer_id))
      AND (o.customer_id IS NULL OR op.customer_id=o.customer_id)
      AND tt.created_at<=o.ordered_at AND tt.expires_at>=o.ordered_at
@@ -233,6 +234,7 @@ RETURNS uuid LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog,hen
   AND rl.shopify_connection_id=henvalt.reporting_ledger_connection(rl.tenant_id,rl.order_id,rl.opportunity_id,rl.recovery_id,rl.attribution_id)
   AND rl.amount>0 AND rl.amount<=o.total_value AND rl.amount::text NOT IN ('NaN','Infinity','-Infinity')
   AND o.financial_status='paid' AND o.cancelled_at IS NULL AND coalesce(o.metadata->>'synthetic_order','false')<>'true'
+  AND coalesce(o.metadata->>'identity_conflict','false')<>'true'
   AND w.source='shopify' AND ce.source='shopify' AND w.metadata->>'ingress_hmac_verified'='true'
   AND w.topic IN ('orders/create','orders/paid','orders/updated') AND lower(w.metadata->>'shop_domain')=lower(sc.shop_domain)
   AND coalesce(w.payload->>'id',w.payload->>'order_id')=o.shopify_order_id

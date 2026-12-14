@@ -44,6 +44,15 @@ BEGIN
  IF henvalt.post_recovery_to_ledger(henvalt.evaluate_order_attribution(org)) IS NOT NULL THEN RAISE EXCEPTION 'foreign token entered ledger'; END IF;
  org:=henvalt.project_order_from_event(fixture.ingest('fixture-a.myshopify.com','reused-token',fixture.order_payload('reused-a','a',500,repeat('a',48))));
  IF henvalt.post_recovery_to_ledger(henvalt.evaluate_order_attribution(org)) IS NOT NULL THEN RAISE EXCEPTION 'reused token entered ledger'; END IF;
+ -- A later signed update cannot replace the original token and free it for reuse.
+ old:=p||jsonb_build_object('updated_at',clock_timestamp(),'henvalt_tracking_token',repeat('d',48));
+ PERFORM henvalt.project_order_from_event(fixture.ingest('fixture-a.myshopify.com','token-change-a',old,'orders/updated'));
+ IF NOT EXISTS(SELECT 1 FROM henvalt.orders WHERE id=a AND tracking_token=repeat('a',48) AND metadata->>'identity_conflict'='true') THEN RAISE EXCEPTION 'original evidence was overwritten'; END IF;
+ org:=henvalt.project_order_from_event(fixture.ingest('fixture-a.myshopify.com','reused-token-after-update',fixture.order_payload('reused-after-update','a',500,repeat('a',48))));
+ IF henvalt.post_recovery_to_ledger(henvalt.evaluate_order_attribution(org)) IS NOT NULL THEN RAISE EXCEPTION 'token reuse after update entered ledger'; END IF;
+ old:=fixture.order_payload('conflicting-identity','a',500,repeat('a',48))||jsonb_build_object('customer',jsonb_build_object('id','unresolved-customer'));
+ org:=henvalt.project_order_from_event(fixture.ingest('fixture-a.myshopify.com','wrong-identity-a',old));
+ IF henvalt.post_recovery_to_ledger(henvalt.evaluate_order_attribution(org)) IS NOT NULL THEN RAISE EXCEPTION 'unresolved customer entered ledger'; END IF;
  org:=henvalt.project_order_from_event(fixture.ingest('fixture-a.myshopify.com','synthetic-order',fixture.order_payload('test-a','a',500,repeat('a',48),'paid',true)));
  IF henvalt.post_recovery_to_ledger(henvalt.evaluate_order_attribution(org)) IS NOT NULL THEN RAISE EXCEPTION 'synthetic order entered ledger'; END IF;
  old:=p||jsonb_build_object('updated_at',now()-interval '30 minutes','financial_status','pending','current_total_price',25);
