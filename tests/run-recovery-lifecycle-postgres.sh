@@ -16,3 +16,11 @@ cd "$root"
 psql_local -f tests/recovery-lifecycle-bootstrap.sql
 psql_local -f supabase/migrations/202612140002_recheck_recovery_sequence_eligibility.sql
 psql_local -f tests/recovery-lifecycle-acceptance.sql
+# Race two calls for the same opportunity in two independent connections.
+psql_local -c "DELETE FROM henvalt.recovery_sequences WHERE opportunity_id=fixture.id(51)"
+psql_local -qAt -c "SELECT henvalt.create_recovery_sequence(fixture.id(51))" > "$tmp/a" & a=$!
+psql_local -qAt -c "SELECT henvalt.create_recovery_sequence(fixture.id(51))" > "$tmp/b" & b=$!
+wait "$a"; wait "$b"
+cmp "$tmp/a" "$tmp/b"
+test "$(psql_local -qAt -c "SELECT count(*) FROM henvalt.recovery_sequences WHERE opportunity_id=fixture.id(51)")" = 1
+echo "PASS concurrent same-opportunity sequence creation"

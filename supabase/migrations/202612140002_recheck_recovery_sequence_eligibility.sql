@@ -133,8 +133,7 @@ BEGIN
 
   RETURN 'ELIGIBLE';
 END;
-$function$
-
+$function$;
 CREATE OR REPLACE FUNCTION henvalt.create_recovery_sequence(p_opportunity_id uuid)
 RETURNS uuid
 LANGUAGE plpgsql SECURITY DEFINER

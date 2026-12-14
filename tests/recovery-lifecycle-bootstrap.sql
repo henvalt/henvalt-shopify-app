@@ -211,8 +211,7 @@ BEGIN
     'evaluated_at',now()
   );
 END;
-$function$
-
+$function$;
 CREATE OR REPLACE FUNCTION henvalt.evaluate_opportunity_communication_eligibility(p_tenant_id uuid, p_opportunity_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -259,8 +258,7 @@ BEGIN
     'opportunity_id', p_opportunity_id
   );
 END;
-$function$
-
+$function$;
 CREATE OR REPLACE FUNCTION henvalt.provider_sending_is_enabled()
  RETURNS boolean
  LANGUAGE sql
@@ -273,8 +271,7 @@ AS $function$
       WHERE c.control_key = 'global'),
     false
   );
-$function$
-
+$function$;
 CREATE OR REPLACE FUNCTION henvalt.assert_provider_sending_enabled()
  RETURNS void
  LANGUAGE plpgsql
@@ -295,8 +292,7 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 END;
-$function$
-
+$function$;
 CREATE SCHEMA fixture;
 CREATE FUNCTION fixture.id(n int) RETURNS uuid LANGUAGE sql IMMUTABLE AS $$ SELECT ('00000000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid $$;
 INSERT INTO henvalt.provider_send_control VALUES('global',true);

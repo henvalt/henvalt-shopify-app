@@ -17,11 +17,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Locate PostgreSQL 17 (disposable socket-only clusters)
+      - name: Locate PostgreSQL (disposable socket-only clusters)
         run: |
           sudo apt-get update
-          sudo apt-get install -y postgresql-17
-          echo /usr/lib/postgresql/17/bin >> "$GITHUB_PATH"
+          sudo apt-get install -y postgresql
+          pg_config --bindir >> "$GITHUB_PATH"
       - name: Recovery eligibility and sequence acceptance
         run: bash tests/run-recovery-lifecycle-postgres.sh
       - name: Reporting migration replay (targeted fixture)
