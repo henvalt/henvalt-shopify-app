@@ -32,7 +32,12 @@ SQL
 psql_local -f "$tmp/first.sql" > "$tmp/first.out" & first_pid=$!
 for i in $(seq 1 200); do test -f "$tmp/ready" && break; sleep 0.1; done
 test -f "$tmp/ready"
-PGAPPNAME=henvalt_fixture_second psql_local -c "SET statement_timeout='30s'; SET ROLE service_role; SELECT event_id::text || '|' || is_duplicate::text FROM henvalt.upsert_canonical_event('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000021','checkouts/update','RECOVERABLE','shopify','delivery-a',NULL,NULL,NULL,NULL,'2026-12-01T00:00:00Z',NULL,NULL,'{"checkout":"fixture"}'::jsonb,'{}'::jsonb,'fixture-key',NULL);" > "$tmp/second.out" & second_pid=$!
+cat > "$tmp/second.sql" <<'SQL'
+SET statement_timeout='30s';
+SET ROLE service_role;
+SELECT event_id::text || '|' || is_duplicate::text FROM henvalt.upsert_canonical_event('00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000021','checkouts/update','RECOVERABLE','shopify','delivery-a',NULL,NULL,NULL,NULL,'2026-12-01T00:00:00Z',NULL,NULL,'{"checkout":"fixture"}'::jsonb,'{}'::jsonb,'fixture-key',NULL);
+SQL
+PGAPPNAME=henvalt_fixture_second psql_local -f "$tmp/second.sql" > "$tmp/second.out" & second_pid=$!
 blocked=false
 for i in $(seq 1 100); do
   if [[ "$(psql_local -c "SELECT count(*) FROM pg_stat_activity WHERE application_name='henvalt_fixture_second' AND wait_event_type='Lock'")" != "0" ]]; then blocked=true; break; fi

@@ -347,7 +347,7 @@ CREATE OR REPLACE FUNCTION henvalt.control_plane_revenue_series(p_shop_domain te
  LANGUAGE plpgsql
  STABLE
  SECURITY DEFINER
- SET search_path TO 'henvalt', 'public', 'pg_temp'
+ SET search_path TO pg_catalog, henvalt, pg_temp
 AS $function$
 DECLARE
   v_shop text := lower(trim(p_shop_domain));
@@ -369,8 +369,8 @@ BEGIN
 
   SELECT sc.tenant_id, sc.id
     INTO v_tenant_id, v_connection_id
-  FROM shopify_connections sc
-  JOIN tenants t ON t.id = sc.tenant_id
+  FROM henvalt.shopify_connections sc
+  JOIN henvalt.tenants t ON t.id = sc.tenant_id
   WHERE sc.shop_domain = v_shop
     AND sc.active = true
     AND t.status = 'ACTIVE'

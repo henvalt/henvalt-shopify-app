@@ -19,7 +19,7 @@ BEGIN
     jsonb_array_length(s->'ledger') IS DISTINCT FROM 1 OR
     (s#>>'{ledger,0,billing,0,henvalt_fee}')::numeric IS DISTINCT FROM 10::numeric OR
     jsonb_array_length(s#>'{ledger,0,billing}') IS DISTINCT FROM 1 OR
-    (s#>>'{byEvent,0,revenueRecovered}')::numeric IS DISTINCT FROM 90::numeric OR
+    (SELECT (x->>'revenueRecovered')::numeric FROM jsonb_array_elements(s->'byEvent') x WHERE x->>'eventType'='abandoned_checkout') IS DISTINCT FROM 90::numeric OR
     (r->>'current_revenue')::numeric IS DISTINCT FROM 90::numeric THEN
    RAISE EXCEPTION 'A reporting isolation or contract failed: % %',s,r;
  END IF;

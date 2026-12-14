@@ -118,7 +118,7 @@ if(CONFIG.noSend){
     if(status)status.textContent="Staging Shopify OAuth is not deployed";
   }
 }
-const BILLING_RECONCILIATION=CONFIG.billingReconciliation, API=CONFIG.api, SETUP=CONFIG.setup, SUPABASE_URL=CONFIG.supabaseUrl, SUPABASE_KEY=CONFIG.supabaseKey, PRIVACY_EXPORT=CONFIG.privacyExport, SHOPIFY_OAUTH=CONFIG.shopifyOAuth, $=id=>document.getElementById(id);let token=null,ownerSession=null,authRevision=0,panelEpoch=0,privacyRead=0,billingRead=0,billingDetailRead=0;const reportScope=createHenvaltReportScope();const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false,storage:sessionStorage}});
+const BILLING_RECONCILIATION=CONFIG.billingReconciliation, API=CONFIG.api, SETUP=CONFIG.setup, SUPABASE_URL=CONFIG.supabaseUrl, SUPABASE_KEY=CONFIG.supabaseKey, PRIVACY_EXPORT=CONFIG.privacyExport, SHOPIFY_OAUTH=CONFIG.shopifyOAuth, $=id=>document.getElementById(id);let token=null,ownerSession=null,authRevision=0,panelEpoch=0,privacyRead=0,billingRead=0,billingDetailRead=0,reportReady=false;const reportScope=createHenvaltReportScope();const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false,storage:sessionStorage}});
 const money=(v,c)=>{try{return new Intl.NumberFormat(undefined,{style:"currency",currency:c||"USD",maximumFractionDigits:2}).format(Number(v)||0)}catch{return(c||"USD")+" "+(Number(v)||0).toFixed(2)}};
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
@@ -134,7 +134,9 @@ function clearReporting(status,message){
   $("notice").classList.remove("hide");$("notice").textContent=message;
 }
 function clearAccountPanels(){
-  panelEpoch++;privacyRead++;billingRead++;billingDetailRead++;
+  reportReady=false;panelEpoch++;privacyRead++;billingRead++;billingDetailRead++;
+  $("ms-save").disabled=false;$("ms-token").value="";
+  if(!CONFIG.noSend)$("shopifyconnectstatus").textContent="Store connection not yet verified";
   $("privacyrequests").innerHTML='<tr><td colspan="6">No requests loaded.</td></tr>';
   $("privacyhint").textContent="Refresh after verifying the current store.";
   $("privacyrefresh").disabled=false;
@@ -147,7 +149,7 @@ function clearAccountPanels(){
   $("ms-result").textContent="";$("shopifyconnectresult").textContent="";
 }
 function panelStamp(){return {epoch:panelEpoch,token:reportScope.token,connection:reportScope.connectionId}}
-function panelCurrent(stamp){return stamp.epoch===panelEpoch&&stamp.token===reportScope.token&&stamp.connection===reportScope.connectionId&&!!stamp.token&&!!stamp.connection}
+function panelCurrent(stamp){return reportReady&&stamp.epoch===panelEpoch&&stamp.token===reportScope.token&&stamp.connection===reportScope.connectionId&&!!stamp.token&&!!stamp.connection}
 function renderLedger(rows){
   const displayMoney=(v,c)=>v!==null&&v!==undefined&&v!==""&&Number.isFinite(Number(v))?esc(money(v,c)):"—";
   $("ledgerentries").innerHTML=rows.length?rows.map(row=>{
@@ -180,10 +182,13 @@ async function load(){
     const data=await res.json();
     if(!reportScope.current(request))return;
     if(!res.ok)throw Error(data.error||"Dashboard unavailable");
+    const m=data.metrics,validNumber=v=>typeof v==="number"&&Number.isFinite(v);
+    if(!m||!validNumber(m.revenueRecovered)||![m.recoveredOrders,m.messagesSent,m.opportunities].every(v=>Number.isSafeInteger(v)&&v>=0)||typeof data.shopName!=="string"||!data.shopName||!/^\w{3}$/.test(data.currency||m.currency||""))throw Error("Incomplete verified metrics");
     if(data.linked!==true||!Array.isArray(data.ledger)||!Array.isArray(data.activity)||!Array.isArray(data.byEvent)||!Array.isArray(data.revenueSeries))throw Error("Verified report unavailable");
     const bound=reportScope.bindConnection(request,data.connectionId);
     if(!bound.accepted)throw Error("Connection identity unavailable");
-    render(data);
+    render(data);reportReady=true;
+    if(!CONFIG.noSend)$("shopifyconnectstatus").textContent="Store connection verified";
   }catch(e){
     if(!reportScope.current(request))return;
     reportScope.forgetConnection(request);
@@ -242,9 +247,13 @@ async function resolveBillingCase(e){
 async function init(){await ownerState()}
 async function ownerState(force=false){
   const revision=authRevision;
-  const {data}=await sb.auth.getSession();
-  if(revision!==authRevision)return;
-  await applyOwnerSession(data.session,force);
+  if(force){reportScope.begin();clearAccountPanels();clearReporting("Syncing","Checking current owner session…");}
+  try{
+    const {data,error}=await sb.auth.getSession();
+    if(revision!==authRevision)return;
+    if(error)throw error;
+    await applyOwnerSession(data.session,force);
+  }catch(e){if(revision!==authRevision)return;await applyOwnerSession(null);clearReporting("Session unavailable","Could not verify the current owner session. Sign in again.");}
 }
 async function applyOwnerSession(session,force=false){
   const changed=reportScope.setSession(session);
