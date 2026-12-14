@@ -2,7 +2,7 @@ name: HENVALT isolated verified order and billing
 on:
   pull_request:
     paths:
-      - 'supabase/migrations/20261214000[456]*.sql'
+      - 'supabase/migrations/20261214000[4567]*.sql'
       - 'tests/verified-order-*'
       - 'tests/performance-agreement-*'
       - 'tests/run-verified-order-postgres.sh'

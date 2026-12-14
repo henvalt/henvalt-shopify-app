@@ -12,7 +12,7 @@ let sends=0;
 async function fixture(n,store,amount,rate){
  const [r]=await writer`SELECT fixture.prepare_lifecycle(${n},${store},${amount}::numeric,${rate}::numeric) AS v`;return r.v;
 }
-async function delivery(s){
+async function delivery(s,{withdraw=false}={}){
  const marked=await writer.begin(async tx=>{
   await tx`SELECT set_config('request.jwt.claim.role','service_role',true)`;
   return (await tx`SELECT henvalt.mark_mailersend_provider_egress_started(${s.tenantId}::uuid,${s.deliveryRequestId}::uuid) AS v`)[0].v;
@@ -22,6 +22,18 @@ async function delivery(s){
  const input={tenantId:s.tenantId,deliveryRequestId:s.deliveryRequestId,recipient:s.email,sender:"recovery@example.invalid",fromName:"Fixture sender",replyTo:"recovery@example.invalid",subject:"Fixture recovery",html:rendered.html,text:rendered.plain,retryJobId:null,retryWorkerId:null,generationNumber:1,claimedToken:"synthetic-token-"+s.store+"-1234567890"};
  const before=sends;
  const send=async(secret,signal)=>{assert(secret===input.claimedToken&&signal,"credential or deadline mismatch");sends++;return {status:202}};
+ if(withdraw){
+  await writer.begin(async tx=>{
+   await tx`SELECT set_config('request.jwt.claim.sub',${s.actor},true)`;
+   await tx`SELECT henvalt.withdraw_performance_agreement(${s.connectionId}::uuid,${s.offerId}::uuid,'fixture-lifecycle-v1',repeat('d',64))`;
+  });
+  // Even if recovery is re-enabled by a separate settings operation, the
+  // final commercial gate still denies the previously reserved request.
+  await writer`UPDATE henvalt.tenants SET settings=jsonb_set(settings,'{henvalt_app,recoveryEnabled}','true') WHERE id=${s.tenantId}::uuid`;
+  assert(await egress(input,send)===null&&sends===before,"withdrawn agreement reached provider");
+  console.log("PASS withdrawn agreement blocks reserved delivery even after recovery settings re-enabled; zero provider calls");
+  return null;
+ }
  await writer`UPDATE henvalt.customers SET email_consent=false WHERE id=${s.customerId}::uuid`;
  assert(await egress(input,send)===null&&sends===before,"revoked consent reached provider");
  await writer`UPDATE henvalt.customers SET email_consent=true WHERE id=${s.customerId}::uuid`;
@@ -61,6 +73,8 @@ try{
   assert(r.v.connectionId===s.connectionId&&Number(r.v.metrics.revenueRecovered)===s.amount,"cross-store dashboard amount");
   assert(r.v.ledger.length===1,"unexpected ledger rows");
  }
+ const c=await fixture(4000,"lifecycle-withdrawn",50,10);
+ await delivery(c,{withdraw:true});
  assert(sends===2,"mock provider count mismatch");
  const [charges]=await writer`SELECT count(*)::int AS n FROM henvalt.billing_usage_charges`;
  assert(charges.n===0,"charge unexpectedly created");

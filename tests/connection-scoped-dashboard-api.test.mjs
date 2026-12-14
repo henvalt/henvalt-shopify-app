@@ -29,7 +29,7 @@ async function request(options = {}) {
       if (path === '/auth/v1/user') return Response.json({ id: 'fixture-user' }, { status: options.authStatus ?? 200 });
       if (path === '/rest/v1/tenant_memberships') return Response.json(membershipReads++ ? (options.finalMembership ?? membership) : (options.initialMembership ?? membership));
       if (path === '/rest/v1/shopify_connections') return Response.json(connectionReads++ ? (options.finalConnections ?? [conn]) : (options.initialConnections ?? [conn]));
-      if (path === '/rest/v1/rpc/merchant_performance_agreement' || path === '/rest/v1/rpc/accept_performance_agreement') {
+      if (path === '/rest/v1/rpc/merchant_performance_agreement' || path === '/rest/v1/rpc/accept_performance_agreement' || path === '/rest/v1/rpc/withdraw_performance_agreement') {
         assert.equal(init.headers.authorization, 'Bearer fixture-user');
         assert.equal(init.headers.apikey, 'fixture-anon');
         return Response.json(options.agreement ?? {connectionId:conn.id, accountStatus:'ACTIVE',canAccept:true,offer:null,accepted:null}, {status:options.agreementStatus??200});
@@ -108,3 +108,6 @@ for(const [label,options,status] of [
 ])test('agreement '+label+' fails closed',async()=>{
  const r=await request({query:agreementQuery,...options});assert.equal(r.status,status);assert.deepEqual(Object.keys(r.body),['error']);
 });
+
+test('withdrawal uses the authenticated actor and exact accepted version',async()=>{const r=await request({query:agreementQuery,method:'POST',body:{...acceptBody,action:'withdraw'}});assert.equal(r.status,200);assert.equal(rpcCalls(r)[0].path,'/rest/v1/rpc/withdraw_performance_agreement');assert.deepEqual(JSON.parse(rpcCalls(r)[0].init.body),{p_connection_id:A.id,p_agreement_id:acceptBody.agreementId,p_version:acceptBody.version,p_terms_sha256:acceptBody.termsSha256});});
+test('unknown agreement action is denied before RPC',async()=>{const r=await request({query:agreementQuery,method:'POST',body:{...acceptBody,action:'replace'}});assert.equal(r.status,400);assert.equal(rpcCalls(r).length,0);});

@@ -82,7 +82,8 @@ Deno.serve(async (req: Request) => {
           typeof body.termsSha256 !== "string" || !/^[a-f0-9]{64}$/.test(body.termsSha256)) {
           return reply(400, { error: "invalid_agreement_acceptance" });
         }
-        rpc = "accept_performance_agreement";
+        if (body.action !== undefined && body.action !== "accept" && body.action !== "withdraw") return reply(400, { error: "invalid_agreement_action" });
+        rpc = body.action === "withdraw" ? "withdraw_performance_agreement" : "accept_performance_agreement";
         Object.assign(args, { p_agreement_id: body.agreementId, p_version: body.version, p_terms_sha256: body.termsSha256 });
       }
       // Use the authenticated actor's JWT, not the service role, for commercial acceptance.

@@ -38,6 +38,8 @@ psql_local -f supabase/migrations/202611220015_billing_claim_subscription_lock.s
 psql_local -f supabase/migrations/202611220016_billing_deterministic_failure_reconciliation.sql
 psql_local -f supabase/migrations/202611250001_billing_egress_final_authorization.sql
 psql_local -f supabase/migrations/202612140005_explicit_performance_agreement_fee_reservation.sql
+psql_local -f supabase/migrations/202612140003_lock_mailersend_final_egress.sql
+psql_local -f supabase/migrations/202612140007_agreement_withdrawal_egress_interlock.sql
 psql_local -f tests/performance-agreement-acceptance.sql
 # One connection holds the first reservation open while the second attempts
 # the exact same ledger. NOWAIT rejection is retried after commit.
@@ -74,5 +76,4 @@ test -s "$tmp/delivery-functions.sql"
 psql_local -f "$tmp/recovery-functions.sql"
 psql_local -f "$tmp/delivery-functions.sql"
 psql_local -f supabase/migrations/202612140002_recheck_recovery_sequence_eligibility.sql
-psql_local -f supabase/migrations/202612140003_lock_mailersend_final_egress.sql
 env -i PATH="$PATH" HOME="$HOME" DENO_DIR="${DENO_DIR:-$HOME/.cache/deno}" HENVALT_FIXTURE_PORT="$port" deno run --allow-env --allow-net=127.0.0.1:"$port" tests/verified-order-lifecycle-integration.mjs

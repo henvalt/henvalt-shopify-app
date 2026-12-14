@@ -47,6 +47,9 @@ BEGIN
  PERFORM henvalt.accept_performance_agreement(fixture.id(11),a_offer,'fixture-v1',repeat('a',64));
  IF (SELECT count(*) FROM henvalt.audit_log WHERE event_name='PERFORMANCE_AGREEMENT_ACCEPTED' AND entity_id=a_offer)<>1 THEN RAISE EXCEPTION 'acceptance audit duplicate'; END IF;
  IF NOT EXISTS(SELECT 1 FROM henvalt.performance_agreements WHERE id=a_offer AND accepted_by=fixture.id(101) AND effective_at=accepted_at AND status='ACCEPTED' AND henvalt_percentage=10) THEN RAISE EXCEPTION 'acceptance evidence incorrect'; END IF;
+ BEGIN UPDATE henvalt.performance_agreements SET accepted_by=fixture.id(103) WHERE id=a_offer; RAISE EXCEPTION 'acceptance actor mutable'; EXCEPTION WHEN check_violation THEN NULL; END;
+ BEGIN UPDATE henvalt.performance_agreements SET henvalt_percentage=99 WHERE id=a_offer; RAISE EXCEPTION 'accepted percentage mutable'; EXCEPTION WHEN check_violation THEN NULL; END;
+ BEGIN DELETE FROM henvalt.performance_agreements WHERE id=a_offer; RAISE EXCEPTION 'acceptance history deleted'; EXCEPTION WHEN check_violation THEN NULL; END;
  IF henvalt.measure_billing_entry(old_l,NULL) IS NOT NULL THEN RAISE EXCEPTION 'retroactive fee'; END IF;
  l:=fixture.new_confirmed_recovery('a','new-fee-a',150);
  IF l IS NULL OR henvalt.measure_billing_entry(l,99) IS NOT NULL THEN RAISE EXCEPTION 'caller-controlled percentage'; END IF;
@@ -71,6 +74,18 @@ BEGIN
  m:=henvalt.measure_billing_entry(l,NULL);
  IF m IS NULL OR NOT EXISTS(SELECT 1 FROM henvalt.billing_measurements WHERE id=m AND performance_agreement_id=a_new AND henvalt_fee=15) THEN RAISE EXCEPTION 'new accepted rate not used'; END IF;
  pending:=fixture.new_confirmed_recovery('a','pending-before-disconnect',100);
+ PERFORM set_config('request.jwt.claim.sub',fixture.id(103)::text,true);
+ BEGIN PERFORM henvalt.withdraw_performance_agreement(fixture.id(11),a_new,'fixture-v2',repeat('c',64)); RAISE EXCEPTION 'non-owner withdrawal'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM set_config('request.jwt.claim.sub',fixture.id(101)::text,true);
+ BEGIN PERFORM henvalt.withdraw_performance_agreement(fixture.id(12),b_offer,'fixture-v1',repeat('b',64)); RAISE EXCEPTION 'cross-store withdrawal'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ PERFORM henvalt.withdraw_performance_agreement(fixture.id(11),a_new,'fixture-v2',repeat('c',64));
+ PERFORM henvalt.withdraw_performance_agreement(fixture.id(11),a_new,'fixture-v2',repeat('c',64));
+ IF NOT EXISTS(SELECT 1 FROM henvalt.performance_agreements WHERE id=a_new AND accepted_by=fixture.id(101) AND status='TERMINATED' AND termination_reason='merchant_withdrawal') THEN RAISE EXCEPTION 'withdrawal lost acceptance evidence'; END IF;
+ IF (SELECT count(*) FROM henvalt.audit_log WHERE entity_id=a_new AND event_name='PERFORMANCE_AGREEMENT_WITHDRAWN')<>1 THEN RAISE EXCEPTION 'withdrawal audit duplicate'; END IF;
+ IF henvalt.measure_billing_entry(pending,NULL) IS NOT NULL THEN RAISE EXCEPTION 'fee reserved after withdrawal'; END IF;
+ IF (SELECT settings#>>'{henvalt_app,recoveryEnabled}' FROM henvalt.tenants WHERE id=fixture.id(1)) IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'recovery not stopped'; END IF;
+ BEGIN PERFORM henvalt.accept_performance_agreement(fixture.id(11),a_new,'fixture-v2',repeat('c',64)); RAISE EXCEPTION 'withdrawn version resurrected'; EXCEPTION WHEN check_violation THEN NULL; END;
+ RAISE NOTICE 'PASS owner-only withdrawal, immutable historical acceptance, no new fees and recovery stopped';
  UPDATE henvalt.shopify_connections SET active=false WHERE id=fixture.id(11);
  IF NOT EXISTS(SELECT 1 FROM henvalt.performance_agreements WHERE id=a_new AND status='TERMINATED') THEN RAISE EXCEPTION 'disconnect did not terminate'; END IF;
  UPDATE henvalt.shopify_connections SET active=true WHERE id=fixture.id(11);
