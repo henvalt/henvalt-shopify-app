@@ -128,7 +128,7 @@ test("generated replay envelope Code node executes valid, processed and invalid 
   const row = {
     job_id:job,webhook_id:webhook,tenant_id:tenant,source_event_id:"delivery-123",
     topic:"checkouts/update",payload:{id:42,email:"buyer@example.test"},
-    metadata:{ingress_hmac_verified:true,shop_domain:"demo.myshopify.com",shopify_webhook_id:"delivery-123"},
+    metadata:{ingress_hmac_verified:true,shop_domain:"demo.myshopify.com",shopify_webhook_id:"delivery-123",shopify_connection_id:"66666666-6666-4666-8666-666666666666"},
     processing_status:"PROCESSING",webhook_processed:false,
     lease_expires_at:"2099-11-21T23:00:00.000Z",correlation_id:null
   };
@@ -141,6 +141,8 @@ test("generated replay envelope Code node executes valid, processed and invalid 
   assert.equal(valid.json.headers["x-shopify-webhook-id"],"delivery-123");
   assert.equal(valid.json.replay_context.tenant_id,tenant);
   assert.equal(valid.json.replay_context.lease_id,lease);
+  assert.equal(valid.json.replay_context.shopify_connection_id,row.metadata.shopify_connection_id);
+  assert.match(run({statusCode:200,body:{...row,metadata:{...row.metadata,shopify_connection_id:null}}}).json.__replay_reason,/CONNECTION_ID_INVALID/);
   const processed = run({statusCode:200,body:{...row,webhook_processed:true,processing_status:"PROCESSED"}});
   assert.equal(processed.json.mark_webhook_processed,true);
   assert.equal(processed.json.replay_context.webhook_id,webhook);
@@ -159,7 +161,7 @@ test("embedded replay envelope enforces the pure helper's missing edge-case guar
   const correlation = "55555555-5555-4555-8555-555555555555";
   const claim = {job_id:job,worker_id:"worker",lease_id:lease};
   const metadata = {
-    ingress_hmac_verified:true,shop_domain:" demo.myshopify.com ",
+    ingress_hmac_verified:true,shop_domain:" demo.myshopify.com ",shopify_connection_id:"66666666-6666-4666-8666-666666666666",
     shopify_webhook_id:"delivery-xyz",shopify_api_version:"2026-10",
     shopify_triggered_at:"2099-11-21T22:59:00.000Z"
   };

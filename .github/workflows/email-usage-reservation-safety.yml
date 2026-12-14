@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "supabase/migrations/202611230001_email_usage_reservations.sql"
+      - "supabase/migrations/202612140007_agreement_withdrawal_egress_interlock.sql"
       - "tests/email-usage-reservation-*"
       - "tests/email-usage-reservations.test.mjs"
       - ".github/workflows/email-usage-reservation-safety.yml"

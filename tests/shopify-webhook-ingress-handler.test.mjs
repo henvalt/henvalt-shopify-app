@@ -277,6 +277,7 @@ test("one signed Shopify delivery keeps the same identity from normalization thr
       ingress_hmac_verified: true,
       shop_domain: shop,
       shopify_webhook_id: deliveryId,
+      shopify_connection_id: "66666666-6666-4666-8666-666666666666",
     },
     lease_expires_at: new Date(Date.now() + 60_000).toISOString(),
     processing_status: "PROCESSING",
@@ -287,6 +288,8 @@ test("one signed Shopify delivery keeps the same identity from normalization thr
   assert.equal(replay.ok, true, replay.reason || "");
   assert.equal(replay.envelope.headers["x-shopify-webhook-id"], deliveryId);
   assert.equal(replay.envelope.body.event_id, deliveryId);
+  assert.equal(replay.envelope.replay_context.shopify_connection_id, loaded.metadata.shopify_connection_id);
+  assert.match(buildShopifyReplayEnvelope(claim,{...loaded,metadata:{...loaded.metadata,shopify_connection_id:null}}).reason,/CONNECTION_ID_INVALID/);
 
   const replayNormalized = normalizeShopify(
     replay.envelope,
@@ -333,6 +336,7 @@ test("the cross-component replay handoff rejects missing delivery identity, HMAC
       ingress_hmac_verified: false,
       shop_domain: "synthetic-shop.myshopify.com",
       shopify_webhook_id: "synthetic-delivery-001",
+      shopify_connection_id: "66666666-6666-4666-8666-666666666666",
     },
     lease_expires_at: new Date(Date.now() + 60_000).toISOString(),
     processing_status: "PROCESSING",

@@ -78,6 +78,58 @@ try {
     await reset(writer);
     console.log("PASS",label,"serialized with dispatch; committed revocation produced zero provider requests",JSON.stringify({contentionMs:Math.round(contentionMs),guardedAndDenialTotalMs:Math.round(performance.now()-started)}));
   }
+  // A writer which already holds a conflicting lock must fail authorization
+  // immediately, not dispatch while its change is still uncommitted.
+  assert(await mark(),"fixture fence");
+  let nowaitDenied=false;const nowaitBefore=sends;const nowaitStart=performance.now();
+  await writer.begin(async tx=>{
+    await tx`UPDATE henvalt.customers SET email_consent=false WHERE id=${id(21)}`;
+    try{await egress(input,send)}catch(e){nowaitDenied=e.code==="55P03"}
+    assert(nowaitDenied&&sends===nowaitBefore,"competing writer did not fail closed");
+    await tx`UPDATE henvalt.customers SET email_consent=true WHERE id=${id(21)}`;
+  });
+  console.log("PASS existing competing writer denied via NOWAIT; zero provider calls",Math.round(performance.now()-nowaitStart),"ms");
+
+  // Exercise generation 2 against the actual SQL lease/worker/lineage guard.
+  await writer`INSERT INTO henvalt.delivery_requests(id,tenant_id,shopify_connection_id,intervention_id,recovery_id,opportunity_id,message_reference,channel,delivery_mode,recipient_reference,status,provider,provider_claimed_at,generation_number)
+    SELECT ${id(90)}::uuid,tenant_id,shopify_connection_id,intervention_id,recovery_id,opportunity_id,message_reference,channel,delivery_mode,recipient_reference,'UNKNOWN',provider,clock_timestamp(),2 FROM henvalt.delivery_requests WHERE id=${id(83)}`;
+  await writer`INSERT INTO henvalt.email_usage_reservations VALUES(${id(1)},${id(90)},'RESERVED')`;
+  const retry={...input,deliveryRequestId:id(90),generationNumber:2,retryJobId:id(91),retryWorkerId:"fixture-retry"};
+  await writer.begin(async tx=>{
+    await tx`SELECT set_config('request.jwt.claim.role','service_role',true)`;
+    assert((await tx`SELECT henvalt.mark_mailersend_provider_egress_started(${id(1)}::uuid,${id(90)}::uuid) AS marked`)[0].marked,"retry fence missing");
+  });
+  const retryBefore=sends;
+  assert(await egress(input,send)===null&&sends===retryBefore,"old generation dispatched");
+  assert(await egress(retry,send)===null&&sends===retryBefore,"missing retry lease dispatched");
+  await writer`INSERT INTO henvalt.background_jobs(id,tenant_id,job_type,status,locked_by,locked_at,payload)
+    VALUES(${id(91)},${id(1)},'execute_delivery_retry_generation','CLAIMED','fixture-retry',clock_timestamp(),jsonb_build_object('tenant_id',${id(1)}::text,'intervention_id',${id(81)}::text,'delivery_request_id',${id(90)}::text,'generation_number','2'))`;
+  await writer`INSERT INTO henvalt.delivery_retry_jobs VALUES(${id(1)},${id(81)},${id(90)},${id(91)})`;
+  assert(await egress({...retry,retryWorkerId:"wrong-worker"},send)===null&&sends===retryBefore,"wrong retry worker dispatched");
+  await writer`UPDATE henvalt.background_jobs SET locked_at=clock_timestamp()-interval '900 seconds' WHERE id=${id(91)}`;
+  assert(await egress(retry,send)===null&&sends===retryBefore,"expired retry lease dispatched");
+  await writer`UPDATE henvalt.background_jobs SET locked_at=clock_timestamp() WHERE id=${id(91)}`;
+  assert((await egress(retry,send))?.status===202&&sends===retryBefore+1,"valid retry lease denied");
+  console.log("PASS generation 2: old generation, absent lease, wrong worker and expired lease denied; valid retry mocked once");
+  // Reset only synthetic generation rows for the independent timeout case.
+  await writer`DELETE FROM henvalt.delivery_retry_jobs WHERE job_id=${id(91)}`;
+  await writer`DELETE FROM henvalt.background_jobs WHERE id=${id(91)}`;
+  await writer`DELETE FROM henvalt.email_usage_reservations WHERE delivery_request_id=${id(90)}`;
+  await writer`DELETE FROM henvalt.delivery_requests WHERE id=${id(90)}`;
+
+  assert(await mark(),"fixture fence");
+  const timeoutStart=performance.now();let aborted=false;
+  try{await egress(input,async(_secret,signal)=>{
+    await new Promise((resolve,reject)=>{
+      const fallback=setTimeout(()=>reject(Error("provider deadline failed")),7000);
+      signal.addEventListener("abort",()=>{clearTimeout(fallback);aborted=true;reject(Error("mock provider deadline"))},{once:true});
+    });
+  })}catch(e){assert(e.message==="mock provider deadline","unexpected timeout error")}
+  const timeoutMs=Math.round(performance.now()-timeoutStart);
+  assert(aborted&&timeoutMs>=4800&&timeoutMs<7500,"actual provider timeout not bounded");
+  await writer`UPDATE henvalt.customers SET email_consent=true WHERE id=${id(21)}`;
+  assert((await writer`SELECT provider_egress_started_at IS NOT NULL AS fenced FROM henvalt.delivery_requests WHERE id=${id(83)}`)[0].fenced,"timeout rolled back durable generation fence");
+  console.log("PASS provider deadline aborted mock, transaction released, durable fence retained",timeoutMs,"ms");
   assert(await mark(),"fixture fence");
   const previous=sends;
   let ambiguous=false;

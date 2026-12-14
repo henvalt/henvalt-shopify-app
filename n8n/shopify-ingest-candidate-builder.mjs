@@ -30,8 +30,10 @@ function id() { return "00000000-0000-4000-8000-" + String(candidateNodeCounter+
 function fencedBody(source, nodeName) {
   const original = expressionBody(source);
   const forceConstantError = nodeName === "Mark Webhook Failed" || nodeName === "Defer Payment Reconciliation";
+  const scopedMetadata = ["Upsert Canonical Event","Upsert Customer","Upsert Checkout","Upsert Customer Consent"].includes(nodeName);
   return "={{ (() => { const p = (" + original + "); const r = $('Validate & Normalize').item.json.replay_context; if (!r) return p; return { ...p, p_job_id: r.job_id, p_worker_id: r.worker_id, p_lease_id: r.lease_id" +
     (forceConstantError ? ", p_error: 'SHOPIFY_REPLAY_PROCESSING_FAILED'" : "") +
+    (scopedMetadata ? ", p_metadata: { ...(p.p_metadata || {}), shopify_connection_id: r.shopify_connection_id, shop_domain: r.shop_domain }" : "") +
     " }; })() }}";
 }
 function addFencing(workflow, map) {
@@ -82,6 +84,11 @@ function preserveReplayContext(normalizer) {
   if (code.includes(eventIdLine)) code = code.replace(eventIdLine, "const eventId = source === 'shopify' ? (shopifyWebhookId || null) : (body.event_id || shopifyEventId || shopifyWebhookId || body.id || null);");
   if (!code.includes("const eventId = source === 'shopify' ? (shopifyWebhookId || null)")) throw new Error("Could not enforce Shopify delivery ID as event identity");
   if (!code.includes('const eventType = source === "shopify" ? shopifyTopic : (body.event_type || body.type || null);')) throw new Error("Could not enforce Shopify topic header as event identity");
+  // Shopify delivery identity comes from the signed receipt, not its body.
+  const legacyKey = 'const idempotencyKey = body.idempotency_key || [source, tenantReference, eventType, eventId].join(":");';
+  const trustedKey = 'const idempotencyKey = source === "shopify" ? ["shopify", String(shopDomain || "").trim().toLowerCase(), shopifyWebhookId].join(":") : (body.idempotency_key || [source, tenantReference, eventType, eventId].join(":"));';
+  if (code.includes(legacyKey)) code = code.replace(legacyKey, trustedKey);
+  if (code.includes("const idempotencyKey") && !code.includes(trustedKey)) throw new Error("Could not enforce authoritative Shopify receipt idempotency key");
   if (!code.includes("replay_context: replayContext")) throw new Error("Could not preserve replay context in normalizer");
   normalizer.parameters.jsCode = code;
   if (!code.includes("replay_context: replayContext")) throw new Error("Could not preserve replay context in normalizer");
@@ -218,11 +225,13 @@ if (typeof row?.topic !== "string" || !row.topic.trim()) errors.push("TOPIC_INVA
 if (row?.correlation_id != null && !uuid(row.correlation_id)) errors.push("CORRELATION_ID_INVALID");
 if (typeof row?.lease_expires_at !== "string" || !Number.isFinite(Date.parse(row.lease_expires_at)) || Date.parse(row.lease_expires_at) <= Date.now()) errors.push("LEASE_EXPIRED");
 const alreadyProcessed = row?.webhook_processed === true || String(row?.processing_status || "").toUpperCase() === "PROCESSED";
+if (!alreadyProcessed && !uuid(row?.metadata?.shopify_connection_id)) errors.push("CONNECTION_ID_INVALID");
 if (!alreadyProcessed && !["PROCESSING","FAILED"].includes(String(row?.processing_status || "").toUpperCase())) errors.push("WEBHOOK_STATE_NOT_REPLAYABLE");
 if (errors.length) return { json: { __replay_invalid: true, __replay_reason: errors.join(",") } };
 const replayContext = {
   job_id: claim.job_id, worker_id: claim.worker_id.trim(), lease_id: claim.lease_id,
   lease_expires_at: row.lease_expires_at, tenant_id: row.tenant_id,
+    shopify_connection_id: row.metadata.shopify_connection_id || null, shop_domain: shop,
   webhook_id: row.webhook_id, correlation_id: row.correlation_id || null,
   source_event_id: row.source_event_id, ingress_hmac_verified: true
 };
@@ -240,6 +249,7 @@ return { json: {
   replay_context: {
     job_id: claim.job_id, worker_id: claim.worker_id.trim(), lease_id: claim.lease_id,
     lease_expires_at: row.lease_expires_at, tenant_id: row.tenant_id,
+    shopify_connection_id: row.metadata.shopify_connection_id || null, shop_domain: shop,
     webhook_id: row.webhook_id, correlation_id: row.correlation_id || null,
     source_event_id: row.source_event_id, ingress_hmac_verified: true
   }
@@ -468,6 +478,14 @@ function buildCandidate(input, map, activeVersionId) {
   addReplayAndIngressNodes(workflow);
   addOrderEditRevenueReconciliation(workflow);
   const changed = addFencing(workflow,map);
+  // The legacy payment lookup was tenant-only. Only an authenticated replay
+  // with a captured connection may perform this read; no tenant-only fallback.
+  const payment = workflow.nodes.find(node => node.name === "Lookup Payment Order");
+  if (payment) {
+    const original = payment.parameters.url;
+    if (typeof original !== "string" || !original.includes("orders?tenant_id=eq.") || !original.includes("&shopify_order_id=eq.")) throw new Error("Payment lookup contract changed");
+    payment.parameters.url = "={{ (() => { const r = $('Validate & Normalize').item.json.replay_context; if (!r || !/^[0-9a-f-]{36}$/i.test(r.shopify_connection_id || '')) throw new Error('SHOPIFY_REPLAY_CONNECTION_REQUIRED'); const tenant = $('Bind Tenant Context').item.json.ingest.tenant_id; if (tenant !== r.tenant_id) throw new Error('SHOPIFY_REPLAY_TENANT_MISMATCH'); return (" + expressionBody(original) + ") + '&shopify_connection_id=eq.' + encodeURIComponent(r.shopify_connection_id); })() }}";
+  }
   // Credential references are deliberately removed from the candidate export.
   // Rebind the existing Supabase service-role credential in an isolated n8n draft.
   for (const node of workflow.nodes) { delete node.credentials; node.parameters = JSON.parse(JSON.stringify(node.parameters || {}).replace(/https:\/\/ocyplckdojdubyrsxcxa\.supabase\.co/gi, "https://supabase-staging.invalid")); if (node.name === "Event Webhook") { node.parameters.path = "henvalt/ingest-candidate-no-send"; delete node.webhookId; } }

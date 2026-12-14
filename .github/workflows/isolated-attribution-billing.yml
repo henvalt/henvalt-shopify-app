@@ -1,0 +1,46 @@
+name: HENVALT isolated verified order and billing
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/2026121400*.sql'
+      - 'tests/verified-order-*'
+      - 'n8n/shopify-ingest-*.mjs'
+      - 'tests/shopify-ingest-*.test.mjs'
+      - 'tests/shopify-replay-connection-scope-acceptance.sql'
+      - 'tests/shopify-replay-signed-canonical-acceptance.sql'
+      - 'tests/shopify-replay-legacy-write-scope-acceptance.sql'
+      - 'tests/shopify-replay-completion-evidence-acceptance.sql'
+      - 'tests/shopify-replay-completion-concurrency.sh'
+      - 'tests/performance-agreement-*'
+      - 'tests/run-verified-order-postgres.sh'
+      - 'tests/build-n8n-database-replay-fixtures.mjs'
+      - 'tests/run-n8n-database-replay.sh'
+      - 'tests/assert-n8n-runtime-result.mjs'
+      - '.github/workflows/isolated-attribution-billing.yml'
+permissions:
+  contents: read
+jobs:
+  isolated-attribution:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install disposable PostgreSQL runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql
+          pg_config --bindir >> "$GITHUB_PATH"
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Cache pinned local PostgreSQL test client
+        run: deno cache --node-modules-dir=auto tests/verified-order-lifecycle-integration.mjs
+      - name: Execute signed receipt, canonical, attribution, ledger, reporting and n8n database bridge
+        env:
+          HENVALT_TEST_N8N_DATABASE: '1'
+        run: bash tests/run-verified-order-postgres.sh
+      - name: Existing Shopify ingress application regressions
+        if: always()
+        run: node --test tests/shopify-webhook-ingress-edge-handler.test.mjs tests/shopify-webhook-ingress-handler.test.mjs tests/shopify-ingest-full-export-candidate.test.mjs tests/shopify-ingest-candidate-builder.test.mjs tests/shopify-ingest-replay-envelope.test.mjs

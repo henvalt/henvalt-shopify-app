@@ -42,7 +42,8 @@ test("merchant dashboard API supplies the series consumed by the chart", () => {
 });
 
 test("credentialed dashboard API requests reject unexpected redirects", () => {
-  assert.equal((merchantDashboard.match(/redirect: "error"/g) || []).length, 4);
+  assert.equal((merchantDashboard.match(/redirect: "error"/g) || []).length, 5);
+  assert.equal((merchantDashboard.match(/\bfetch\(/g) || []).length, 5);
 });
 
 test("dashboard chart scales around zero so negative refund days stay visible", () => {

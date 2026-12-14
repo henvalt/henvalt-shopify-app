@@ -18,7 +18,7 @@ END
 $bootstrap$;
 
 CREATE SCHEMA henvalt;
-CREATE TYPE henvalt.delivery_state AS ENUM ('PENDING', 'UNKNOWN', 'ACCEPTED', 'DELIVERED', 'FAILED');
+CREATE TYPE henvalt.delivery_state AS ENUM ('PENDING', 'UNKNOWN', 'ACCEPTED', 'DELIVERED', 'FAILED', 'REJECTED');
 CREATE TABLE henvalt.delivery_requests (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid,
