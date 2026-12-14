@@ -19,4 +19,4 @@ psql_local -f supabase/migrations/202612140002_recheck_recovery_sequence_eligibi
 psql_local -f tests/locked-mailersend-postgres-bootstrap.sql
 psql_local -f supabase/migrations/202612140003_lock_mailersend_final_egress.sql
 # Only the local fixture port is reachable by the script; no provider credentials.
-HENVALT_FIXTURE_PORT="$port" deno run --allow-env=HENVALT_FIXTURE_PORT --allow-net=127.0.0.1:"$port" tests/locked-mailersend-postgres-integration.mjs
+env -i PATH="$PATH" HOME="$HOME" DENO_DIR="${DENO_DIR:-$HOME/.cache/deno}" HENVALT_FIXTURE_PORT="$port" deno run --allow-env --allow-net=127.0.0.1:"$port" tests/locked-mailersend-postgres-integration.mjs
