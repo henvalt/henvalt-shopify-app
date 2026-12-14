@@ -50,26 +50,38 @@ Deno.serve(async (req: Request) => {
     const user = await authResponse.json();
     if (typeof user.id !== "string") return reply(401, { error: "invalid_session" });
 
-    const membership = await rest("tenant_memberships?select=tenant_id&user_id=eq." +
+    const readMembership = () => rest("tenant_memberships?select=tenant_id&user_id=eq." +
       encodeURIComponent(user.id) + "&limit=2");
+    const membership = await readMembership();
     if (!Array.isArray(membership) || membership.length !== 1 || !membership[0].tenant_id) {
       return reply(403, { error: "one_active_tenant_membership_required" });
     }
     const tenantId = membership[0].tenant_id;
-    const connections = await rest("shopify_connections?select=shop_domain,active,tenants!inner(status)&tenant_id=eq." +
+    const readConnections = () => rest("shopify_connections?select=id,shop_domain,active,tenants!inner(status)&tenant_id=eq." +
       encodeURIComponent(tenantId) + "&active=eq.true&tenants.status=eq.ACTIVE&limit=2");
+    const connections = await readConnections();
     if (!Array.isArray(connections) || connections.length !== 1 ||
-        typeof connections[0].shop_domain !== "string") {
+        typeof connections[0].id !== "string" || typeof connections[0].shop_domain !== "string") {
       return reply(409, { error: "active_shop_connection_required" });
     }
 
+    const connectionId = connections[0].id;
     const u = new URL(req.url);
-    const validDate = (v: string | null) =>
-      v && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) ? v : null;
+    const validDate = (v: string) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || v.startsWith("0000-")) return false;
+      const parsed = new Date(v + "T00:00:00.000Z");
+      return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === v;
+    };
+    const requestedFrom = u.searchParams.get("from");
+    const requestedTo = u.searchParams.get("to");
+    if ((requestedFrom !== null && !validDate(requestedFrom)) ||
+        (requestedTo !== null && !validDate(requestedTo))) {
+      return reply(400, { error: "invalid_date_range" });
+    }
     const today = new Date().toISOString().slice(0, 10);
-    const from = validDate(u.searchParams.get("from")) ??
+    const from = requestedFrom ??
       new Date(Date.now() - 29 * 86400000).toISOString().slice(0, 10);
-    const to = validDate(u.searchParams.get("to")) ?? today;
+    const to = requestedTo ?? today;
     if (to < from || Date.parse(to) - Date.parse(from) > 366 * 86400000) {
       return reply(400, { error: "invalid_date_range" });
     }
@@ -97,6 +109,8 @@ Deno.serve(async (req: Request) => {
     if (!summaryResponse.ok) throw new Error("SUMMARY_QUERY_FAILED");
     const summary = await summaryResponse.json();
     if (!summary || summary.linked !== true) return reply(409, { error: "shop_not_connected" });
+    if (summary.shopName !== connections[0].shop_domain || summary.connectionId !== connectionId ||
+        !Array.isArray(summary.ledger)) throw new Error("SUMMARY_CONNECTION_MISMATCH");
 
     const seriesResponse = await fetch(SUPABASE_URL + "/rest/v1/rpc/control_plane_revenue_series", {
       method: "POST",
@@ -118,26 +132,26 @@ Deno.serve(async (req: Request) => {
     if (!seriesResponse.ok) throw new Error("REVENUE_SERIES_QUERY_FAILED");
     const revenue = await seriesResponse.json();
 
-    // Preserve the deployed v4 response contract while returning the corrected
-    // confirmed-attribution summary and range-aware revenue series.
-    const toExclusive = new Date(Date.parse(to + "T00:00:00.000Z") + 86400000).toISOString();
-    const ledgerQuery = new URLSearchParams({
-      select: "id,order_id,amount,currency,created_at,attribution_confidence,billable,billing_status,order:orders!revenue_ledger_order_id_fkey(shopify_order_id,order_number,total_value),attribution:order_attributions!revenue_ledger_attribution_id_fkey(attribution_method,attribution_confidence),billing:billing_measurements!billing_measurements_ledger_entry_id_fkey(henvalt_percentage,henvalt_fee,status)",
-      tenant_id: "eq." + tenantId,
-      entry_type: "eq.RECOVERY",
-      attribution_confidence: "eq.CONFIRMED",
-      created_at: "gte." + from + "T00:00:00.000Z",
-      and: "(created_at.lt." + toExclusive + ")",
-      order: "created_at.desc",
-      limit: "50",
-    });
-    const ledger = await rest("revenue_ledger?" + ledgerQuery.toString());
-    if (!Array.isArray(ledger)) throw new Error("REVENUE_LEDGER_INVALID_RESPONSE");
+    if (revenue?.connectionId !== connectionId || !Array.isArray(revenue.series)) {
+      throw new Error("SERIES_CONNECTION_MISMATCH");
+    }
+    // Recheck the authorization boundary before releasing an in-flight result.
+    const currentMembership = await readMembership();
+    if (!Array.isArray(currentMembership) || currentMembership.length !== 1 ||
+        currentMembership[0].tenant_id !== tenantId) {
+      return reply(403, { error: "one_active_tenant_membership_required" });
+    }
+    const currentConnections = await readConnections();
+    if (!Array.isArray(currentConnections) || currentConnections.length !== 1 ||
+        currentConnections[0].id !== connectionId ||
+        currentConnections[0].shop_domain !== connections[0].shop_domain) {
+      return reply(409, { error: "active_shop_connection_required" });
+    }
 
     return reply(200, {
       ...summary,
-      ledger,
-      revenueSeries: Array.isArray(revenue?.series) ? revenue.series : [],
+      ledger: summary.ledger,
+      revenueSeries: revenue.series,
       revenueComparison: {
         currentRevenue: revenue?.current_revenue ?? summary.metrics?.revenueRecovered ?? 0,
         previousRevenue: revenue?.previous_revenue ?? 0,
