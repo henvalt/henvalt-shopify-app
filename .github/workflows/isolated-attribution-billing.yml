@@ -25,6 +25,8 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
+      - name: Cache pinned local PostgreSQL test client
+        run: deno cache --node-modules-dir=auto tests/verified-order-lifecycle-integration.mjs
       - name: Execute signed receipt, canonical, attribution, ledger and reporting fixture
         run: bash tests/run-verified-order-postgres.sh
       - name: Existing Shopify ingress application regressions
