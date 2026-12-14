@@ -29,3 +29,35 @@ psql_local -f supabase/migrations/202612140001_connection_scoped_dashboard_repor
 psql_local -f supabase/migrations/202612140004_verified_order_projection_attribution.sql
 psql_local -f tests/verified-order-attribution-acceptance.sql
 echo "PASS targeted verified-order attribution and ledger acceptance"
+psql_local -f tests/performance-agreement-bootstrap.sql
+psql_local -f supabase/migrations/202611220011_billing_refund_credit_offsets.sql
+psql_local -f supabase/migrations/202611220014_billing_result_lock_order_and_monotonicity.sql
+psql_local -f supabase/migrations/202611220015_billing_claim_subscription_lock.sql
+psql_local -f supabase/migrations/202611220016_billing_deterministic_failure_reconciliation.sql
+psql_local -f supabase/migrations/202611250001_billing_egress_final_authorization.sql
+psql_local -f supabase/migrations/202612140005_explicit_performance_agreement_fee_reservation.sql
+psql_local -f tests/performance-agreement-acceptance.sql
+# One connection holds the first reservation open while the second attempts
+# the exact same ledger. NOWAIT rejection is retried after commit.
+export HENVALT_TEST_DIR="$tmp"
+cat > "$tmp/first-fee.sql" <<'SQL'
+BEGIN;
+SELECT henvalt.measure_billing_entry(ledger_id,NULL) FROM fixture.pending_reservation;
+\! touch "$HENVALT_TEST_DIR/ready"
+\! for i in $(seq 1 200); do test -f "$HENVALT_TEST_DIR/release" && exit 0; sleep 0.1; done; exit 1
+COMMIT;
+SQL
+psql_local -qAt -f "$tmp/first-fee.sql" > "$tmp/first-fee.out" & first_pid=$!
+for i in $(seq 1 200); do test -f "$tmp/ready" && break; sleep 0.1; done
+test -f "$tmp/ready"
+if psql_local -qAt -c "SELECT henvalt.measure_billing_entry(ledger_id,NULL) FROM fixture.pending_reservation" > "$tmp/second-fee.out" 2> "$tmp/second-fee.err"; then
+  touch "$tmp/release"; wait "$first_pid"; echo "Unexpected concurrent fee authorization" >&2; exit 1
+fi
+grep -q 'could not obtain lock' "$tmp/second-fee.err"
+touch "$tmp/release"
+wait "$first_pid"
+psql_local -qAt -c "SELECT henvalt.measure_billing_entry(ledger_id,NULL) FROM fixture.pending_reservation" > "$tmp/retry-fee.out"
+cmp "$tmp/first-fee.out" "$tmp/retry-fee.out"
+test "$(psql_local -qAt -c "SELECT count(*) FROM henvalt.billing_measurements bm JOIN fixture.pending_reservation p ON p.ledger_id=bm.ledger_entry_id WHERE bm.henvalt_fee=p.expected_fee")" = 1
+test "$(psql_local -qAt -c "SELECT count(*) FROM henvalt.billing_usage_charges")" = 0
+echo "PASS concurrent fee reservation rejected contention, retry returned exact existing measurement; zero charges"

@@ -176,6 +176,27 @@ DROP TRIGGER IF EXISTS terminate_performance_agreements_on_disconnect ON henvalt
 CREATE TRIGGER terminate_performance_agreements_on_disconnect AFTER UPDATE OF active ON henvalt.shopify_connections
  FOR EACH ROW EXECUTE FUNCTION henvalt.terminate_performance_agreements_on_disconnect();
 
+-- Cancellation, subscription replacement or a rate/currency change invalidates
+-- earlier acceptance. Preserve history and require fresh explicit acceptance.
+CREATE OR REPLACE FUNCTION henvalt.terminate_performance_agreements_on_billing_change()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,henvalt,pg_temp AS $fn$
+BEGIN
+ IF (OLD.status='ACTIVE' AND NEW.status<>'ACTIVE') OR (OLD.cancelled_at IS NULL AND NEW.cancelled_at IS NOT NULL)
+    OR NEW.provider_subscription_id IS DISTINCT FROM OLD.provider_subscription_id
+    OR NEW.usage_line_item_id IS DISTINCT FROM OLD.usage_line_item_id
+    OR NEW.henvalt_percentage IS DISTINCT FROM OLD.henvalt_percentage OR NEW.currency IS DISTINCT FROM OLD.currency
+    OR NEW.test_mode IS DISTINCT FROM OLD.test_mode THEN
+  UPDATE henvalt.performance_agreements SET status='TERMINATED',terminated_at=clock_timestamp(),termination_reason='billing_account_changed'
+   WHERE tenant_id=OLD.tenant_id AND status IN ('OFFERED','ACCEPTED');
+ END IF;
+ RETURN NEW;
+END;
+$fn$;
+REVOKE ALL ON FUNCTION henvalt.terminate_performance_agreements_on_billing_change() FROM PUBLIC,anon,authenticated,service_role;
+DROP TRIGGER IF EXISTS terminate_performance_agreements_on_billing_change ON henvalt.billing_accounts;
+CREATE TRIGGER terminate_performance_agreements_on_billing_change AFTER UPDATE OF status,cancelled_at,provider_subscription_id,usage_line_item_id,henvalt_percentage,currency,test_mode
+ ON henvalt.billing_accounts FOR EACH ROW EXECUTE FUNCTION henvalt.terminate_performance_agreements_on_billing_change();
+
 -- One authoritative eligibility predicate shared by measurement and charge
 -- boundaries. Existing ledger billability remains an attribution fact, not an
 -- assertion of commercial assent. Old rows are deliberately not backfilled.
@@ -193,6 +214,22 @@ RETURNS uuid LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog,hen
  JOIN henvalt.webhook_events w ON w.id=ce.webhook_event_id AND w.tenant_id=ce.tenant_id AND w.shopify_connection_id=sc.id
  WHERE rl.id=p_ledger_entry_id AND rl.entry_type='RECOVERY' AND rl.billable IS TRUE AND rl.attribution_confidence='CONFIRMED'
   AND oa.attribution_confidence='CONFIRMED' AND oa.tracking_token_matched IS TRUE AND rl.amount=oa.attributed_value
+  AND EXISTS (
+   SELECT 1 FROM henvalt.tracking_tokens tt
+   JOIN henvalt.recovery_interventions ri ON ri.id=tt.intervention_id AND ri.tenant_id=tt.tenant_id
+   JOIN henvalt.opportunities op ON op.id=oa.opportunity_id AND op.tenant_id=oa.tenant_id
+   WHERE tt.tenant_id=rl.tenant_id AND tt.token=o.tracking_token AND ri.id=oa.matched_intervention_id
+     AND ri.shopify_connection_id=sc.id AND ri.opportunity_id=op.id AND op.shopify_connection_id=sc.id
+     AND ((o.checkout_id IS NOT NULL AND op.checkout_id=o.checkout_id) OR (o.customer_id IS NOT NULL AND op.customer_id=o.customer_id))
+     AND (o.customer_id IS NULL OR op.customer_id=o.customer_id)
+     AND tt.created_at<=o.ordered_at AND tt.expires_at>=o.ordered_at
+     AND (op.expires_at IS NULL OR op.expires_at>=o.ordered_at)
+     AND coalesce(ri.delivered_at,ri.sent_at)<=o.ordered_at
+     AND EXISTS(SELECT 1 FROM henvalt.audit_log al WHERE al.tenant_id=tt.tenant_id AND al.event_name='recovery_link_clicked'
+       AND al.entity_type='tracking_token' AND al.entity_id=tt.id AND al.created_at<=o.ordered_at AND al.created_at>=coalesce(ri.sent_at,ri.delivered_at))
+     AND EXISTS(SELECT 1 FROM henvalt.delivery_requests dr WHERE dr.tenant_id=rl.tenant_id AND dr.shopify_connection_id=sc.id
+       AND dr.intervention_id=ri.id AND dr.status IN ('ACCEPTED','DELIVERED') AND dr.created_at<=o.ordered_at)
+  )
   AND rl.shopify_connection_id=henvalt.reporting_ledger_connection(rl.tenant_id,rl.order_id,rl.opportunity_id,rl.recovery_id,rl.attribution_id)
   AND rl.amount>0 AND rl.amount<=o.total_value AND rl.amount::text NOT IN ('NaN','Infinity','-Infinity')
   AND o.financial_status='paid' AND o.cancelled_at IS NULL AND coalesce(o.metadata->>'synthetic_order','false')<>'true'
@@ -302,6 +339,7 @@ BEGIN
  IF TG_OP='UPDATE' THEN
   IF NEW.tenant_id IS DISTINCT FROM OLD.tenant_id OR NEW.ledger_entry_id IS DISTINCT FROM OLD.ledger_entry_id
    OR NEW.shopify_connection_id IS DISTINCT FROM OLD.shopify_connection_id OR NEW.performance_agreement_id IS DISTINCT FROM OLD.performance_agreement_id
+   OR NEW.billing_period_id IS DISTINCT FROM OLD.billing_period_id OR NEW.created_at IS DISTINCT FROM OLD.created_at
    OR NEW.recovered_revenue IS DISTINCT FROM OLD.recovered_revenue OR NEW.henvalt_percentage IS DISTINCT FROM OLD.henvalt_percentage
    OR NEW.henvalt_fee IS DISTINCT FROM OLD.henvalt_fee OR NEW.currency IS DISTINCT FROM OLD.currency THEN
     RAISE EXCEPTION 'PERFORMANCE_FEE_RESERVATION_IMMUTABLE' USING ERRCODE='23514';
@@ -337,7 +375,7 @@ END;
 $fn$;
 REVOKE ALL ON FUNCTION henvalt.validate_performance_fee_reservation() FROM PUBLIC,anon,authenticated,service_role;
 DROP TRIGGER IF EXISTS validate_performance_fee_reservation ON henvalt.billing_measurements;
-CREATE TRIGGER validate_performance_fee_reservation BEFORE INSERT OR UPDATE OF tenant_id,ledger_entry_id,shopify_connection_id,performance_agreement_id,recovered_revenue,henvalt_percentage,henvalt_fee,currency
+CREATE TRIGGER validate_performance_fee_reservation BEFORE INSERT OR UPDATE OF tenant_id,ledger_entry_id,shopify_connection_id,performance_agreement_id,billing_period_id,created_at,recovered_revenue,henvalt_percentage,henvalt_fee,currency
  ON henvalt.billing_measurements FOR EACH ROW EXECUTE FUNCTION henvalt.validate_performance_fee_reservation();
 REVOKE INSERT,UPDATE,DELETE,TRUNCATE ON henvalt.billing_measurements FROM PUBLIC,anon,authenticated;
 
