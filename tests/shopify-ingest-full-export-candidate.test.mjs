@@ -182,3 +182,25 @@ test("every Supabase endpoint in the generated INGEST candidate is non-routable 
   assert.equal(w.settings.availableInMCP,false);
   assert.ok(w.nodes.every(n=>!n.credentials && !n.webhookId));
 });
+
+test("actual generated payment lookup is scoped to trusted replay tenant AND connection", () => {
+  const w=buildCandidate(source,map,pinned).workflow;
+  const node=findNode(w,"Lookup Payment Order");
+  const tenant="44444444-4444-4444-8444-444444444444",connection="66666666-6666-4666-8666-666666666666";
+  const expression=node.parameters.url.slice(3,-2);
+  const run=(r,tenantOverride=tenant)=>new Function("$","return ("+expression+")")(name=>({item:{json:name==="Bind Tenant Context"?{ingest:{tenant_id:tenantOverride}}:{replay_context:r,ingest:{payload:{order_id:"order-1"}}}}}));
+  const valid=run({tenant_id:tenant,shopify_connection_id:connection});
+  assert.match(valid,new RegExp("tenant_id=eq."+tenant));
+  assert.match(valid,new RegExp("shopify_connection_id=eq."+connection));
+  assert.match(valid,/shopify_order_id=eq.order-1/);
+  assert.throws(()=>run(null),/SHOPIFY_REPLAY_CONNECTION_REQUIRED/);
+  assert.throws(()=>run({tenant_id:tenant,shopify_connection_id:"invalid"}),/SHOPIFY_REPLAY_CONNECTION_REQUIRED/);
+  assert.throws(()=>run({tenant_id:tenant,shopify_connection_id:connection},"another-tenant"),/SHOPIFY_REPLAY_TENANT_MISMATCH/);
+});
+test("actual generated ingest metadata arguments bind to the trusted receipt",()=>{
+  const w=buildCandidate(source,map,pinned).workflow;
+  for(const name of ["Upsert Canonical Event","Upsert Customer","Upsert Checkout","Upsert Customer Consent"]){
+    const expression=findNode(w,name).parameters.jsonBody;
+    assert.match(expression,/p_metadata: \{ \.\.\.\(p\.p_metadata \|\| \{\}\), shopify_connection_id: r\.shopify_connection_id, shop_domain: r\.shop_domain \}/);
+  }
+});

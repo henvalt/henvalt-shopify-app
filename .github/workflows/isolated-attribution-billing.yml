@@ -4,6 +4,8 @@ on:
     paths:
       - 'supabase/migrations/2026121400*.sql'
       - 'tests/verified-order-*'
+      - 'n8n/shopify-ingest-*.mjs'
+      - 'tests/shopify-ingest-*.test.mjs'
       - 'tests/shopify-replay-connection-scope-acceptance.sql'
       - 'tests/performance-agreement-*'
       - 'tests/run-verified-order-postgres.sh'
@@ -32,4 +34,4 @@ jobs:
         run: bash tests/run-verified-order-postgres.sh
       - name: Existing Shopify ingress application regressions
         if: always()
-        run: node --test tests/shopify-webhook-ingress-edge-handler.test.mjs tests/shopify-webhook-ingress-handler.test.mjs tests/shopify-ingest-full-export-candidate.test.mjs
+        run: node --test tests/shopify-webhook-ingress-edge-handler.test.mjs tests/shopify-webhook-ingress-handler.test.mjs tests/shopify-ingest-full-export-candidate.test.mjs tests/shopify-ingest-candidate-builder.test.mjs tests/shopify-ingest-replay-envelope.test.mjs

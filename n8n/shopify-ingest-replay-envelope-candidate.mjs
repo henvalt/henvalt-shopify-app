@@ -17,6 +17,7 @@ export function buildShopifyReplayEnvelope(claim, loaded, now = Date.now()) {
   if (!isUuid(c.lease_id)) errors.push("LEASE_ID_INVALID");
   if (!isUuid(r.webhook_id)) errors.push("WEBHOOK_ID_INVALID");
   if (!isUuid(r.tenant_id)) errors.push("TENANT_ID_INVALID");
+  if (!isUuid(r.metadata?.shopify_connection_id)) errors.push("CONNECTION_ID_INVALID");
   if (typeof r.source_event_id !== "string" || !r.source_event_id.trim()) errors.push("DELIVERY_ID_MISSING");
   if (typeof r.topic !== "string" || !r.topic.trim()) errors.push("TOPIC_MISSING");
   if (!r.payload || typeof r.payload !== "object" || Array.isArray(r.payload)) errors.push("PAYLOAD_NOT_OBJECT");
@@ -66,6 +67,8 @@ export function buildShopifyReplayEnvelope(claim, loaded, now = Date.now()) {
         lease_id: c.lease_id,
         lease_expires_at: r.lease_expires_at,
         tenant_id: r.tenant_id,
+        shopify_connection_id: r.metadata.shopify_connection_id,
+        shop_domain: shop,
         webhook_id: r.webhook_id,
         correlation_id: r.correlation_id || null,
         source_event_id: r.source_event_id,
