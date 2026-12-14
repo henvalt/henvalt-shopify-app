@@ -50,6 +50,7 @@ psql_local -f tests/shopify-replay-legacy-write-scope-acceptance.sql
 psql_local -f supabase/migrations/202611210008_shopify_replay_lease_fencing.sql
 psql_local -f supabase/migrations/202612140015_require_replay_completion_evidence.sql
 psql_local -f tests/shopify-replay-completion-evidence-acceptance.sql
+bash tests/shopify-replay-completion-concurrency.sh "$tmp/socket" "$port"
 if [[ "${HENVALT_TEST_N8N_DATABASE:-0}" == 1 ]]; then
   bash tests/run-n8n-database-replay.sh "$tmp/socket" "$port"
 fi

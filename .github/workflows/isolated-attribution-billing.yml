@@ -10,6 +10,7 @@ on:
       - 'tests/shopify-replay-signed-canonical-acceptance.sql'
       - 'tests/shopify-replay-legacy-write-scope-acceptance.sql'
       - 'tests/shopify-replay-completion-evidence-acceptance.sql'
+      - 'tests/shopify-replay-completion-concurrency.sh'
       - 'tests/performance-agreement-*'
       - 'tests/run-verified-order-postgres.sh'
       - 'tests/build-n8n-database-replay-fixtures.mjs'
