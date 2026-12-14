@@ -230,7 +230,7 @@ async function loadPerformanceAgreement(){
   if(CONFIG.noSend||!live())return;
   $("agreementstatus").textContent="Checking registered agreement…";$("agreementrefresh").disabled=true;
   try{
-    const res=await fetch(API+"?view=performance-agreement&connectionId="+encodeURIComponent(stamp.connection),{headers:{Authorization:"Bearer "+stamp.token},cache:"no-store"});
+    const res=await fetch(API+"?view=performance-agreement&connectionId="+encodeURIComponent(stamp.connection),{redirect:"error",headers:{Authorization:"Bearer "+stamp.token},cache:"no-store"});
     const result=await res.json();if(!live())return;
     if(!res.ok||result.connectionId!==stamp.connection)throw Error("Agreement unavailable");
     renderAgreement(result);
@@ -243,7 +243,7 @@ async function acceptPerformanceAgreement(event){
   const live=()=>panelCurrent(stamp)&&agreementRead===read;
   $("agreementaccept").disabled=true;$("agreementrefresh").disabled=true;
   try{
-    const res=await fetch(API+"?view=performance-agreement&connectionId="+encodeURIComponent(stamp.connection),{method:"POST",headers:{Authorization:"Bearer "+stamp.token,"Content-Type":"application/json"},body:JSON.stringify({agreementId:offer.agreementId,version:offer.version,termsSha256:offer.termsSha256,confirmed:true}),cache:"no-store"});
+    const res=await fetch(API+"?view=performance-agreement&connectionId="+encodeURIComponent(stamp.connection),{method:"POST",redirect:"error",headers:{Authorization:"Bearer "+stamp.token,"Content-Type":"application/json"},body:JSON.stringify({agreementId:offer.agreementId,version:offer.version,termsSha256:offer.termsSha256,confirmed:true}),cache:"no-store"});
     const result=await res.json();if(!live())return;
     if(!res.ok||result.connectionId!==stamp.connection||result.accepted?.id!==offer.agreementId)throw Error("Agreement changed");
     renderAgreement(result);
