@@ -4,6 +4,7 @@ on:
     paths:
       - 'supabase/migrations/2026121400*.sql'
       - 'tests/verified-order-*'
+      - 'tests/shopify-replay-connection-scope-acceptance.sql'
       - 'tests/performance-agreement-*'
       - 'tests/run-verified-order-postgres.sh'
       - '.github/workflows/isolated-attribution-billing.yml'

@@ -31,6 +31,18 @@ psql_local -f supabase/migrations/202612140004_verified_order_projection_attribu
 psql_local -f supabase/migrations/202612140006_confirmed_attribution_write_boundary.sql
 psql_local -f tests/verified-order-attribution-acceptance.sql
 echo "PASS targeted verified-order attribution and ledger acceptance"
+# Use the actual lease, tenant and projection wrapper definitions; no mocked guard.
+psql_local -c 'ALTER TABLE henvalt.background_jobs ADD COLUMN IF NOT EXISTS lease_id uuid, ADD COLUMN IF NOT EXISTS lease_expires_at timestamptz'
+psql_local -f supabase/migrations/202611210011_shopify_replay_write_lease_heartbeat.sql
+sed -n '1,/^-- Replace the explicit-tenant wrappers/{ /^-- Replace the explicit-tenant wrappers/d; p; }' supabase/migrations/202611220007_shopify_replay_tenant_binding.sql > "$tmp/replay-tenant.sql"
+sed -n '/^CREATE OR REPLACE FUNCTION henvalt.project_order_from_event_fenced(/,/^\$function\$;/p' supabase/migrations/202611220008_shopify_replay_object_tenant_binding.sql > "$tmp/replay-projection.sql"
+test -s "$tmp/replay-tenant.sql"
+test -s "$tmp/replay-projection.sql"
+psql_local -f "$tmp/replay-tenant.sql"
+psql_local -f supabase/migrations/202612140011_scope_shopify_replay_object_writes.sql
+psql_local -f "$tmp/replay-projection.sql"
+psql_local -f tests/shopify-replay-connection-scope-acceptance.sql
+
 psql_local -f tests/performance-agreement-bootstrap.sql
 psql_local -f supabase/migrations/202611220011_billing_refund_credit_offsets.sql
 psql_local -f supabase/migrations/202611220014_billing_result_lock_order_and_monotonicity.sql
