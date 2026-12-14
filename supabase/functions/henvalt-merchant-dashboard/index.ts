@@ -33,8 +33,10 @@ async function rest(path: string, method = "GET", body?: unknown) {
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
-  const agreementView = new URL(req.url).searchParams.get("view") === "performance-agreement";
-  if (req.method !== "GET" && !(req.method === "POST" && agreementView)) return reply(405, { error: "method_not_allowed" });
+  const view = new URL(req.url).searchParams.get("view");
+  const agreementView = view === "performance-agreement";
+  const recoveryView = view === "recovery-controls";
+  if (req.method !== "GET" && !(req.method === "POST" && (agreementView || recoveryView))) return reply(405, { error: "method_not_allowed" });
   try {
     if (!SUPABASE_URL || !SERVICE_ROLE_KEY || !ANON_KEY) {
       return reply(503, { error: "dashboard_not_configured" });
@@ -68,14 +70,19 @@ Deno.serve(async (req: Request) => {
 
     const connectionId = connections[0].id;
     const u = new URL(req.url);
-    if (agreementView) {
+    if (agreementView || recoveryView) {
       if (u.searchParams.get("connectionId") !== connectionId) return reply(409, { error: "active_shop_connection_required" });
       const args: Record<string, unknown> = { p_connection_id: connectionId };
-      let rpc = "merchant_performance_agreement";
+      let rpc = recoveryView ? "merchant_recovery_controls" : "merchant_performance_agreement";
       if (req.method === "POST") {
-        if (Deno.env.get("HENVALT_STAGE_NO_SEND") === "true") return reply(403, { error: "agreement_acceptance_disabled" });
+        if (Deno.env.get("HENVALT_STAGE_NO_SEND") === "true") return reply(403, { error: "merchant_mutation_disabled" });
         let body;
         try { body = await req.json(); } catch { return reply(400, { error: "invalid_agreement_acceptance" }); }
+        if (recoveryView) {
+          if (!body || body.confirmed !== true || typeof body.enabled !== "boolean") return reply(400, { error: "invalid_recovery_control" });
+          rpc = "set_merchant_recovery_enabled";
+          Object.assign(args, { p_enabled: body.enabled });
+        } else {
         if (!body || body.confirmed !== true || typeof body.agreementId !== "string" ||
           !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.agreementId) ||
           typeof body.version !== "string" || body.version.length < 1 || body.version.length > 100 ||
@@ -85,6 +92,7 @@ Deno.serve(async (req: Request) => {
         if (body.action !== undefined && body.action !== "accept" && body.action !== "withdraw") return reply(400, { error: "invalid_agreement_action" });
         rpc = body.action === "withdraw" ? "withdraw_performance_agreement" : "accept_performance_agreement";
         Object.assign(args, { p_agreement_id: body.agreementId, p_version: body.version, p_terms_sha256: body.termsSha256 });
+        }
       }
       // Use the authenticated actor's JWT, not the service role, for commercial acceptance.
       const response = await fetch(SUPABASE_URL + "/rest/v1/rpc/" + rpc, {

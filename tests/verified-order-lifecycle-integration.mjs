@@ -21,12 +21,18 @@ async function delivery(s,{withdraw=false}={}){
  const [rendered]=await writer`SELECT henvalt.render_sender_identity_footer(${s.tenantId}::uuid,body) AS html,henvalt.render_email_plain_text(henvalt.render_sender_identity_footer(${s.tenantId}::uuid,body)) AS plain FROM henvalt.messages WHERE id=${s.messageId}::uuid`;
  const input={tenantId:s.tenantId,deliveryRequestId:s.deliveryRequestId,recipient:s.email,sender:"recovery@example.invalid",fromName:"Fixture sender",replyTo:"recovery@example.invalid",subject:"Fixture recovery",html:rendered.html,text:rendered.plain,retryJobId:null,retryWorkerId:null,generationNumber:1,claimedToken:"synthetic-token-"+s.store+"-1234567890"};
  const before=sends;
+ const setRecovery=async(enabled,actor=s.actor)=>await writer.begin(async tx=>{
+   await tx`SELECT set_config('request.jwt.claim.sub',${actor},true)`;
+   return (await tx`SELECT henvalt.set_merchant_recovery_enabled(${s.connectionId}::uuid,${enabled}) AS state`)[0].state;
+ });
  const send=async(secret,signal)=>{assert(secret===input.claimedToken&&signal,"credential or deadline mismatch");sends++;return {status:202}};
  if(withdraw){
   await writer.begin(async tx=>{
    await tx`SELECT set_config('request.jwt.claim.sub',${s.actor},true)`;
    await tx`SELECT henvalt.withdraw_performance_agreement(${s.connectionId}::uuid,${s.offerId}::uuid,'fixture-lifecycle-v1',repeat('d',64))`;
   });
+  let resumeDenied=false;try{await setRecovery(true)}catch(e){resumeDenied=e.code==="23514"}
+  assert(resumeDenied,"withdrawn agreement allowed resume");
   // Even if recovery is re-enabled by a separate settings operation, the
   // final commercial gate still denies the previously reserved request.
   await writer`UPDATE henvalt.tenants SET settings=jsonb_set(settings,'{henvalt_app,recoveryEnabled}','true') WHERE id=${s.tenantId}::uuid`;
@@ -34,6 +40,12 @@ async function delivery(s,{withdraw=false}={}){
   console.log("PASS withdrawn agreement blocks reserved delivery even after recovery settings re-enabled; zero provider calls");
   return null;
  }
+ let foreignDenied=false;try{await setRecovery(false,"00000000-0000-4000-8000-000000000999")}catch(e){foreignDenied=e.code==="42501"}
+ assert(foreignDenied,"foreign actor changed recovery settings");
+ assert((await setRecovery(false)).recoveryEnabled===false,"merchant stop not persisted");
+ assert(await egress(input,send)===null&&sends===before,"merchant stop reached provider");
+ assert((await setRecovery(true)).recoveryEnabled===true,"valid explicit resume denied");
+ console.log("PASS scoped merchant emergency stop, zero calls, foreign actor denied, explicit eligible resume");
  await writer`UPDATE henvalt.customers SET email_consent=false WHERE id=${s.customerId}::uuid`;
  assert(await egress(input,send)===null&&sends===before,"revoked consent reached provider");
  await writer`UPDATE henvalt.customers SET email_consent=true WHERE id=${s.customerId}::uuid`;

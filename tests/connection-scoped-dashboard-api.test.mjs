@@ -17,7 +17,7 @@ async function request(options = {}) {
   const conn = options.conn ?? A;
   const calls = [];
   let membershipReads = 0, connectionReads = 0, handler;
-  const env = { SUPABASE_URL: 'https://db.invalid', SUPABASE_SERVICE_ROLE_KEY: 'fixture-service', SUPABASE_ANON_KEY: 'fixture-anon' };
+  const env = { SUPABASE_URL: 'https://db.invalid', SUPABASE_SERVICE_ROLE_KEY: 'fixture-service', SUPABASE_ANON_KEY: 'fixture-anon', HENVALT_STAGE_NO_SEND: options.noSend ? 'true' : '' };
   runInNewContext(code, {
     Deno: { env: { get: (key) => env[key] }, serve: (fn) => { handler = fn; } },
     Request, Response, URL, Date, encodeURIComponent,
@@ -33,6 +33,10 @@ async function request(options = {}) {
         assert.equal(init.headers.authorization, 'Bearer fixture-user');
         assert.equal(init.headers.apikey, 'fixture-anon');
         return Response.json(options.agreement ?? {connectionId:conn.id, accountStatus:'ACTIVE',canAccept:true,offer:null,accepted:null}, {status:options.agreementStatus??200});
+      }
+      if (path === '/rest/v1/rpc/merchant_recovery_controls' || path === '/rest/v1/rpc/set_merchant_recovery_enabled') {
+        assert.equal(init.headers.authorization,'Bearer fixture-user');assert.equal(init.headers.apikey,'fixture-anon');
+        return Response.json(options.recovery??{connectionId:conn.id,recoveryEnabled:false,canManage:true,canEnable:true,globalProviderEnabled:true,acceptedAgreementEligible:true,enabledFlowCount:1});
       }
       if (path === '/rest/v1/rpc/control_plane_dashboard_summary') return Response.json(options.summary ?? summaryFor(conn));
       if (path === '/rest/v1/rpc/control_plane_revenue_series') return Response.json(options.series ?? seriesFor(conn));
@@ -111,3 +115,8 @@ for(const [label,options,status] of [
 
 test('withdrawal uses the authenticated actor and exact accepted version',async()=>{const r=await request({query:agreementQuery,method:'POST',body:{...acceptBody,action:'withdraw'}});assert.equal(r.status,200);assert.equal(rpcCalls(r)[0].path,'/rest/v1/rpc/withdraw_performance_agreement');assert.deepEqual(JSON.parse(rpcCalls(r)[0].init.body),{p_connection_id:A.id,p_agreement_id:acceptBody.agreementId,p_version:acceptBody.version,p_terms_sha256:acceptBody.termsSha256});});
 test('unknown agreement action is denied before RPC',async()=>{const r=await request({query:agreementQuery,method:'POST',body:{...acceptBody,action:'replace'}});assert.equal(r.status,400);assert.equal(rpcCalls(r).length,0);});
+
+const recoveryQuery='?view=recovery-controls&connectionId='+A.id;
+test('emergency stop calls authenticated scoped settings RPC',async()=>{const r=await request({query:recoveryQuery,method:'POST',body:{enabled:false,confirmed:true}});assert.equal(r.status,200);assert.equal(rpcCalls(r)[0].path,'/rest/v1/rpc/set_merchant_recovery_enabled');assert.deepEqual(JSON.parse(rpcCalls(r)[0].init.body),{p_connection_id:A.id,p_enabled:false});});
+test('recovery read uses scoped JWT',async()=>{const r=await request({query:recoveryQuery});assert.equal(r.status,200);assert.equal(rpcCalls(r)[0].path,'/rest/v1/rpc/merchant_recovery_controls');});
+for(const [name,options,status] of [['unconfirmed',{method:'POST',body:{enabled:true,confirmed:false}},400],['no-send stage',{method:'POST',body:{enabled:true,confirmed:true},noSend:true},403],['foreign store',{query:'?view=recovery-controls&connectionId='+B.id},409],['stale response',{recovery:{connectionId:B.id}},409]])test('recovery '+name+' denies',async()=>{const r=await request({query:recoveryQuery,...options});assert.equal(r.status,status);assert.deepEqual(Object.keys(r.body),['error']);});

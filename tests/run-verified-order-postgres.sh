@@ -79,4 +79,5 @@ test -s "$tmp/delivery-functions.sql"
 psql_local -f "$tmp/recovery-functions.sql"
 psql_local -f "$tmp/delivery-functions.sql"
 psql_local -f supabase/migrations/202612140002_recheck_recovery_sequence_eligibility.sql
+psql_local -f supabase/migrations/202612140010_merchant_recovery_controls.sql
 env -i PATH="$PATH" HOME="$HOME" DENO_DIR="${DENO_DIR:-$HOME/.cache/deno}" HENVALT_FIXTURE_PORT="$port" deno run --allow-env --allow-net=127.0.0.1:"$port" tests/verified-order-lifecycle-integration.mjs
