@@ -31,7 +31,7 @@ $fn$;
 -- Use the actual tracked consent cascade, without substituting its body.
 \i supabase/migrations/20261104055859_consent_revocation_cascade.sql
 DO $$
-DECLARE r record; j uuid; lease uuid:=gen_random_uuid(); raw jsonb; sig text; c uuid; ck uuid; foreign_c uuid:=gen_random_uuid(); result jsonb;
+DECLARE r record; j uuid; lease uuid:=gen_random_uuid(); raw jsonb; sig text; c uuid; ck uuid; foreign_c uuid:=gen_random_uuid(); same_c uuid:=gen_random_uuid(); result jsonb;
 BEGIN
  UPDATE henvalt.shopify_connections SET active=true WHERE id=fixture.id(11);
  UPDATE henvalt.shopify_connections SET active=false WHERE id=fixture.id(13);
@@ -57,6 +57,15 @@ BEGIN
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  c:=henvalt.upsert_customer_fenced(j,'legacy-scope-worker',lease,fixture.id(1),'a-customer','a@example.invalid',NULL,NULL,NULL,NULL,NULL,NULL,jsonb_build_object('shopify_connection_id',fixture.id(13)));
  IF c IS DISTINCT FROM fixture.id(21) OR NOT EXISTS(SELECT 1 FROM henvalt.customers WHERE id=c AND metadata->>'shopify_connection_id'=fixture.id(11)::text) THEN RAISE EXCEPTION 'authorized customer failed'; END IF;
+ INSERT INTO henvalt.customers(id,tenant_id,shopify_connection_id,shopify_customer_id,email,email_consent) VALUES(same_c,fixture.id(1),fixture.id(11),'different-same-store','different@example.invalid',true);
+ BEGIN
+  PERFORM henvalt.upsert_customer_fenced(j,'legacy-scope-worker',lease,fixture.id(1),'a-customer','a@example.invalid',NULL,NULL,NULL,NULL,NULL,NULL,jsonb_build_object('resolved_customer_id',same_c));
+  RAISE EXCEPTION 'same-store resolved identity substitution accepted';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN
+  PERFORM henvalt.upsert_checkout_fenced(j,'legacy-scope-worker',lease,fixture.id(1),'scope-checkout',same_c,'scope-token','scope-token',NULL,42,'USD',NULL,'{}');
+  RAISE EXCEPTION 'same-store checkout customer substitution accepted';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  INSERT INTO henvalt.checkouts(tenant_id,shopify_connection_id,shopify_checkout_id,customer_id,created_at,updated_at) VALUES(fixture.id(1),fixture.id(13),'scope-checkout',foreign_c,now(),now());
  BEGIN
   PERFORM henvalt.upsert_checkout_fenced(j,'legacy-scope-worker',lease,fixture.id(1),'scope-checkout',c,'scope-token','scope-token',NULL,42,'USD',NULL,'{}');
@@ -87,6 +96,17 @@ BEGIN
  OR NOT EXISTS(SELECT 1 FROM henvalt.customers WHERE id=foreign_c AND email_consent)
  OR NOT EXISTS(SELECT 1 FROM henvalt.customers WHERE id=fixture.id(22) AND email_consent)
  THEN RAISE EXCEPTION 'consent cascade/isolation failed'; END IF;
- RAISE NOTICE 'PASS legacy fenced customer and checkout collision rejection, authoritative scope, signed consent state and topic enforcement, actual consent cascade, foreign customer preserved (legacy upsert adapters)';
+ -- A delayed, validly signed checkout may contain the earlier subscribed
+ -- snapshot. It must not re-grant consent after the explicit unsubscribe.
+ raw:='{"id":"late-checkout","token":"late-token","customer":{"id":"a-customer","email":"a@example.invalid","email_marketing_consent":{"state":"subscribed","consent_updated_at":"2026-11-01T00:00:00Z"}}}';
+ sig:=encode(extensions.hmac(convert_to(raw::text,'UTF8'),convert_to('fixture-only-signing-secret','UTF8'),'sha256'),'base64');
+ SELECT * INTO r FROM henvalt.receive_shopify_webhook_v1('fixture-a.myshopify.com','checkouts/update','legacy-scope-delayed-checkout',sig,encode(convert_to(raw::text,'UTF8'),'base64'),raw,'{}');
+ j:=r.replay_job_id;
+ UPDATE henvalt.background_jobs SET status='CLAIMED',locked_by='legacy-scope-worker',locked_at=clock_timestamp(),lease_id=lease,lease_expires_at=clock_timestamp()+interval '1 minute' WHERE id=j;
+ IF henvalt.upsert_customer_fenced(j,'legacy-scope-worker',lease,fixture.id(1),'a-customer','a@example.invalid',NULL,NULL,NULL,true,NULL,NULL,'{}') IS DISTINCT FROM c
+ OR NOT EXISTS(SELECT 1 FROM henvalt.customers WHERE id=c AND email_consent IS FALSE)
+ THEN RAISE EXCEPTION 'delayed checkout restored consent'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM henvalt.customers WHERE id=same_c AND email_consent IS TRUE) THEN RAISE EXCEPTION 'unrelated same-store consent mutated'; END IF;
+ RAISE NOTICE 'PASS legacy fenced customer and checkout collision rejection, same-store identity substitution, authoritative scope, signed consent state/topic, actual queued-delivery rejection and cascade, stale checkout cannot restore consent (legacy upsert adapters)';
 END $$;
 ROLLBACK;
