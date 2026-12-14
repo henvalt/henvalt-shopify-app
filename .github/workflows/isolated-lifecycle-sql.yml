@@ -41,3 +41,5 @@ jobs:
           deno-version: v2.x
       - name: Type-check direct database delivery function
         run: deno check --node-modules-dir=auto supabase/functions/henvalt-mailersend-delivery/index.ts
+      - name: Real SQL guard with mocked provider and competing revocations
+        run: bash tests/run-locked-mailersend-postgres.sh
