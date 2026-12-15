@@ -1,0 +1,19 @@
+name: HENVALT installable dashboard
+on:
+  pull_request:
+    paths: ['dashboard/**','tests/dashboard-pwa.test.mjs','.github/workflows/dashboard-pwa.yml']
+  push:
+    branches: ['feature/installable-merchant-dashboard-2026-12-15']
+permissions:
+  contents: read
+jobs:
+  pwa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify PWA cache isolation and existing dashboard boundaries
+        run: node --test tests/dashboard-pwa.test.mjs tests/dashboard-report-scope.test.mjs tests/dashboard-inline-integration.test.mjs tests/dashboard-preview-isolation.test.mjs tests/dashboard-environment-config.test.mjs

@@ -1,0 +1,9 @@
+/*
+  X-Robots-Tag: noindex, nofollow
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  X-Frame-Options: DENY
+  Cache-Control: no-store
+/sw.js
+  Service-Worker-Allowed: /
+  Cache-Control: no-store
