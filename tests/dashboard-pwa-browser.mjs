@@ -38,6 +38,10 @@ try{
   page.on('pageerror',error=>errors.push(String(error)));
   await page.goto(origin+'/?intent=login');
   await page.getByRole('button',{name:'Install HENVALT'}).waitFor();
+  await page.getByRole('heading',{name:'Account',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Sign in securely'}).waitFor();
+  await page.getByRole('button',{name:'Connect Shopify',exact:true}).first().click();
+  await page.getByRole('heading',{name:'Account',exact:true}).waitFor();
   await page.evaluate(async()=>{await navigator.serviceWorker.ready;if(!navigator.serviceWorker.controller)await new Promise(r=>navigator.serviceWorker.addEventListener('controllerchange',r,{once:true}));});
   await page.getByRole('button',{name:'Install HENVALT'}).click();
   await page.getByRole('status').filter({hasText:'Add to Home Screen'}).waitFor();
