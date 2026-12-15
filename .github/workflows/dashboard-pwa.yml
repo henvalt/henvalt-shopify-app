@@ -1,7 +1,7 @@
 name: HENVALT installable dashboard
 on:
   pull_request:
-    paths: ['dashboard/**','tests/dashboard-pwa.test.mjs','.github/workflows/dashboard-pwa.yml']
+    paths: ['dashboard/**','tests/dashboard-pwa.test.mjs','tests/dashboard-pwa-browser.mjs','.github/workflows/dashboard-pwa.yml']
   push:
     branches: ['feature/installable-merchant-dashboard-2026-12-15']
 permissions:
@@ -9,7 +9,7 @@ permissions:
 jobs:
   pwa:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -17,3 +17,16 @@ jobs:
           node-version: '22'
       - name: Verify PWA cache isolation and existing dashboard boundaries
         run: node --test tests/dashboard-pwa.test.mjs tests/dashboard-report-scope.test.mjs tests/dashboard-inline-integration.test.mjs tests/dashboard-preview-isolation.test.mjs tests/dashboard-environment-config.test.mjs
+      - name: Install isolated browser test runtime
+        run: |
+          npm install --no-save --package-lock=false playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Execute Chromium PWA acceptance
+        run: node tests/dashboard-pwa-browser.mjs
+      - name: Upload rendered dashboard acceptance screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: henvalt-pwa-browser-acceptance
+          path: test-artifacts/pwa/
+          if-no-files-found: ignore
