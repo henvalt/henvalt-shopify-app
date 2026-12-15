@@ -9,7 +9,9 @@ const output=resolve('test-artifacts/pwa');
 await mkdir(output,{recursive:true});
 const mime={'.html':'text/html','.js':'application/javascript','.png':'image/png','.webmanifest':'application/manifest+json','.txt':'text/plain'};
 const allow=new Set(['/index.html','/offline.html','/sw.js','/pwa.js','/report-scope.js','/manifest.webmanifest','/icons/app-180.png','/icons/app-192.png','/icons/app-512.png']);
+let dropNetwork=false;
 const server=createServer(async(req,res)=>{
+ if(dropNetwork){req.socket.destroy();return;}
  const u=new URL(req.url,'http://localhost');
  let file=u.pathname==='/'?'/index.html':u.pathname;
  res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
@@ -49,12 +51,17 @@ try{
   assert.equal(await page.evaluate(async()=>{const i=new Image();i.src='/icons/app-512.png';await i.decode();return i.naturalWidth;}),512);
   assert.deepEqual(errors,[]);
   await page.screenshot({path:output+'/workspace-'+viewport.width+'.png',fullPage:true});
+  // Chromium's emulated offline mode does not consistently affect service-worker
+  // initiated fetches. Drop the actual local transport as well, and use a fresh
+  // controlled navigation rather than a reload that may bypass the worker.
+  dropNetwork=true;
   await context.setOffline(true);
-  await page.reload({waitUntil:'domcontentloaded'});
+  await page.goto(origin+'/?intent=login&offline-test=1',{waitUntil:'domcontentloaded'});
   await page.getByRole('heading',{name:"You're offline."}).waitFor();
   assert.equal(await page.locator('#revenue').count(),0,'merchant reporting leaked into offline page');
   assert.equal(await page.locator('script').count(),0,'offline page loaded scripts');
   await page.screenshot({path:output+'/offline-'+viewport.width+'.png'});
+  dropNetwork=false;
   await context.setOffline(false);
   await page.getByRole('link',{name:'Reconnect to workspace'}).click();
   await page.getByRole('button',{name:'Install HENVALT'}).waitFor();
