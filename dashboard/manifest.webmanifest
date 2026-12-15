@@ -1,0 +1,26 @@
+{
+  "id": "/",
+  "name": "HENVALT — Merchant workspace",
+  "short_name": "HENVALT",
+  "description": "Secure Shopify revenue recovery workspace.",
+  "start_url": "/?intent=login",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#171d18",
+  "theme_color": "#171d18",
+  "lang": "en",
+  "icons": [
+    {
+      "src": "/icons/app-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/app-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
