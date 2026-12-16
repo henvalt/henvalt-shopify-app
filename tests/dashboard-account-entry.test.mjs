@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const html=readFileSync(new URL('../dashboard/index.html',import.meta.url),'utf8');
 const source=html.slice(html.indexOf('function trustedShopifyAuthorization('),html.indexOf('$("shopifyconnectform").onsubmit='));
-const validate=new Function('URL',source+'\nreturn trustedShopifyAuthorization;')(URL);
+const validate=new Function('URL',source+'
+return trustedShopifyAuthorization;')(URL);
 const auth='https://fixture.supabase.co/functions/v1/henvalt-shopify-oauth/auth';
 const shop='example-shop.myshopify.com';
 const valid=new URL('https://'+shop+'/admin/oauth/authorize');
@@ -25,4 +26,10 @@ test('existing account form and sign-out are outside delivery provider form',()=
  assert.match(html,/window\.location\.assign\(authorization\)/);assert.doesNotMatch(html,/window\.location\.assign\(result\.authorize_url\)/);
 });
 
-test('sign-in handles empty credentials and network/auth failures without leaving the button stuck',()=>{\n const handler=html.slice(html.indexOf('$("ownerloginbtn").onclick='),html.indexOf('$("ownerlogout").onclick='));\n assert.match(handler,/if\(!email\|\|!password\)/);\n assert.match(handler,/try\{/);assert.match(handler,/catch\{/);assert.match(handler,/finally\{/);\n assert.match(handler,/button.disabled=true/);assert.match(handler,/button.disabled=false/);\n assert.match(handler,/sb.auth.signInWithPassword\(\{email,password\}\)/);\n});\n
+test('sign-in handles empty credentials and network/auth failures without leaving the button stuck',()=>{
+ const handler=html.slice(html.indexOf('$("ownerloginbtn").onclick='),html.indexOf('$("ownerlogout").onclick='));
+ assert.match(handler,/if\(!email\|\|!password\)/);
+ assert.match(handler,/try\{/);assert.match(handler,/catch\{/);assert.match(handler,/finally\{/);
+ assert.match(handler,/button.disabled=true/);assert.match(handler,/button.disabled=false/);
+ assert.match(handler,/sb.auth.signInWithPassword\(\{email,password\}\)/);
+});
