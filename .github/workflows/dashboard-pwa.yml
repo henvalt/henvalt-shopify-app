@@ -3,7 +3,7 @@ on:
   pull_request:
     paths: ['dashboard/**','tests/dashboard-account-entry.test.mjs','tests/dashboard-pwa.test.mjs','tests/dashboard-pwa-browser.mjs','.github/workflows/dashboard-pwa.yml']
   push:
-    branches: ['feature/installable-merchant-dashboard-2026-12-15']
+    branches: ['feature/installable-merchant-dashboard-2026-12-15','feature/dashboard-auth-resilience-2026-12-16']
 permissions:
   contents: read
 jobs:
