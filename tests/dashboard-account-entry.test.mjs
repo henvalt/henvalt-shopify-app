@@ -24,3 +24,5 @@ test('existing account form and sign-out are outside delivery provider form',()=
  assert.ok(!html.slice(html.indexOf('id="mailerform"'),html.indexOf('</form>',html.indexOf('id="mailerform"'))).includes('ownerlogout'));
  assert.match(html,/window\.location\.assign\(authorization\)/);assert.doesNotMatch(html,/window\.location\.assign\(result\.authorize_url\)/);
 });
+
+test('sign-in handles empty credentials and network/auth failures without leaving the button stuck',()=>{\n const handler=html.slice(html.indexOf('$("ownerloginbtn").onclick='),html.indexOf('$("ownerlogout").onclick='));\n assert.match(handler,/if\(!email\|\|!password\)/);\n assert.match(handler,/try\{/);assert.match(handler,/catch\{/);assert.match(handler,/finally\{/);\n assert.match(handler,/button.disabled=true/);assert.match(handler,/button.disabled=false/);\n assert.match(handler,/sb.auth.signInWithPassword\(\{email,password\}\)/);\n});\n
