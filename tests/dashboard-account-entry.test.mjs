@@ -3,8 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const html=readFileSync(new URL('../dashboard/index.html',import.meta.url),'utf8');
 const source=html.slice(html.indexOf('function trustedShopifyAuthorization('),html.indexOf('$("shopifyconnectform").onsubmit='));
-const validate=new Function('URL',source+'
-return trustedShopifyAuthorization;')(URL);
+const validate=new Function('URL',source+'\nreturn trustedShopifyAuthorization;')(URL);
 const auth='https://fixture.supabase.co/functions/v1/henvalt-shopify-oauth/auth';
 const shop='example-shop.myshopify.com';
 const valid=new URL('https://'+shop+'/admin/oauth/authorize');
