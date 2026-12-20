@@ -6,6 +6,7 @@ const moduleUrl = "data:text/javascript;base64," + Buffer.from(source).toString(
 const { resolveDashboardConfig, onRequest } = await import(moduleUrl);
 
 const stageHost = "work-48h-system-readiness-20.henvalt-dashboard-preview.pages.dev";
+const projectPreviewHost = "feature-dashboard-auth-resil.henvalt-dashboard.pages.dev";
 const stageEnv = {
   HENVALT_STAGE_NO_SEND: "true",
   HENVALT_STAGE_SUPABASE_PROJECT_REF: "abcdefghijklmnopqrst",
@@ -20,12 +21,30 @@ test("production dashboard host retains its existing production configuration", 
   assert.equal(config.supabaseUrl, "https://ocyplckdojdubyrsxcxa.supabase.co");
 });
 
-test("Pages preview is disabled unless explicit no-send staging environment variables exist", () => {
+test("legacy dedicated Pages preview is disabled unless explicit no-send staging environment variables exist", () => {
   assert.equal(resolveDashboardConfig(stageHost, {}), null);
   assert.equal(resolveDashboardConfig(stageHost, { ...stageEnv, HENVALT_STAGE_NO_SEND: "false" }), null);
 });
 
-test("Pages preview receives only the isolated staging Supabase project and endpoints", () => {
+test("the actual project preview alias is disabled unless explicit no-send staging environment variables exist", () => {
+  assert.equal(resolveDashboardConfig(projectPreviewHost, {}), null);
+  assert.equal(resolveDashboardConfig(projectPreviewHost, { ...stageEnv, HENVALT_STAGE_NO_SEND: "false" }), null);
+});
+
+test("the actual project preview alias receives only the isolated staging Supabase project and endpoints", () => {
+  const config = resolveDashboardConfig(projectPreviewHost, stageEnv);
+  assert.equal(config.environment, "staging");
+  assert.equal(config.noSend, true);
+  assert.equal(config.supabaseUrl, stageEnv.HENVALT_STAGE_SUPABASE_URL);
+  assert.equal(config.setup, null);
+  assert.match(config.api, /^https:\/\/abcdefghijklmnopqrst\.supabase\.co\/functions\/v1\//);
+  assert.equal(config.shopifyOAuth, null);
+  assert.equal(config.billingReconciliation, null);
+  assert.equal(config.privacyExport, null);
+  assert.doesNotMatch(JSON.stringify(config), /ocyplckdojdubyrsxcxa/);
+});
+
+test("legacy Pages preview receives only the isolated staging Supabase project and endpoints", () => {
   const config = resolveDashboardConfig(stageHost, stageEnv);
   assert.equal(config.environment, "staging");
   assert.equal(config.noSend, true);
@@ -39,19 +58,21 @@ test("Pages preview receives only the isolated staging Supabase project and endp
 });
 
 test("Pages preview refuses production project identity, mismatched URL and non-publishable key", () => {
-  assert.equal(resolveDashboardConfig(stageHost, {
-    ...stageEnv,
-    HENVALT_STAGE_SUPABASE_PROJECT_REF: "ocyplckdojdubyrsxcxa",
-    HENVALT_STAGE_SUPABASE_URL: "https://ocyplckdojdubyrsxcxa.supabase.co",
-  }), null);
-  assert.equal(resolveDashboardConfig(stageHost, {
-    ...stageEnv,
-    HENVALT_STAGE_SUPABASE_URL: "https://another-project.supabase.co",
-  }), null);
-  assert.equal(resolveDashboardConfig(stageHost, {
-    ...stageEnv,
-    HENVALT_STAGE_SUPABASE_PUBLISHABLE_KEY: "service_role_secret",
-  }), null);
+  for (const host of [stageHost, projectPreviewHost]) {
+    assert.equal(resolveDashboardConfig(host, {
+      ...stageEnv,
+      HENVALT_STAGE_SUPABASE_PROJECT_REF: "ocyplckdojdubyrsxcxa",
+      HENVALT_STAGE_SUPABASE_URL: "https://ocyplckdojdubyrsxcxa.supabase.co",
+    }), null);
+    assert.equal(resolveDashboardConfig(host, {
+      ...stageEnv,
+      HENVALT_STAGE_SUPABASE_URL: "https://another-project.supabase.co",
+    }), null);
+    assert.equal(resolveDashboardConfig(host, {
+      ...stageEnv,
+      HENVALT_STAGE_SUPABASE_PUBLISHABLE_KEY: "service_role_secret",
+    }), null);
+  }
 });
 
 test("unknown hostnames never receive production or staging backend configuration", () => {
@@ -59,13 +80,15 @@ test("unknown hostnames never receive production or staging backend configuratio
 });
 
 test("Pages config endpoint returns no-store JS and fails closed when staging env is absent", async () => {
-  const response = await onRequest({
-    request: new Request("https://" + stageHost + "/config"),
-    env: {},
-  });
-  assert.equal(response.status, 503);
-  assert.match(response.headers.get("content-type"), /application\/javascript/);
-  assert.match(await response.text(), /window\.HENVALT_CONFIG = null/);
+  for (const host of [stageHost, projectPreviewHost]) {
+    const response = await onRequest({
+      request: new Request("https://" + host + "/config"),
+      env: {},
+    });
+    assert.equal(response.status, 503);
+    assert.match(response.headers.get("content-type"), /application\/javascript/);
+    assert.match(await response.text(), /window\.HENVALT_CONFIG = null/);
+  }
 });
 
 test("dashboard HTML consumes environment-scoped config and blocks no-send provider actions", () => {
