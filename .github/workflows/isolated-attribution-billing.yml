@@ -5,6 +5,7 @@ on:
       - 'supabase/migrations/2026121400*.sql'
       - 'supabase/migrations/202612200001_restore_live_legacy_rpc_source.sql'
       - 'tests/legacy-rpc-source.test.mjs'
+      - 'tests/legacy-rpc-source-acceptance.sql'
       - 'tests/verified-order-*'
       - 'n8n/shopify-ingest-*.mjs'
       - 'tests/shopify-ingest-*.test.mjs'
