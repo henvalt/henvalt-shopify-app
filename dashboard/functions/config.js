@@ -12,11 +12,22 @@ const PRODUCTION_CONFIG = {
   shopifyOAuth: "https://ocyplckdojdubyrsxcxa.supabase.co/functions/v1/henvalt-shopify-oauth/auth",
 };
 
-const STAGING_HOST_SUFFIX = ".henvalt-dashboard-preview.pages.dev";
+const LEGACY_STAGING_HOST = "henvalt-dashboard-preview.pages.dev";
+const LEGACY_STAGING_HOST_SUFFIX = ".henvalt-dashboard-preview.pages.dev";
+const PROJECT_PREVIEW_HOST_SUFFIX = ".henvalt-dashboard.pages.dev";
+
+function isStagingPreviewHostname(hostname) {
+  return hostname === LEGACY_STAGING_HOST ||
+    hostname.endsWith(LEGACY_STAGING_HOST_SUFFIX) ||
+    hostname.endsWith(PROJECT_PREVIEW_HOST_SUFFIX);
+}
 
 export function resolveDashboardConfig(hostname, env = {}) {
   if (hostname === "henvalt-dashboard.pages.dev") return PRODUCTION_CONFIG;
-  if (hostname !== "henvalt-dashboard-preview.pages.dev" && !hostname.endsWith(STAGING_HOST_SUFFIX)) return null;
+  // Cloudflare Pages preview deployments for this project use
+  // <branch-alias>.henvalt-dashboard.pages.dev. Keep accepting the older
+  // dedicated preview hostname, but never grant a preview production config.
+  if (!isStagingPreviewHostname(hostname)) return null;
 
   const projectRef = env.HENVALT_STAGE_SUPABASE_PROJECT_REF || "";
   const supabaseUrl = env.HENVALT_STAGE_SUPABASE_URL || "";
