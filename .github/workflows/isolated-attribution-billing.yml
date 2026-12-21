@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - 'supabase/migrations/2026121400*.sql'
+      - 'supabase/migrations/202612200001_restore_live_legacy_rpc_source.sql'
+      - 'tests/legacy-rpc-source.test.mjs'
+      - 'tests/legacy-rpc-source-acceptance.sql'
       - 'tests/verified-order-*'
       - 'n8n/shopify-ingest-*.mjs'
       - 'tests/shopify-ingest-*.test.mjs'
@@ -41,6 +44,9 @@ jobs:
         env:
           HENVALT_TEST_N8N_DATABASE: '1'
         run: bash tests/run-verified-order-postgres.sh
+      - name: Verify restored production/staging RPC source parity
+        if: always()
+        run: node --test tests/legacy-rpc-source.test.mjs
       - name: Existing Shopify ingress application regressions
         if: always()
         run: node --test tests/shopify-webhook-ingress-edge-handler.test.mjs tests/shopify-webhook-ingress-handler.test.mjs tests/shopify-ingest-full-export-candidate.test.mjs tests/shopify-ingest-candidate-builder.test.mjs tests/shopify-ingest-replay-envelope.test.mjs

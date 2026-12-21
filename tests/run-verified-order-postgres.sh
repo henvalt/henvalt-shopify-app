@@ -105,3 +105,9 @@ psql_local -f "$tmp/delivery-functions.sql"
 psql_local -f supabase/migrations/202612140002_recheck_recovery_sequence_eligibility.sql
 psql_local -f supabase/migrations/202612140010_merchant_recovery_controls.sql
 env -i PATH="$PATH" HOME="$HOME" DENO_DIR="${DENO_DIR:-$HOME/.cache/deno}" HENVALT_FIXTURE_PORT="$port" deno run --allow-env --allow-net=127.0.0.1:"$port" tests/verified-order-lifecycle-integration.mjs
+
+# Restore the six exact live legacy RPCs only after adapter-based boundary tests;
+# then verify their catalog hashes and execution ACLs in this disposable database.
+psql_local -f supabase/migrations/202612200001_restore_live_legacy_rpc_source.sql
+psql_local -f tests/legacy-rpc-source-acceptance.sql
+echo "PASS restored live legacy RPC source and ACL acceptance"
