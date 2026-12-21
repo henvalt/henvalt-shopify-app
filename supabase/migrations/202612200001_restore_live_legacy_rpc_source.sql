@@ -101,7 +101,7 @@ AS $function$
 
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         RETURN v_customer_id;
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         END;
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        $function$
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        $function$;
 
 CREATE OR REPLACE FUNCTION henvalt.upsert_checkout(p_tenant_id uuid, p_shopify_checkout_id text, p_customer_id uuid, p_checkout_token text, p_session_reference text, p_email text, p_total_value numeric, p_currency character, p_status text, p_metadata jsonb DEFAULT '{}'::jsonb)
  RETURNS uuid
@@ -179,7 +179,7 @@ AS $function$
 
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   RETURN v_checkout_id;
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   END;
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  $function$
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  $function$;
 
 CREATE OR REPLACE FUNCTION henvalt.create_opportunity_idempotent(p_tenant_id uuid, p_source_event_id uuid, p_customer_id uuid, p_checkout_id uuid, p_opportunity_type henvalt.opportunity_type, p_value_at_risk numeric, p_currency character, p_confidence_score numeric, p_idempotency_key text, p_expires_at timestamp with time zone DEFAULT NULL::timestamp with time zone, p_correlation_id uuid DEFAULT NULL::uuid)
  RETURNS TABLE(opportunity_id uuid, is_duplicate boolean)
@@ -281,7 +281,7 @@ BEGIN
   ) RETURNING id INTO opportunity_id;
   is_duplicate:=false; RETURN NEXT;
 END;
-$function$
+$function$;
 
 CREATE OR REPLACE FUNCTION henvalt.get_recovery_flow_delay(p_tenant_id uuid, p_opportunity_type text)
  RETURNS integer
@@ -335,7 +335,7 @@ begin
 
   return v_delay;
 end;
-$function$
+$function$;
 
 CREATE OR REPLACE FUNCTION henvalt.defer_payment_webhook_reconciliation(p_webhook_id uuid, p_error text DEFAULT 'payment_order_not_projected_or_not_linkable'::text)
  RETURNS boolean
@@ -379,7 +379,7 @@ BEGIN
 
   RETURN true;
 END;
-$function$
+$function$;
 
 CREATE OR REPLACE FUNCTION henvalt.create_intervention(p_recovery_id uuid, p_channel henvalt.channel_type, p_step_number integer, p_scheduled_at timestamp with time zone, p_template_reference text, p_recipient_reference text, p_idempotency_key text, p_correlation_id uuid DEFAULT NULL::uuid)
  RETURNS uuid
@@ -535,7 +535,7 @@ BEGIN
 
   RETURN v_intervention_id;
 END;
-$function$
+$function$;
 
 CREATE OR REPLACE FUNCTION henvalt.enqueue_execute_intervention(p_intervention_id uuid)
  RETURNS uuid
@@ -587,7 +587,7 @@ BEGIN
   ) THEN RAISE EXCEPTION 'Enqueue failed or idempotency conflict'; END IF;
   RETURN v_job_id;
 END;
-$function$
+$function$;
 
 CREATE OR REPLACE FUNCTION henvalt.create_intervention_and_enqueue(p_recovery_id uuid, p_channel henvalt.channel_type, p_step_number integer, p_scheduled_at timestamp with time zone, p_template_reference text, p_recipient_reference text, p_idempotency_key text, p_correlation_id uuid)
  RETURNS jsonb
@@ -618,7 +618,7 @@ BEGIN
     'enqueued', true
   );
 END;
-$function$
+$function$;
 
 CREATE OR REPLACE FUNCTION henvalt.create_recovery_sequence(p_opportunity_id uuid)
  RETURNS uuid
@@ -682,7 +682,7 @@ AS $function$
                                                                                                                                       RETURN v_recovery_id;
 
                                                                                                                                       END;
-                                                                                                                                      $function$
+                                                                                                                                      $function$;
 
 CREATE OR REPLACE FUNCTION henvalt.evaluate_communication_eligibility(p_tenant_id uuid, p_customer_id uuid, p_country_code text, p_message_purpose text, p_evidence jsonb DEFAULT '{}'::jsonb)
  RETURNS jsonb
@@ -877,7 +877,7 @@ BEGIN
     'evaluated_at',now()
   );
 END;
-$function$
+$function$;
 
 CREATE OR REPLACE FUNCTION henvalt.evaluate_opportunity_communication_eligibility(p_tenant_id uuid, p_opportunity_id uuid)
  RETURNS jsonb
@@ -925,7 +925,7 @@ BEGIN
     'opportunity_id', p_opportunity_id
   );
 END;
-$function$
+$function$;
 
 CREATE OR REPLACE FUNCTION henvalt.evaluate_eligibility(p_opportunity_id uuid)
  RETURNS henvalt.opportunity_status
@@ -1022,7 +1022,7 @@ BEGIN
 
   RETURN 'ELIGIBLE';
 END;
-$function$
+$function$;
 
 CREATE OR REPLACE FUNCTION henvalt.reconcile_deferred_payment_webhooks(p_limit integer DEFAULT 10)
  RETURNS jsonb
@@ -1243,7 +1243,7 @@ BEGIN
     'dead_lettered',v_dead_lettered
   );
 END;
-$function$
+$function$;
 
 REVOKE ALL ON FUNCTION henvalt.upsert_customer(uuid,text,text,text,text,text,boolean,boolean,boolean,jsonb),
   henvalt.upsert_checkout(uuid,text,uuid,text,text,text,numeric,character,text,jsonb),
