@@ -31,7 +31,12 @@ test("restored legacy RPC source contains the complete exact live catalog depend
     const block = sql.slice(start, end).trim();
     assert.match(block, /SECURITY DEFINER/i, name + " must preserve SECURITY DEFINER");
     assert.match(block, /SET search_path/i, name + " must preserve pinned search_path");
-    assert.equal(createHash("md5").update(block).digest("hex"), digest, name + " differs from verified production/staging definition");
+    assert.match(block, /\\$function\\$\\s*;$/, name + " SQL statement must be terminated");
+    // pg_get_functiondef() returns the canonical function definition without
+    // the SQL statement terminator. Keep that terminator in the migration,
+    // but exclude it from the catalog-definition hash.
+    const catalogDefinition = block.replace(/;\\s*$/, "");
+    assert.equal(createHash("md5").update(catalogDefinition).digest("hex"), digest, name + " differs from verified production/staging definition");
   }
 });
 
