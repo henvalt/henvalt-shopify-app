@@ -21,8 +21,7 @@ test("restored legacy RPC source contains the six exact live catalog definitions
     const block = sql.slice(start, next < 0 ? sql.indexOf("REVOKE ALL ON FUNCTION", start) : next).trim();
     assert.match(block, /SECURITY DEFINER/i, name + " must preserve SECURITY DEFINER");
     assert.match(block, /SET search_path/i, name + " must preserve pinned search_path");
-    const normalized = block.replace(/;\s*$/, "");
-    assert.equal(createHash("md5").update(normalized).digest("hex"), digest, name + " differs from verified production/staging definition");
+    assert.equal(createHash("md5").update(block).digest("hex"), digest, name + " differs from verified production/staging definition");
   }
 });
 
